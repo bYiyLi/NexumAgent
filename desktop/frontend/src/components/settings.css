@@ -86,10 +86,6 @@
   cursor: pointer;
 }
 .settings-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.desktop-shell[data-page="settings"] .desktop-content {
-  scrollbar-width: thin;
-  scrollbar-color: var(--input) transparent;
-}
 @media (prefers-reduced-motion: reduce) {
   .settings-switch, .settings-switch-thumb { transition: none; }
 }

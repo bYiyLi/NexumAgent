@@ -1,49 +1,65 @@
 package main
 
 import (
-	"github.com/wailsapp/wails/v3/pkg/application"
 	"runtime"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const (
+	desktopWindowWidth  = 400
+	desktopWindowHeight = 680
+	desktopWindowMargin = 16
 )
 
 func minWindowWidth() int {
 	if runtime.GOOS == "windows" {
 		return 0
 	}
-	return 400
+	return desktopWindowWidth
 }
 func minWindowHeight() int {
 	if runtime.GOOS == "windows" {
 		return 0
 	}
-	return 680
+	return desktopWindowHeight
 }
 
-// Wails Screen.WorkArea uses logical (DIP) coordinates, excluding taskbar.
-// Do not multiply by ScaleFactor again. Preserve the preferred window size.
+// Both the Wails work area and window bounds are in logical DIP coordinates.
+// Wails alone converts the requested DIP rectangle to physical pixels.
 func desktopFitSize(width, height int) (int, int) {
 	if width <= 0 || height <= 0 {
-		return 400, 680
+		return desktopWindowWidth, desktopWindowHeight
 	}
-	return min(400, max(1, width-16)), min(680, max(1, height-16))
+	return min(desktopWindowWidth, max(1, width-desktopWindowMargin)),
+		min(desktopWindowHeight, max(1, height-desktopWindowMargin))
 }
+
+func desktopFitBounds(area, current application.Rect) application.Rect {
+	if area.Width <= 0 || area.Height <= 0 || current.Width <= 0 || current.Height <= 0 {
+		return current
+	}
+	width, height := desktopFitSize(area.Width, area.Height)
+	return application.Rect{
+		X:     max(area.X, min(current.X, area.X+area.Width-width)),
+		Y:     max(area.Y, min(current.Y, area.Y+area.Height-height)),
+		Width: width, Height: height,
+	}
+}
+
 func fitDesktopWindow(w *application.WebviewWindow) {
 	if w == nil || w.IsMinimised() {
 		return
 	}
 	screen, err := w.GetScreen()
-	if err != nil || screen == nil || screen.WorkArea.Width <= 0 || screen.WorkArea.Height <= 0 {
+	if err != nil || screen == nil {
 		return
 	}
-	area := screen.WorkArea
-	width, height := desktopFitSize(area.Width, area.Height)
-	cw, ch := w.Size()
-	if cw != width || ch != height {
-		w.SetSize(width, height)
-	}
-	x, y := w.Position()
-	nx := max(area.X, min(x, area.X+area.Width-width))
-	ny := max(area.Y, min(y, area.Y+area.Height-height))
-	if nx != x || ny != y {
-		w.SetPosition(nx, ny)
+	current := w.Bounds()
+	next := desktopFitBounds(screen.WorkArea, current)
+	if next != current {
+		// Apply position and size together. Two independent conversions can
+		// choose different monitors when a window crosses a mixed-DPI boundary.
+		w.SetBounds(next)
 	}
 }

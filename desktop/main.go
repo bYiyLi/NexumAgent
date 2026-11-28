@@ -129,7 +129,10 @@ func main() {
 	}
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: currentProfile.Name(), URL: desktopStartURL(currentProfile, os.Args[1:]),
-		Width: 400, Height: 680, MinWidth: minWindowWidth(), MaxWidth: 400, MinHeight: minWindowHeight(), MaxHeight: 680,
+		Width: desktopWindowWidth, Height: desktopWindowHeight, MinWidth: minWindowWidth(), MaxWidth: desktopWindowWidth, MinHeight: minWindowHeight(), MaxHeight: desktopWindowHeight,
+		// Page zoom is independent of the OS rasterization scale. Set it explicitly
+		// at controller creation (and Wails recovery), never to the monitor DPI.
+		Zoom: 1, ZoomControlEnabled: false,
 		Frameless: runtime.GOOS != "darwin", DisableResize: true,
 		BackgroundType: application.BackgroundTypeSolid, BackgroundColour: background,
 		MaximiseButtonState: application.ButtonDisabled, FullscreenButtonState: application.ButtonDisabled,
@@ -181,6 +184,7 @@ func main() {
 		w.OnWindowEvent(events.Common.WindowDPIChanged, func(*application.WindowEvent) { fit() })
 		w.OnWindowEvent(events.Windows.WindowEndMove, func(*application.WindowEvent) { fit() })
 		w.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) { fit() })
+		w.OnWindowEvent(events.Common.WindowUnMinimise, func(*application.WindowEvent) { fit() })
 	}
 	w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 		if runtime.GOOS == "windows" {

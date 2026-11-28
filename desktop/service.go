@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"sync"
+	"time"
 )
 
 var version = "0.1.0"
@@ -28,6 +29,9 @@ type FoundationService struct {
 	store                 *desktopstate.Store
 	logger                *slog.Logger
 	ready                 sync.Once
+	displayMu             sync.Mutex
+	lastDisplay           DisplayMetrics
+	lastDisplayAt         time.Time
 	updateAdmission       sync.RWMutex
 	system                *clientSystem
 	bootstrap             *bootstrapController

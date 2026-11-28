@@ -16,6 +16,7 @@ import { AgentWorkspaceView } from "./components/AgentWorkspaceView";
 import { LiveAgentWorkspaceView } from "./components/LiveAgentWorkspaceView";
 import { AgentLifecycleView, UnifiedAgentLifecyclePreview } from "./components/AgentLifecycleView";
 import { useAgentLifecycle } from "./use-agent-lifecycle";
+import { useDisplayMetrics } from "./use-display-metrics";
 import { AddRemoteView } from "./components/AddRemoteView";
 import { RemoteConnectionView } from "./components/RemoteConnectionView";
 import { useEnvironmentConnection } from "./use-environment-connection";
@@ -46,6 +47,7 @@ export default function App() {
   const environmentTriggerRef = useRef<HTMLButtonElement>(null);
   const [requested, setRequested] = useState<Preview | null>(() => requestedPreview(window.location.search));
   const backendReady = snapshot?.phase === "ready" && !initFailed;
+  useDisplayMetrics(backendReady);
   const preview = backendReady ? activePreview(info?.profile, requested) : null;
   const resolvedDark = darkTheme(theme, systemDark);
   const locale = resolveLocale(language, preferredLanguages);

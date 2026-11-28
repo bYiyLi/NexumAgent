@@ -232,3 +232,10 @@ Desktop `pnpm check` 通过，包含 19 个前端测试文件、78 项测试、E
 
 - 已实现启动失败下独立的 Desktop 数据恢复入口，Bootstrap 按真实数据故障和路径预检提供确认，绑定当前 revision；不在升级信任失败或已就绪时开放。隔离 SQLite 数据组到私有备份，待恢复槽阻断半组启动，保留签名版本要求，重跑真实初始化。连接记录和数据库内缓存/设置恢复默认；系统凭据、日志和运行中 WebView 数据不清除，Agent 不受影响。具体恢复及验证边界见 [Desktop 设计基线](../desktop/design.md)。
 - 新增 desktopstate/reset_test.go、bootstrap_reset_test.go、initialization-reset.test.tsx，覆盖损坏数据、异 Profile 拒绝、部分移动恢复、备份原字节及强制更新门禁。最终验收结果见 [Agent 生命周期管理](desktop-agent-lifecycle.md) 的同名记录。
+
+## 跨平台 DPI 与控制中心布局一致性（2026-11-28）
+
+- 实现：保持 400 × 680 DIP 基准，显式初始化 WebView 页面 Zoom=1，由 Wails 负责原生 DPI/坐标转换；Windows 统一计算并一次性设置逻辑 Bounds。共享字体、滚动条和控制中心自适应规则，短屏保持操作可达，不修改 Agent 业务状态或维护逻辑。新增就绪后的本地数值诊断，记录窗口 DIP、工作区 DIP、CSS 视口、DPR、显示器缩放、页面 Zoom、正文 CSS 字号；去重与限频，不进行遥测上报。
+- 实测：以 Agent 基准提交 24d2f7e 的本轮未提交工作树运行 `pnpm check`（指定本机 Chrome），21 个前端文件、96 项测试全部通过，含 112 组真实 Chromium 控制中心布局组合（100%/125%/150%/200% DPR，标准/紧凑视口、Mac/Windows 外壳、双语、主题、健康/异常状态），以及原有生命周期布局回归；ESLint、TypeScript、Vite、Wails 绑定、Go 模块校验、vet 与三组 Go 标签测试通过。首两轮布局验收发现英文异常状态少量纵向溢出，收紧公共间距后完整复验通过。
+- `pnpm build:dev` 退出码 0，Mac ARM64 development App 候选已构建。Vite chunk 体积和重复链接 -lobjc 警告未阻断门禁。
+- 验收边界：Chromium DPR 与逻辑矩形测试不等于 Windows 原生 WebView2 或真实 Windows 字体/DPI 实测；Windows 设备离线，本轮未在 Windows 安装或启动候选，Mac 候选也未进行本轮原生窗口视觉验收。后续应在实际显示器缩放与跨屏移动/恢复场景下读取诊断并比对界面。本轮不提交、推送、发布或操作运行中的 Agent。

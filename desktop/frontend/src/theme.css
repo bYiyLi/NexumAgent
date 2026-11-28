@@ -43,7 +43,7 @@
   --progress-track: #dfe3f7;
   --brand-gradient: linear-gradient(90deg, var(--brand-start), var(--brand-end));
   --radius: 0.625rem;
-  --desktop-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --desktop-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
 .dark {
   color-scheme: dark;
