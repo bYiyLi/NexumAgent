@@ -40,6 +40,8 @@ func (s *FoundationService) GetEnvironmentState() (environment.Snapshot, error) 
 	return m.Snapshot(ctx)
 }
 func (s *FoundationService) ChooseEnvironmentPrivateKey() (environment.KeySelection, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	m, e := s.environmentManager()
 	if e != nil {
 		return environment.KeySelection{}, e
@@ -58,6 +60,8 @@ func (s *FoundationService) ChooseEnvironmentPrivateKey() (environment.KeySelect
 	return m.FinishKeySelection(generation, path)
 }
 func (s *FoundationService) ClearEnvironmentPrivateKey() error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	m, e := s.environmentManager()
 	if e != nil {
 		return e
@@ -66,6 +70,8 @@ func (s *FoundationService) ClearEnvironmentPrivateKey() error {
 	return nil
 }
 func (s *FoundationService) StartEnvironmentConnection(req environment.Request) (environment.Attempt, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	m, e := s.environmentManager()
 	if e != nil {
 		return environment.Attempt{}, e
@@ -73,6 +79,8 @@ func (s *FoundationService) StartEnvironmentConnection(req environment.Request) 
 	return m.Start(req)
 }
 func (s *FoundationService) TrustEnvironmentHost(id, fingerprint string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	m, e := s.environmentManager()
 	if e != nil {
 		return e
@@ -80,6 +88,8 @@ func (s *FoundationService) TrustEnvironmentHost(id, fingerprint string) error {
 	return m.Trust(id, fingerprint)
 }
 func (s *FoundationService) CancelEnvironmentConnection(id string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	m, e := s.environmentManager()
 	if e != nil {
 		return e
@@ -87,6 +97,8 @@ func (s *FoundationService) CancelEnvironmentConnection(id string) error {
 	return m.Cancel(id)
 }
 func (s *FoundationService) DisconnectEnvironment(id string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	m, e := s.environmentManager()
 	if e != nil {
 		return e
@@ -98,6 +110,8 @@ func (s *FoundationService) DisconnectEnvironment(id string) error {
 	return c.GuardEnvironmentChange(id, func() error { return m.Disconnect(id) })
 }
 func (s *FoundationService) RemoveEnvironment(id string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	m, e := s.environmentManager()
 	if e != nil {
 		return e

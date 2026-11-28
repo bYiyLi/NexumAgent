@@ -7,6 +7,11 @@ describe("real Bootstrap IPC",()=>{
   for(const v of [{},null,{...state,phase:"unknown"},{...state,info:{}},{...state,revision:0},{...state,totalBytes:2,downloadedBytes:3},{...state,phase:"ready"},{...state,phase:"ready",updateCheck:"required"}])expect(()=>parseBootstrapSnapshot(v)).toThrow();
   expect(parseBootstrapSnapshot({...state,phase:"ready",updateCheck:"offline"}).phase).toBe("ready");
  });
+ it("accepts a signed pending target only on ready",()=>{
+  expect(parseBootstrapSnapshot({...state,phase:"ready",updateCheck:"pending",targetVersion:"0.2.0-next.1"}).targetVersion).toBe("0.2.0-next.1");
+  expect(()=>parseBootstrapSnapshot({...state,phase:"ready",updateCheck:"pending"})).toThrow();
+  expect(()=>parseBootstrapSnapshot({...state,updateCheck:"pending",targetVersion:"0.2.0-next.1"})).toThrow();
+ });
  it("uses actual progress and preserves a blocked failure",()=>{
   const t=messages("en-US");
   expect(realBootstrapState({...state,phase:"downloading",targetVersion:"0.2.0-next.1",downloadedBytes:7,totalBytes:10},false,t)).toMatchObject({phase:"update",update:{progress:70}});

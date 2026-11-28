@@ -66,7 +66,9 @@ Bootstrap UI 展示阶段：初始化（目录准备、本地数据检查、配�
 
 ## 客户端更新与恢复
 
-发行来源固定为公开仓库 bYiyLi/NexumAgent 的 GitHub Releases。逐页检查 desktop/v*，排除草稿、另一 Profile 与其他发行类型；SemVer 比较禁止降级。生产稳定版和开发预发行版使用不同的内置 Ed25519 公钥。发行构建缺少信任配置时阻止启动；普通本地候选不参与发行更新。清单原始 JSON 与独立 Base64 签名验证通过才确认新版本，严格校验格式版本、App ID、Profile、语义版本、四平台制品名、长度、包及安装后程序 SHA-256。HTTPS 固定 GitHub 源及允许的重定向主机，不接受 WebView 提供下载 URL、目标路径或命令。
+发行发现由当前构建 Profile 对应的 Nexum Cloud 固定 HTTPS 接口负责（`GET /api/desktop/releases/current`），Desktop 不再查询 GitHub Release 列表。Cloud 主动同步公开仓库 bYiyLi/NexumAgent 的 desktop/v* GitHub Releases；客户端仍从签名版本和制品名推导固定 GitHub Release 安装包 URL。开发预发行与生产稳定版严格隔离，使用各自已有内置 Ed25519 公钥；发行构建缺少信任配置时阻止启动，普通本地候选不参与发行更新。原始 JSON 与独立签名验证通过才确认版本，严格校验格式、App ID、Profile、SemVer、四平台制品名、长度、包及安装后程序 SHA-256，不接受 WebView 提供下载 URL、目标路径或命令。Cloud 不可用且本机没有已知待更新目标时允许离线启动。
+
+发行构建在启动 Bootstrap 阶段检查更新，运行期间每 5 分钟只发现并持久化可信新版本。发现新版显示「重启并更新」，不突然退出；Go 后端保护已受理的生命周期、环境连接及包维护操作并关闭新的写入准入后，复用原下载与安装事务。已知要求在下次启动强制执行；不因断网、旧目标或同版本异内容而清除。
 
 更新工作目录为 Profile 数据根的 updates/（state.json、downloads/、staging/、install.lock）。state.json 使用原子替换与签名清单保存最高已确认要求及安装事务；未发现可信更新且网络不可用时允许离线；已知要求持久化后断网、退出、重启仍必须满足该版本。签名/协议异常停止，不用未验证的清单解除门禁。完整包流式下载，按实际字节数更新状态；下载失败清理本次临时文件，只复用大小和哈希都验证通过的缓存。
 

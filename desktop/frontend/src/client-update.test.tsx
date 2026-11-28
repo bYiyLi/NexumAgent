@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { clientUpdatePreview } from "./client-update";
 import { messages } from "./i18n";
+import { DesktopUpdateNotice } from "./components/DesktopUpdateNotice";
 import { BootstrapView } from "./components/BootstrapView";
 import { ProgressBar, progressPercent } from "./components/ui/progress";
 import type { ClientUpdateState } from "./client-update";
@@ -43,6 +44,16 @@ describe("client update on the existing splash", () => {
       expect(failed).toContain(t.retryUpdate);
       expect(failed).not.toContain('role="progressbar"');
       expect(failed).not.toContain(t.endPreview);
+    }
+  });
+  it("shows only an explicit restart action and disables it during busy operations", () => {
+    for (const locale of ["zh-CN", "en-US"] as const) {
+      const t=messages(locale);
+      const html=renderToStaticMarkup(<DesktopUpdateNotice t={t} version="0.2.0-next.1" disabled={true} onUpdate={noop}/>);
+      expect(html).toContain(t.desktopUpdateAvailable);
+      expect(html).toContain(t.desktopRestartUpdate);
+      expect(html).toContain("0.2.0-next.1");
+      expect(html).toContain("disabled");
     }
   });
   it("bounds percentage and omits a numeric value when unknown", () => {

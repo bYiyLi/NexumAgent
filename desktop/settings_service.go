@@ -114,6 +114,8 @@ func (s *FoundationService) Settings() (ClientSettings, error) {
 }
 
 func (s *FoundationService) SetPreference(key string, enabled bool) (ClientSettings, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	if e := s.requireReady(); e != nil {
 		return ClientSettings{}, e
 	}
@@ -147,6 +149,8 @@ func (s *FoundationService) SetPreference(key string, enabled bool) (ClientSetti
 }
 
 func (s *FoundationService) SetLaunchAtLogin(enabled bool, locale string) (ClientSettings, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	if e := s.requireReady(); e != nil {
 		return ClientSettings{}, e
 	}
@@ -252,6 +256,8 @@ func (s *FoundationService) notifyLocked(category, locale, zh, en string) {
 }
 
 func (s *FoundationService) SendTestNotification(locale string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	if e := s.requireReady(); e != nil {
 		return e
 	}

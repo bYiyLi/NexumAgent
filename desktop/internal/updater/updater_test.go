@@ -6,18 +6,16 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
+	"time"
 )
 
 func testConfig(t *testing.T, profile, version string) (Config, ed25519.PrivateKey) {
@@ -113,38 +111,46 @@ func TestSignedManifestAndDurableRequirement(t *testing.T) {
 		t.Fatal("lost requirement", e)
 	}
 }
-func TestDiscoverySelectsOnlyMatchingDesktopRelease(t *testing.T) {
+func TestDiscoveryUsesProfileCloudAndSignedManifest(t *testing.T) {
 	c, priv := testConfig(t, "development", "1.0.0-next.1")
 	signed := signedFixture(t, c, priv, "1.0.0-next.10", []byte("payload"))
-	m, _ := signed.Verify(c.Key, c.Profile)
-	assets := []map[string]string{{"name": manifestName}, {"name": signatureName}}
-	for _, a := range m.Assets {
-		assets = append(assets, map[string]string{"name": a.Name})
-	}
-	releases := []map[string]any{
-		{"tag_name": "v99.0.0", "draft": false, "prerelease": false},
-		{"tag_name": "desktop/v3.0.0", "draft": false, "prerelease": false},
-		{"tag_name": "desktop/v9.0.0-next.1", "draft": true, "prerelease": true},
-		{"tag_name": "desktop/v1.0.0-next.9", "draft": false, "prerelease": true},
-		{"tag_name": "desktop/v1.0.0-next.10", "draft": false, "prerelease": true, "assets": assets},
-	}
-	data, _ := json.Marshal(releases)
+	data, _ := json.Marshal(struct {
+		SignedManifest
+		PublishedAt time.Time `json:"publishedAt"`
+	}{signed, time.Now()})
 	source := NewSource()
+	count := 0
 	source.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		if strings.HasPrefix(r.URL.String(), releaseAPI) {
-			return response(r, 200, data), nil
+		count++
+		if r.URL.String() != "https://nexum-dev.y2l.top/api/desktop/releases/current" || r.Header.Get("Authorization") != "" {
+			t.Fatal(r.URL)
 		}
-		if r.URL.String() == assetURL(m.Version, manifestName) {
-			return response(r, 200, signed.JSON), nil
-		}
-		if r.URL.String() == assetURL(m.Version, signatureName) {
-			return response(r, 200, []byte(base64.StdEncoding.EncodeToString(signed.Signature))), nil
-		}
-		return nil, fmt.Errorf("unexpected request %s", r.URL)
+		return response(r, 200, data), nil
 	})
 	got, e := source.Discover(context.Background(), c.Profile, c.Version, c.Key)
-	if e != nil || got == nil || !bytes.Equal(got.JSON, signed.JSON) {
+	if e != nil || got == nil || !bytes.Equal(got.JSON, signed.JSON) || count != 1 {
+		t.Fatal(got, e, count)
+	}
+	if got, e = source.Discover(context.Background(), c.Profile, "1.0.0-next.10", c.Key); e != nil || got != nil {
 		t.Fatal(got, e)
+	}
+	for _, status := range []int{204, 403, 404, 429, 503} {
+		source.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) { return response(r, status, nil), nil })
+		if _, e = source.Discover(context.Background(), c.Profile, c.Version, c.Key); !errors.Is(e, ErrNetwork) {
+			t.Fatal(status, e)
+		}
+	}
+	source.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) { return response(r, 200, []byte("{}")), nil })
+	if _, e = source.Discover(context.Background(), c.Profile, c.Version, c.Key); !errors.Is(e, ErrTrust) {
+		t.Fatal(e)
+	}
+	source.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		res := response(r, 302, nil)
+		res.Header.Set("Location", "https://nexum.y2l.top/api/desktop/releases/current")
+		return res, nil
+	})
+	if _, e = source.Discover(context.Background(), c.Profile, c.Version, c.Key); !errors.Is(e, ErrTrust) {
+		t.Fatal(e)
 	}
 }
 func TestDownloadExactBytesAndRejectTampering(t *testing.T) {

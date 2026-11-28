@@ -50,6 +50,9 @@ type bootstrapController struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	workers   sync.WaitGroup
+	watchers  sync.WaitGroup
+	watchOnce sync.Once
+	liveMu    sync.Mutex
 	seen      chan struct{}
 	seenOnce  sync.Once
 	service   *FoundationService
@@ -152,6 +155,7 @@ func (b *bootstrapController) start(retry bool) error {
 		b.mu.Unlock()
 		return nil
 	}
+	live := retry && b.service.store != nil
 	b.started = true
 	b.running = true
 	b.workers.Add(1)
@@ -159,11 +163,21 @@ func (b *bootstrapController) start(retry bool) error {
 	go func() {
 		defer b.workers.Done()
 		defer func() { b.mu.Lock(); b.running = false; b.mu.Unlock() }()
-		b.run()
+		if live {
+			b.runLiveUpdate()
+		} else {
+			b.run()
+		}
 	}()
 	return nil
 }
-func (b *bootstrapController) stop()         { b.cancel(); b.workers.Wait() }
+func (b *bootstrapController) stop() {
+	b.mu.Lock()
+	b.cancel()
+	b.mu.Unlock()
+	b.workers.Wait()
+	b.watchers.Wait()
+}
 func (b *bootstrapController) canQuit() bool { return b.snapshot().CanQuit }
 func (b *bootstrapController) checkKind(kind string) {
 	b.publish(func(s *BootstrapSnapshot) { s.UpdateCheck = kind })
@@ -327,7 +341,7 @@ func (b *bootstrapController) run() {
 				b.log.Warn("update cleanup incomplete; files retained", "error", e)
 			}
 		}
-		signed, e := b.source.Discover(b.ctx, b.config.Profile, version, b.config.Key)
+		signed, e := b.source.Discover(b.ctx, b.config.Profile, b.config.Version, b.config.Key)
 		if e != nil {
 			if !errors.Is(e, updater.ErrNetwork) {
 				b.fail("verificationFailed", "trust", e, true, false)
@@ -357,47 +371,7 @@ func (b *bootstrapController) run() {
 		}
 	}
 	if required {
-		m, e := b.config.Manifest(*state)
-		if e != nil {
-			b.fail("verificationFailed", "trust", e, false, false)
-			return
-		}
-		a, e := m.Artifact(runtime.GOOS, runtime.GOARCH)
-		if e != nil {
-			b.fail("verificationFailed", "trust", e, false, false)
-			return
-		}
-		b.publish(func(s *BootstrapSnapshot) {
-			s.Phase = "downloading"
-			s.CanQuit = true
-			s.TargetVersion = m.Version
-			s.UpdateCheck = "required"
-			s.TotalBytes = a.Size
-			s.DownloadedBytes = 0
-		})
-		_, e = b.source.Download(b.ctx, b.config, m, a, func(done, total int64) {
-			b.publish(func(s *BootstrapSnapshot) { s.DownloadedBytes = done; s.TotalBytes = total })
-		})
-		if e != nil {
-			b.updateFailure(e)
-			return
-		}
-		b.phase("verifying", true)
-		// Native verification and helper startup re-check the artifact before
-		// any replacement. No other process may install while this app owns
-		// the Wails instance; the helper obtains its own OS lock before ACK.
-		release()
-		release = nil
-		b.phase("installing", false)
-		_, e = b.config.StartHelper(b.ctx, *state, a)
-		if e != nil {
-			b.updateFailure(e)
-			return
-		}
-		b.phase("restarting", false)
-		if b.quit != nil {
-			b.quit()
-		}
+		b.installRequired(state, &release)
 		return
 	}
 	if incompatible {
@@ -424,6 +398,7 @@ func (b *bootstrapController) run() {
 	b.service.store = store
 	keep = true
 	b.phase("ready", true)
+	b.startUpdateWatch()
 	if b.log != nil {
 		b.log.Info("desktop frontend ready", "profile", currentProfile, "updateCheck", b.snapshot().UpdateCheck)
 	}
@@ -572,4 +547,49 @@ func (s *FoundationService) QuitDesktop() error {
 	}
 	s.bootstrap.quit()
 	return nil
+}
+
+func (b *bootstrapController) installRequired(state *updater.State, release *func()) {
+	m, e := b.config.Manifest(*state)
+	if e != nil {
+		b.fail("verificationFailed", "trust", e, false, false)
+		return
+	}
+	a, e := m.Artifact(runtime.GOOS, runtime.GOARCH)
+	if e != nil {
+		b.fail("verificationFailed", "trust", e, false, false)
+		return
+	}
+	b.publish(func(s *BootstrapSnapshot) {
+		s.Phase = "downloading"
+		s.CanQuit = true
+		s.TargetVersion = m.Version
+		s.UpdateCheck = "required"
+		s.TotalBytes = a.Size
+		s.DownloadedBytes = 0
+	})
+	_, e = b.source.Download(b.ctx, b.config, m, a, func(done, total int64) {
+		b.publish(func(s *BootstrapSnapshot) { s.DownloadedBytes = done; s.TotalBytes = total })
+	})
+	if e != nil {
+		b.updateFailure(e)
+		return
+	}
+	b.phase("verifying", true)
+	// Native verification and helper startup re-check the artifact before
+	// any replacement. No other process may install while this app owns
+	// the Wails instance; the helper obtains its own OS lock before ACK.
+	(*release)()
+	*release = nil
+	b.phase("installing", false)
+	_, e = b.config.StartHelper(b.ctx, *state, a)
+	if e != nil {
+		b.updateFailure(e)
+		return
+	}
+	b.phase("restarting", false)
+	if b.quit != nil {
+		b.quit()
+	}
+	return
 }

@@ -21,7 +21,7 @@ let rel=read("internal/updater/release.go");
 rel=replace(rel,'"net/url"','"net/url"\n "os"\n "path/filepath"');
 rel=replace(rel,'return "Nexum Desktop Dev", "com.nexum.desktop.dev", "nexum-desktop-dev", "NexumDesktopDev"','return '+JSON.stringify(name)+', '+JSON.stringify(id)+', "nexum-desktop-dev", "NexumDesktopDev"');
 rel=replace(rel,"Timeout: 0, // each check/download has its own context deadline","Transport: acceptanceTransport{}, Timeout: 0, // test fixture transport only");
-rel+="\ntype acceptanceTransport struct{}\nfunc(acceptanceTransport)RoundTrip(r *http.Request)(*http.Response,error){name:=filepath.Base(r.URL.Path);if r.URL.Hostname()==\"api.github.com\"{name=\"releases.json\"};f,e:=os.Open(filepath.Join("+JSON.stringify(release)+",name));if e!=nil{return nil,e};st,e:=f.Stat();if e!=nil{f.Close();return nil,e};return &http.Response{StatusCode:200,Body:f,ContentLength:st.Size(),Header:make(http.Header),Request:r},nil}\n";
+rel+="\ntype acceptanceTransport struct{}\nfunc(acceptanceTransport)RoundTrip(r *http.Request)(*http.Response,error){name:=filepath.Base(r.URL.Path);if r.URL.Hostname()==\"nexum-dev.y2l.top\" && r.URL.Path==\"/api/desktop/releases/current\"{name=\"current.json\"};f,e:=os.Open(filepath.Join("+JSON.stringify(release)+",name));if e!=nil{return nil,e};st,e:=f.Stat();if e!=nil{f.Close();return nil,e};return &http.Response{StatusCode:200,Body:f,ContentLength:st.Size(),Header:make(http.Header),Request:r},nil}\n";
 for(const [n,s] of Object.entries({"main.go":main,"internal/desktopstate/profile.go":profile,"internal/updater/release.go":rel}))overrides[p.join(root,n)]=overlay(n,s,"shared");
 const oldOverlay=p.join(dir,"old.json"),newOverlay=p.join(dir,"new.json");
 const oldStore=replace(read("internal/desktopstate/store.go"),"const schemaVersion = 2","const schemaVersion = 1");
@@ -51,8 +51,9 @@ for(const os of ["darwin","windows"])for(const arch of ["arm64","amd64"]){
  assets.push({os,arch,name:asset,size:fs.statSync(file).size,sha256:sha(file),binarySha256:targetSHA});
 }
 const manifest=Buffer.from(JSON.stringify({format:1,version:newVersion,profile:"development",appId:id,assets}));
-fs.writeFileSync(p.join(release,"update.json"),manifest);fs.writeFileSync(p.join(release,"update.json.sig"),crypto.sign(null,manifest,privateKey).toString("base64"));
-fs.writeFileSync(p.join(release,"releases.json"),JSON.stringify([{tag_name:"desktop/v"+newVersion,draft:false,prerelease:true,assets:[{name:"update.json"},{name:"update.json.sig"},...assets.map(a=>({name:a.name}))]}]));
+const signature=crypto.sign(null,manifest,privateKey);
+fs.writeFileSync(p.join(release,"update.json"),manifest);fs.writeFileSync(p.join(release,"update.json.sig"),signature.toString("base64"));
+fs.writeFileSync(p.join(release,"current.json"),JSON.stringify({manifest:manifest.toString("base64"),signature:signature.toString("base64"),publishedAt:new Date().toISOString()}));
 const profileRoot=p.join(data,"NexumDesktopDev");mk(profileRoot);
 const db=p.join(profileRoot,"desktop.sqlite"),log=p.join(profileRoot,"logs/desktop.log"),stateFile=p.join(profileRoot,"updates/state.json");
 run("/usr/bin/sqlite3",[db,"PRAGMA application_id=1314407492; PRAGMA user_version=1; CREATE TABLE settings (key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO settings VALUES('profile','development'),('theme','dark'),('language','en-US'),('hideOnClose','false'),('desktopNotifications','false');"]);

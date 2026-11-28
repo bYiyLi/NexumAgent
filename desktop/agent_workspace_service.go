@@ -16,6 +16,8 @@ func (s *FoundationService) GetAgentMaterials(targetID, operationID, agentID, bo
 }
 
 func (s *FoundationService) PrepareMaterialRemoval(targetID, operationID, agentID, bootID, kind, resourceID string) (lifecycle.MaterialRemoval, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, err := s.lifecycleController()
 	if err != nil {
 		return lifecycle.MaterialRemoval{}, err
@@ -24,6 +26,8 @@ func (s *FoundationService) PrepareMaterialRemoval(targetID, operationID, agentI
 }
 
 func (s *FoundationService) ConfirmMaterialRemoval(targetID, operationID, agentID, bootID, kind, resourceID, token string) (lifecycle.MaterialRemoval, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, err := s.lifecycleController()
 	if err != nil {
 		return lifecycle.MaterialRemoval{}, err

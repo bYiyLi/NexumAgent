@@ -22,10 +22,7 @@ import (
 )
 
 const repository = "bYiyLi/NexumAgent"
-const releaseAPI = "https://api.github.com/repos/" + repository + "/releases"
 const downloadBase = "https://github.com/" + repository + "/releases/download/"
-const manifestName = "update.json"
-const signatureName = "update.json.sig"
 
 var ErrTrust = errors.New("untrusted Desktop update")
 var ErrNetwork = errors.New("Desktop release service unavailable")
@@ -42,6 +39,9 @@ type semanticVersion struct {
 
 func parseVersion(s string) (semanticVersion, error) {
 	var v semanticVersion
+	if len(s) > 128 {
+		return v, fmt.Errorf("invalid Desktop version")
+	}
 	m := versionPattern.FindStringSubmatch(s)
 	if m == nil {
 		return v, fmt.Errorf("invalid Desktop version")
@@ -223,15 +223,6 @@ func (m Manifest) Artifact(platform, arch string) (Artifact, error) {
 	return Artifact{}, fmt.Errorf("%w: unsupported update platform", ErrTrust)
 }
 
-type githubRelease struct {
-	Tag        string `json:"tag_name"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
-	Assets     []struct {
-		Name string `json:"name"`
-		URL  string `json:"browser_download_url"`
-	} `json:"assets"`
-}
 type Source struct{ client *http.Client }
 
 func allowedHost(u *url.URL) bool {
@@ -308,80 +299,82 @@ func (s *Source) read(ctx context.Context, u string, max int64) ([]byte, error) 
 	return b, nil
 }
 
-// Discover considers all Desktop tags in the selected channel, not GitHub's
-// repository-wide "latest" (Agent releases share this repository).
+// CloudOrigin is fixed by build profile. Neither a WebView nor a remote Agent
+// can choose the Desktop discovery origin.
+func CloudOrigin(profile string) (string, error) {
+	switch profile {
+	case "development":
+		return "https://nexum-dev.y2l.top", nil
+	case "production":
+		return "https://nexum.y2l.top", nil
+	default:
+		return "", ErrTrust
+	}
+}
+
+// Discover uses only Nexum Cloud. The original signed bytes remain the trust
+// boundary, and the package URL is still derived from the signed version/name.
 func (s *Source) Discover(ctx context.Context, profile, current string, key ed25519.PublicKey) (*SignedManifest, error) {
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	cv, err := parseVersion(current)
-	if err != nil || !validChannel(current, profile) {
+	if !validChannel(current, profile) || len(key) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("%w: current version/channel", ErrTrust)
 	}
-	var selected *githubRelease
-	latest := cv
-	for page := 1; ; page++ {
-		b, e := s.read(ctx, releaseAPI+"?per_page=100&page="+strconv.Itoa(page), 16*1024*1024)
-		if e != nil {
-			return nil, e
-		}
-		var releases []githubRelease
-		if e = json.Unmarshal(b, &releases); e != nil || releases == nil {
-			return nil, fmt.Errorf("%w: invalid release response", ErrTrust)
-		}
-		for _, r := range releases {
-			if r.Draft || !strings.HasPrefix(r.Tag, "desktop/v") {
-				continue
-			}
-			v := strings.TrimPrefix(r.Tag, "desktop/v")
-			if !validChannel(v, profile) || r.Prerelease != (profile == "development") {
-				continue
-			}
-			ver, _ := parseVersion(v)
-			if compare(ver, latest) > 0 {
-				copy := r
-				selected = &copy
-				latest = ver
-			}
-		}
-		if len(releases) < 100 {
-			break
-		}
-	}
-	if selected == nil {
-		return nil, nil
-	}
-	v := strings.TrimPrefix(selected.Tag, "desktop/v")
-	assets := map[string]bool{}
-	for _, a := range selected.Assets {
-		assets[a.Name] = true
-	}
-	if !assets[manifestName] || !assets[signatureName] {
-		return nil, fmt.Errorf("%w: release missing signed manifest", ErrTrust)
-	}
-	b, e := s.read(ctx, assetURL(v, manifestName), 256*1024)
+	origin, e := CloudOrigin(profile)
 	if e != nil {
-		return nil, fmt.Errorf("%w: manifest unavailable: %v", ErrTrust, e)
+		return nil, e
 	}
-	sig, e := s.read(ctx, assetURL(v, signatureName), 256)
+	req, e := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/desktop/releases/current", nil)
 	if e != nil {
-		return nil, fmt.Errorf("%w: signature unavailable: %v", ErrTrust, e)
+		return nil, e
 	}
-	raw, e := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(string(sig)))
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "NexumDesktop-Updater")
+	// No redirect, especially not from the production to development origin.
+	client := *s.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrTrust }
+	res, e := client.Do(req)
 	if e != nil {
-		return nil, fmt.Errorf("%w: signature encoding", ErrTrust)
+		var unknown x509.UnknownAuthorityError
+		var host x509.HostnameError
+		var invalid x509.CertificateInvalidError
+		if errors.Is(e, ErrTrust) || errors.As(e, &unknown) || errors.As(e, &host) || errors.As(e, &invalid) {
+			return nil, fmt.Errorf("%w: invalid discovery transport", ErrTrust)
+		}
+		return nil, fmt.Errorf("%w: %v", ErrNetwork, e)
 	}
-	signed := SignedManifest{JSON: b, Signature: raw}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
+		return nil, fmt.Errorf("%w: HTTP %d", ErrNetwork, res.StatusCode)
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%w: HTTP %d", ErrTrust, res.StatusCode)
+	}
+	body, e := io.ReadAll(io.LimitReader(res.Body, 400*1024+1))
+	if e != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNetwork, e)
+	}
+	if len(body) > 400*1024 {
+		return nil, fmt.Errorf("%w: oversized discovery response", ErrTrust)
+	}
+	var response struct {
+		SignedManifest
+		PublishedAt time.Time `json:"publishedAt"`
+	}
+	if e = strictJSON(body, &response); e != nil || response.PublishedAt.IsZero() {
+		return nil, fmt.Errorf("%w: invalid discovery response", ErrTrust)
+	}
+	signed := response.SignedManifest
 	m, e := signed.Verify(key, profile)
 	if e != nil {
 		return nil, e
 	}
-	if m.Version != v {
-		return nil, fmt.Errorf("%w: manifest does not match release", ErrTrust)
+	cmp, e := CompareVersions(m.Version, current)
+	if e != nil {
+		return nil, e
 	}
-	for _, a := range m.Assets {
-		if !assets[a.Name] {
-			return nil, fmt.Errorf("%w: incomplete release", ErrTrust)
-		}
+	if cmp <= 0 {
+		return nil, nil
 	}
 	return &signed, nil
 }

@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -246,6 +247,9 @@ func (c Config) Require(s SignedManifest) (*State, error) {
 			return nil, fmt.Errorf("%w: release rollback", ErrTrust)
 		}
 		if v == 0 {
+			if !bytes.Equal(old.Required.JSON, s.JSON) || !bytes.Equal(old.Required.Signature, s.Signature) {
+				return nil, fmt.Errorf("%w: same version different manifest", ErrTrust)
+			}
 			return old, nil
 		}
 		if old.Phase != "required" && old.Phase != "complete" && old.Phase != "interrupted" {

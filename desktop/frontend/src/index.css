@@ -79,6 +79,13 @@ body {
   outline-offset: -2px;
 }
 .settings-language-trigger:disabled { opacity: .55; cursor: default; }
+.desktop-update-notice { display:flex; align-items:center; gap:8px; padding:8px 12px; margin:0 12px 8px; border-radius:8px; background:var(--card); border:1px solid var(--border); color:var(--foreground); flex-shrink:0; }
+.desktop-update-notice > svg { color:var(--muted-foreground); flex-shrink:0; }
+.desktop-update-copy { display:flex; flex:1; flex-direction:column; min-width:0; gap:2px; font-size:12px; }
+.desktop-update-copy span { color:var(--muted-foreground); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.desktop-update-notice button { padding:6px 8px; background:var(--foreground); color:var(--background); border:0; border-radius:6px; font-size:12px; cursor:pointer; flex-shrink:0; }
+.desktop-update-notice button:disabled { opacity:.5; cursor:default; }
+.desktop-update-notice button:focus-visible { outline:2px solid var(--ring); outline-offset:2px; }
 .desktop-content {
   min-height: 0;
   flex: 1;

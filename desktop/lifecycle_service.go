@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"github.com/bYiyLi/NexumAgent/desktop/internal/updater"
 
 	"github.com/bYiyLi/NexumAgent/desktop/internal/lifecycle"
 )
@@ -9,10 +10,8 @@ import (
 // Origins are public product origins, selected with the build Profile.
 // The WebView and SSH endpoint cannot supply an arbitrary Cloud URL.
 func desktopCloudOrigin() string {
-	if string(currentProfile) == "development" {
-		return "https://nexum-dev.y2l.top"
-	}
-	return "https://nexum.y2l.top"
+	origin, _ := updater.CloudOrigin(string(currentProfile))
+	return origin
 }
 func (s *FoundationService) lifecycleController() (*lifecycle.Controller, error) {
 	m, err := s.environmentManager()
@@ -55,6 +54,8 @@ func (s *FoundationService) GetAgentLifecycleState(targetID string) (lifecycle.S
 	return snapshot, nil
 }
 func (s *FoundationService) StartAgent(targetID, operationID string, revision uint64) (lifecycle.Snapshot, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, e := s.lifecycleController()
 	if e != nil {
 		return lifecycle.Snapshot{}, e
@@ -63,6 +64,8 @@ func (s *FoundationService) StartAgent(targetID, operationID string, revision ui
 }
 
 func (s *FoundationService) BeginAgentMaintenance(targetID, operationID string, revision uint64, agentID, bootID, action string) (lifecycle.Snapshot, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, err := s.lifecycleController()
 	if err != nil {
 		return lifecycle.Snapshot{}, err
@@ -79,6 +82,8 @@ func (s *FoundationService) GetAgentMaintenanceAvailability(targetID, operationI
 	return c.MaintenanceAvailable(targetID, operationID, agentID, bootID)
 }
 func (s *FoundationService) AuthorizeAgent(targetID, operationID string, revision uint64) (lifecycle.Snapshot, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, e := s.lifecycleController()
 	if e != nil {
 		return lifecycle.Snapshot{}, e
@@ -87,6 +92,8 @@ func (s *FoundationService) AuthorizeAgent(targetID, operationID string, revisio
 	return c.Authorize(targetID, operationID, revision, s.nativeMenu.locale(language), s.openAgentBrowser)
 }
 func (s *FoundationService) CancelAgentAuthorization(targetID, operationID string) (lifecycle.Snapshot, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, e := s.lifecycleController()
 	if e != nil {
 		return lifecycle.Snapshot{}, e
@@ -94,6 +101,8 @@ func (s *FoundationService) CancelAgentAuthorization(targetID, operationID strin
 	return c.CancelAuthorization(targetID, operationID)
 }
 func (s *FoundationService) ReopenAgentAuthorization(targetID, operationID string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, e := s.lifecycleController()
 	if e != nil {
 		return e
@@ -101,6 +110,8 @@ func (s *FoundationService) ReopenAgentAuthorization(targetID, operationID strin
 	return c.ReopenAuthorization(targetID, operationID, s.openAgentBrowser)
 }
 func (s *FoundationService) ResetAgentInitialization(targetID, operationID string, revision uint64) (lifecycle.Snapshot, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, e := s.lifecycleController()
 	if e != nil {
 		return lifecycle.Snapshot{}, e
@@ -108,6 +119,8 @@ func (s *FoundationService) ResetAgentInitialization(targetID, operationID strin
 	return c.ResetInitialization(targetID, operationID, revision)
 }
 func (s *FoundationService) RepairAgent(targetID, operationID string, revision uint64) (lifecycle.Snapshot, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, e := s.lifecycleController()
 	if e != nil {
 		return lifecycle.Snapshot{}, e

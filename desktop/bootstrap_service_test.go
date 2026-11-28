@@ -169,3 +169,138 @@ func TestBootstrapKnownUpdateSurvivesOfflineRetry(t *testing.T) {
 		t.Fatal(state, e)
 	}
 }
+
+func TestRuntimeUpdatePersistsAndWaitsForSafeRestart(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("Desktop platforms")
+	}
+	s, b := testBoot(t)
+	if _, e := s.GetBootstrapState(); e != nil {
+		t.Fatal(e)
+	}
+	if e := b.start(false); e != nil {
+		t.Fatal(e)
+	}
+	waitBootstrap(t, b, "ready")
+	b.workers.Wait()
+	store := s.store
+	pub, priv, e := ed25519.GenerateKey(rand.Reader)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b.config.Enabled = true
+	b.config.Key = pub
+	target := "9.0.0"
+	if currentProfile == desktopstate.Development {
+		b.config.Version = version + "-dev"
+		target += "-next.1"
+	}
+	profile := string(currentProfile)
+	digest := hex.EncodeToString(make([]byte, 32))
+	m := updater.Manifest{Format: 1, Version: target, Profile: profile, AppID: currentProfile.AppID()}
+	for _, os := range []string{"darwin", "windows"} {
+		for _, arch := range []string{"arm64", "amd64"} {
+			m.Assets = append(m.Assets, updater.Artifact{OS: os, Arch: arch, Name: updater.ArtifactName(profile, target, os, arch), Size: 8, SHA256: digest, BinarySHA256: digest})
+		}
+	}
+	raw, e := json.Marshal(m)
+	if e != nil {
+		t.Fatal(e)
+	}
+	signed := updater.SignedManifest{JSON: raw, Signature: ed25519.Sign(priv, raw)}
+	f := &fakeReleases{signed: &signed, downloadError: updater.ErrNetwork}
+	b.source = f
+	b.quit = func() { t.Error("quit before successful install") }
+	b.checkRuntimeUpdate()
+	got := b.snapshot()
+	if got.Phase != "ready" || got.UpdateCheck != "pending" || got.TargetVersion != target || f.downloads != 0 {
+		t.Fatalf("runtime discovery = %+v, downloads=%d", got, f.downloads)
+	}
+	state, e := b.config.Load()
+	if e != nil || state == nil || state.Phase != "required" {
+		t.Fatalf("requirement not persisted: %+v %v", state, e)
+	}
+	b.checkRuntimeUpdate()
+	if b.snapshot().Revision != got.Revision {
+		t.Fatal("same target republished")
+	}
+	m.Assets[0].Size++
+	raw, e = json.Marshal(m)
+	if e != nil {
+		t.Fatal(e)
+	}
+	conflict := updater.SignedManifest{JSON: raw, Signature: ed25519.Sign(priv, raw)}
+	f.signed = &conflict
+	b.checkRuntimeUpdate()
+	if b.snapshot().TargetVersion != target || b.snapshot().Revision != got.Revision {
+		t.Fatal("conflicting signed manifest changed requirement")
+	}
+	f.signed = nil
+	f.discoverError = updater.ErrNetwork
+	b.checkRuntimeUpdate()
+	if b.snapshot().UpdateCheck != "pending" || b.snapshot().TargetVersion != target {
+		t.Fatal("offline erased persisted requirement")
+	}
+	s.updateAdmission.RLock()
+	e = s.RestartForUpdate(target)
+	s.updateAdmission.RUnlock()
+	if e == nil || f.downloads != 0 {
+		t.Fatal("update interrupted an admitted mutation")
+	}
+	if e = s.RestartForUpdate("8.0.0"); e == nil {
+		t.Fatal("stale version accepted")
+	}
+	if e = s.RestartForUpdate(target); e != nil {
+		t.Fatal(e)
+	}
+	waitBootstrap(t, b, "failed")
+	b.workers.Wait()
+	if s.store != store || f.downloads != 1 {
+		t.Fatal("live update replaced store or duplicated download")
+	}
+	if _, e = s.Info(); e == nil {
+		t.Fatal("required update bypassed")
+	}
+	if _, e = s.RetryBootstrap(); e != nil {
+		t.Fatal(e)
+	}
+	waitBootstrap(t, b, "failed")
+	b.workers.Wait()
+	if s.store != store || f.downloads != 2 {
+		t.Fatal("retry replaced store or failed to resume")
+	}
+}
+
+func TestMaterialRemovalWaitsForUpdateAdmission(t *testing.T) {
+	for _, commit := range []bool{false, true} {
+		s := &FoundationService{}
+		s.updateAdmission.Lock()
+		entering, done := make(chan struct{}), make(chan error, 1)
+		go func() {
+			close(entering)
+			var err error
+			if commit {
+				_, err = s.ConfirmMaterialRemoval("target", "operation", "agent", "boot", "skill", "resource", "token")
+			} else {
+				_, err = s.PrepareMaterialRemoval("target", "operation", "agent", "boot", "skill", "resource")
+			}
+			done <- err
+		}()
+		<-entering
+		select {
+		case <-done:
+			s.updateAdmission.Unlock()
+			t.Fatal("material operation bypassed update admission")
+		case <-time.After(30 * time.Millisecond):
+		}
+		s.updateAdmission.Unlock()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("unexpected material operation success without storage")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("material operation did not resume")
+		}
+	}
+}

@@ -10,6 +10,7 @@ import { SettingsView, type ClientLink } from "./components/SettingsView";
 import { parseNativeMenuNavigation, type NativeMenuNavigation } from "./native-menu";
 import { parseClientSettings, settingsAfterCommand, type ClientSettings, type PreferenceKey, type DiagnosticKind, type SettingsNotice } from "./client-settings";
 import { BootstrapView } from "./components/BootstrapView";
+import { DesktopUpdateNotice } from "./components/DesktopUpdateNotice";
 import { WorkspaceView } from "./components/WorkspaceView";
 import { AgentWorkspaceView } from "./components/AgentWorkspaceView";
 import { LiveAgentWorkspaceView } from "./components/LiveAgentWorkspaceView";
@@ -32,6 +33,7 @@ export default function App() {
   const acceptedRevision = useRef(0);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [updateStarting, setUpdateStarting] = useState(false);
   const [clientSettings, setClientSettings] = useState<ClientSettings | null>(null);
   const [settingsReadFailed, setSettingsReadFailed] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState<SettingsNotice | null>(null);
@@ -71,39 +73,42 @@ export default function App() {
   const lifecycle = useAgentLifecycle(realLifecycle, current.id);
   const lifecycleLocked = lifecycle.busy;
 
-  // Events invalidate snapshots; polling is a bounded fallback while the
-  // startup gate is closed. Neither a timer nor a preview can mark ready.
+  // Events invalidate snapshots, including runtime discovery. Slow ready-state
+  // polling also recovers a lost event. Only the Go backend marks ready.
   useEffect(() => {
     let active = true;
     let reading = false;
     let complete = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
-      if (!active || reading || complete) return;
+      if (!active || reading) return;
       if (timer !== undefined) clearTimeout(timer);
       reading = true;
       try {
         const value = parseBootstrapSnapshot(await FoundationService.GetBootstrapState());
         if (!active) return;
-        if (value.revision >= acceptedRevision.current) {
+        if (value.revision > acceptedRevision.current) {
           acceptedRevision.current = value.revision;
           setSnapshot(value);
           setInfo(value.info);
           if (isTheme(value.info.theme)) setTheme(value.info.theme);
           if (isLanguage(value.info.language)) setLanguage(value.info.language);
           setInitFailed(false);
-          complete = value.phase === "ready";
         }
+        complete = value.phase === "ready";
+        if (complete) setInitFailed(false);
       } catch {
-        if (active) setInitFailed(true);
+        if (active && !complete) setInitFailed(true);
       } finally {
         reading = false;
-        if (active && !complete) timer = setTimeout(() => { void refresh(); }, 500);
+        if (active) timer = setTimeout(() => { void refresh(); }, complete ? 15000 : 500);
       }
     };
     const off = Events.On("bootstrap:changed", () => { void refresh(); });
+    const onFocus = () => { void refresh(); };
+    window.addEventListener("focus", onFocus);
     void refresh();
-    return () => { active = false; if (timer !== undefined) clearTimeout(timer); off(); };
+    return () => { active = false; if (timer !== undefined) clearTimeout(timer); off(); window.removeEventListener("focus", onFocus); };
   }, [loadAttempt]);
 
   useEffect(() => {
@@ -395,6 +400,12 @@ export default function App() {
       <DesktopTitleBar page={page} isMac={isMac} t={t} targets={targets} current={current}
         onSelect={selectTarget} onAddRemote={canAddRemote && !remoteFlow ? openRemote : undefined} triggerRef={environmentTriggerRef}
         onSettings={toggleSettings} onWindowAction={windowAction} locked={lifecycleLocked}/>
+      {backendReady && !preview && snapshot?.updateCheck === "pending" && <DesktopUpdateNotice t={t} version={snapshot.targetVersion}
+        disabled={lifecycleLocked || !!remoteFlow || environment.working || saving || updateStarting}
+        onUpdate={() => {
+          setError(null); setUpdateStarting(true);
+          void FoundationService.RestartForUpdate(snapshot.targetVersion).catch(() => setError("desktopUpdateBusy")).finally(() => setUpdateStarting(false));
+        }}/> }
       <main className="desktop-content" aria-label={page === "bootstrap" ? t.startup : page === "settings" ? t.settings : page === "agent-lifecycle" ? t.previewAgentLifecycle : page === "agent-workspace" ? t.previewAgentWorkspace : page === "remote-setup" ? t.addRemoteEnvironment : page === "remote-connecting" ? t.remoteConnecting : t.workspace}
         data-agent-target={page === "workspace" || page === "agent-lifecycle" || page === "agent-workspace" ? current.id : undefined}>
         {bootstrap.phase !== "ready" ? (

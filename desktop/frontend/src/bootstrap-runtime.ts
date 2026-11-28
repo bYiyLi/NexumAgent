@@ -36,12 +36,13 @@ export function parseBootstrapSnapshot(v: unknown): BootstrapSnapshot {
       (v.totalBytes > 0 && v.downloadedBytes > v.totalBytes) || typeof v.errorCode !== "string" ||
       typeof v.retryable !== "boolean" || typeof v.canViewLogs !== "boolean" ||
       typeof v.canQuit !== "boolean" || typeof v.canManualInstall !== "boolean" ||
-      !["notChecked","current","offline","localBuild","required"].some(k => k === v.updateCheck)) {
+      !["notChecked","current","offline","localBuild","required","pending","untrusted"].some(k => k === v.updateCheck)) {
     throw new Error("Invalid Desktop Bootstrap response");
   }
   if (v.phase === "ready" && (v.errorCode !== "" || v.updateCheck === "required" || v.updateCheck === "notChecked")) {
     throw new Error("Inconsistent Desktop readiness");
   }
+  if (v.updateCheck === "pending" && (v.phase !== "ready" || v.targetVersion === "")) throw new Error("Invalid pending Desktop update");
   if (v.canResetData !== undefined && typeof v.canResetData !== "boolean" ||
       v.resetBackup !== undefined && (typeof v.resetBackup !== "string" || v.resetBackup.length>4096 || ["\r", "\n", "\0"].some(ch => (v.resetBackup as string).includes(ch)))) throw new Error("Invalid Desktop reset state");
   if (v.canResetData === true && !["initializationFailed","migrationFailed"].includes(String(v.phase))) throw new Error("Inconsistent Desktop reset admission");

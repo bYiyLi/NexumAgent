@@ -70,6 +70,7 @@ type connectionAttempt struct {
 type Manager struct {
 	mu                sync.Mutex
 	workers           sync.WaitGroup
+	activeWorkers     int
 	store             *desktopstate.Store
 	vault             Vault
 	local             *Local
@@ -265,6 +266,7 @@ func (m *Manager) Start(req Request) (Attempt, error) {
 	m.revision++
 	view := a.view
 	m.workers.Add(1)
+	m.activeWorkers++
 	// Do not retain the request (including its secret fields) beyond admission.
 	go m.connect(ctx, a, cfg, record, secret, req.Remember, req.UseSaved)
 	return view, nil
@@ -292,6 +294,7 @@ func (m *Manager) fail(a *connectionAttempt, err error) {
 }
 func (m *Manager) connect(ctx context.Context, a *connectionAttempt, cfg SSHConfig, record desktopstate.EnvironmentRecord, secret Secret, remember, useSaved bool) {
 	defer m.workers.Done()
+	defer func() { m.mu.Lock(); m.activeWorkers--; m.mu.Unlock() }()
 	defer a.cancel()
 	if useSaved && cfg.AuthType != "agent" {
 		var e error
@@ -489,6 +492,12 @@ func (m *Manager) Remove(id string) error {
 	m.revision++
 	return nil
 }
+func (m *Manager) BusyForDesktopUpdate() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.activeWorkers != 0
+}
+
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true

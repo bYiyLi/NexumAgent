@@ -28,6 +28,7 @@ type FoundationService struct {
 	store                 *desktopstate.Store
 	logger                *slog.Logger
 	ready                 sync.Once
+	updateAdmission       sync.RWMutex
 	system                *clientSystem
 	bootstrap             *bootstrapController
 	envMu                 sync.Mutex
@@ -80,13 +81,23 @@ func (s *FoundationService) Info() (DesktopInfo, error) {
 }
 
 func (s *FoundationService) SetTheme(theme string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	if e := s.requireReady(); e != nil {
 		return e
 	}
-	return s.store.SetTheme(theme)
+	if err := s.store.SetTheme(theme); err != nil {
+		return err
+	}
+	if s.bootstrap != nil {
+		s.bootstrap.publish(func(snapshot *BootstrapSnapshot) { snapshot.Info.Theme = theme })
+	}
+	return nil
 }
 
 func (s *FoundationService) SetLanguage(language string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	if e := s.requireReady(); e != nil {
 		return e
 	}

@@ -175,6 +175,8 @@ func (s *FoundationService) SetCapabilityDetailViewing(targetID, operationID, ag
 }
 
 func (s *FoundationService) ReconnectCapability(targetID, operationID, agentID, bootID, id, revision string) (string, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, err := s.lifecycleController()
 	if err != nil {
 		return "unknown", err

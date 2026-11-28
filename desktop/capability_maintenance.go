@@ -39,6 +39,8 @@ func (s *FoundationService) capabilityMaintenanceProgressLocked(scope capability
 // StartCapabilityMaintenance accepts only the exact currently observed
 // capability and, for npm, an update version already confirmed by Desktop.
 func (s *FoundationService) StartCapabilityMaintenance(targetID, operationID, agentID, bootID, id, revision, action, version string) error {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
 	c, err := s.lifecycleController()
 	if err != nil {
 		return err

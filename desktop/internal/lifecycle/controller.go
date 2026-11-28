@@ -484,6 +484,14 @@ func (c *Controller) Leave(id, operation string) {
 	s.cancel()
 	c.current = nil
 }
+
+// BusyForDesktopUpdate is a read-only check under the mutation admission lock.
+func (c *Controller) BusyForDesktopUpdate() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.mutation != nil
+}
+
 func (c *Controller) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
