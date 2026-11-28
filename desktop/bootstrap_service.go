@@ -33,6 +33,8 @@ type BootstrapSnapshot struct {
 	CanViewLogs      bool        `json:"canViewLogs"`
 	CanQuit          bool        `json:"canQuit"`
 	CanManualInstall bool        `json:"canManualInstall"`
+	CanResetData     bool        `json:"canResetData"`
+	ResetBackup      string      `json:"resetBackup,omitempty"`
 	UpdateCheck      string      `json:"updateCheck"`
 }
 
@@ -112,9 +114,10 @@ func (b *bootstrapController) phase(phase string, canQuit bool) {
 		s.ErrorCode = ""
 		s.Retryable = false
 		s.CanManualInstall = false
+		s.CanResetData = false
 	})
 }
-func (b *bootstrapController) fail(phase, code string, err error, retry, manual bool) {
+func (b *bootstrapController) fail(phase, code string, err error, retry, manual bool, resetData ...bool) {
 	if b.log != nil {
 		b.log.Error("desktop bootstrap failed", "phase", phase, "code", code, "error", err)
 	}
@@ -124,6 +127,7 @@ func (b *bootstrapController) fail(phase, code string, err error, retry, manual 
 		s.Retryable = retry
 		s.CanQuit = true
 		s.CanManualInstall = manual
+		s.CanResetData = len(resetData) > 0 && resetData[0] && desktopstate.CanQuarantineDatabase(b.paths, currentProfile)
 	})
 }
 func (b *bootstrapController) start(retry bool) error {
@@ -174,6 +178,7 @@ func (b *bootstrapController) run() {
 		s.ErrorCode = ""
 		s.Retryable = false
 		s.CanManualInstall = false
+		s.CanResetData = false
 		s.CanQuit = false
 		s.UpdateCheck = "notChecked"
 	})
@@ -270,29 +275,29 @@ func (b *bootstrapController) run() {
 	if openErr != nil && !incompatible {
 		phase := "initializationFailed"
 		code := "storage"
-		retry := !errors.Is(openErr, desktopstate.ErrInvalidDatabase)
+		retry := !errors.Is(openErr, desktopstate.ErrInvalidDatabase) && !errors.Is(openErr, desktopstate.ErrResetPending)
 		if errors.Is(openErr, desktopstate.ErrMigration) {
 			phase = "migrationFailed"
 			code = "migration"
 		}
-		b.fail(phase, code, openErr, retry, false)
+		b.fail(phase, code, openErr, retry, false, true)
 		return
 	}
 	if store != nil {
 		b.phase("configuration", false)
 		theme, e := store.Theme()
 		if e != nil || (theme != "system" && theme != "light" && theme != "dark") {
-			b.fail("initializationFailed", "configuration", fmt.Errorf("invalid theme: %v", e), true, false)
+			b.fail("initializationFailed", "configuration", fmt.Errorf("invalid theme: %v", e), true, false, true)
 			return
 		}
 		language, e := store.Language()
 		if e != nil {
-			b.fail("initializationFailed", "configuration", e, true, false)
+			b.fail("initializationFailed", "configuration", e, true, false, true)
 			return
 		}
 		prefs, e := store.Preferences()
 		if e != nil {
-			b.fail("initializationFailed", "configuration", e, true, false)
+			b.fail("initializationFailed", "configuration", e, true, false, true)
 			return
 		}
 		b.service.system.hide.Store(prefs.HideOnClose)
@@ -458,6 +463,71 @@ func (s *FoundationService) RetryBootstrap() (BootstrapSnapshot, error) {
 	}
 	return s.bootstrap.snapshot(), nil
 }
+
+// Reset data only from a verified data initialization failure, before
+// business services acquire a store. The current updater transaction and
+// signed required version stay in place and the full gate runs again.
+func (s *FoundationService) ResetBootstrapData(revision uint64) (BootstrapSnapshot, error) {
+	b := s.bootstrap
+	if b == nil {
+		return BootstrapSnapshot{}, errors.New("bootstrap unavailable")
+	}
+	b.mu.Lock()
+	if b.running || b.ctx.Err() != nil || !b.state.CanResetData || b.state.Revision != revision || s.store != nil || b.configErr != nil {
+		v := b.state
+		b.mu.Unlock()
+		return v, errors.New("desktop_reset_not_available")
+	}
+	b.running = true
+	b.workers.Add(1)
+	b.state.Phase = "backup"
+	b.state.CanQuit = false
+	b.state.CanResetData = false
+	b.state.Retryable = false
+	b.state.ErrorCode = ""
+	b.state.Revision++
+	v := b.state
+	b.mu.Unlock()
+	if b.emit != nil {
+		b.emit(v.Revision)
+	}
+	go func() {
+		defer b.workers.Done()
+		defer func() { b.mu.Lock(); b.running = false; b.mu.Unlock() }()
+		unlock, err := b.config.Lock()
+		if err != nil {
+			b.fail("initializationFailed", "recovery", err, true, false)
+			return
+		}
+		state, err := b.config.Load()
+		if err == nil && state != nil && state.Phase != "required" && state.Phase != "complete" && state.Phase != "installed" {
+			err = updater.ErrRecovery
+		}
+		if err == nil {
+			_, err = b.config.Reconcile(state)
+		}
+		if err != nil {
+			unlock()
+			b.fail("verificationFailed", "updateState", err, false, false)
+			return
+		}
+		var backup string
+		if b.ctx.Err() == nil {
+			backup, err = desktopstate.QuarantineDatabase(b.paths, currentProfile)
+		} else {
+			err = b.ctx.Err()
+		}
+		unlock()
+		if err != nil {
+			b.fail("initializationFailed", "dataReset", err, false, false, true)
+			return
+		}
+		b.publish(func(s *BootstrapSnapshot) { s.ResetBackup = backup; s.Info = baseDesktopInfo() })
+		b.run()
+	}()
+	return v, nil
+}
+
 func (s *FoundationService) OpenManualUpdate() error {
 	b := s.bootstrap
 	if b == nil || !b.snapshot().CanManualInstall {

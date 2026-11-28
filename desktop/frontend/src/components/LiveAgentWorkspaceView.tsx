@@ -23,6 +23,7 @@ type Props = {
   onOpenMarketplace: () => void;
   onRecheck: () => void;
   onMaintenanceAction: (action: AgentMaintenanceAction) => void;
+  onFactoryReset?:()=>void;
 };
 
 // StrictMode can mount and immediately unmount a workspace. Serializing its
@@ -222,6 +223,6 @@ export function LiveAgentWorkspaceView({ snapshot, ...props }: Props) {
   const maintenanceNotice = snapshot.reason === "maintenance_busy" ? props.t.agentActionBusy :
     availability === false ? props.t.agentActionUnavailable :
     availability && snapshot.summary.cloud !== "online" ? props.t.agentActionCloudRequired : undefined;
-  return <AgentWorkspaceView key={key} {...props} onMaintenanceAction={availability ? props.onMaintenanceAction : undefined} maintenanceNotice={maintenanceNotice} liveSummary={snapshot.summary} capabilities={inventory} capabilityObservation={capabilityHealth} onOpenCapabilities={loadCapabilities} reconnectCapability={reconnectCapability} resumeCapabilities={capabilityHealth.operations?.some(op => op.restarted === true)} maintainCapability={!snapshot.busy && snapshot.summary.cloud === "online" && localMaintenance?.key === key && localMaintenance.available ? maintainCapability : undefined} readCapabilityDetail={readDetail} onCapabilityDetailViewingChange={setCapabilityDetailViewing} readActivity={readActivity}
+  return <AgentWorkspaceView key={key} {...props} resetIdentity={snapshot.operationId+":"+snapshot.summary.agentId+":"+snapshot.summary.bootId+":"+snapshot.summary.version} onMaintenanceAction={availability ? props.onMaintenanceAction : undefined} maintenanceNotice={maintenanceNotice} liveSummary={snapshot.summary} capabilities={inventory} capabilityObservation={capabilityHealth} onOpenCapabilities={loadCapabilities} reconnectCapability={reconnectCapability} resumeCapabilities={capabilityHealth.operations?.some(op => op.restarted === true)} maintainCapability={!snapshot.busy && snapshot.summary.cloud === "online" && localMaintenance?.key === key && localMaintenance.available ? maintainCapability : undefined} readCapabilityDetail={readDetail} onCapabilityDetailViewingChange={setCapabilityDetailViewing} readActivity={readActivity}
     materials={materials} readMaterial={readMaterial} removeMaterial={snapshot.summary.cloud === "online" ? removeMaterial : undefined} refreshMaterials={refreshMaterials} readTelemetry={readTelemetry} readSystemEvents={readSystemEvents} openCloudAgent={openCloudAgent}/>;
 }

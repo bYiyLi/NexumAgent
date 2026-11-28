@@ -216,3 +216,54 @@ func executeRestore(ctx context.Context, rt environment.Runtime, origin, profile
 	}
 	return nil
 }
+
+// stageVerifiedNativeRelease is the shared target-side acquisition for
+// restoration and reinstallation. First installation also uses the same
+// manifest validator before handing off to its platform bootstrap installer.
+func stageVerifiedNativeRelease(ctx context.Context, rt environment.Runtime, origin, profile, mode string, progress func(string)) (string, string, func(), error) {
+	if mode != "repair" && mode != "install" {
+		return "", "", nil, errors.New("repair_precondition_failed")
+	}
+	notify := func(stage string) {
+		if progress != nil {
+			progress(stage)
+		}
+	}
+	version, artifact, err := loadReleaseArtifact(ctx, rt, origin, profile, func(stage string) {
+		if mode == "repair" {
+			if stage == "install_verify" {
+				notify("repair_verify")
+			} else {
+				notify("repair_download")
+			}
+		} else {
+			notify(stage)
+		}
+	})
+	if err != nil {
+		return "", "", nil, err
+	}
+	if err = checkInstallSpace(ctx, rt, artifact.Size); err != nil {
+		return "", "", nil, err
+	}
+	notify(mode + "_download")
+	path, cleanup, err := stageTargetDownload(ctx, rt, origin, profile, "/agent/native/"+artifact.Name, artifact.Name, artifact.Size, func(done, total int64) {
+		notify(mode + "_download:" + strconv.FormatInt(done, 10) + ":" + strconv.FormatInt(total, 10))
+	})
+	if err != nil {
+		return "", "", nil, err
+	}
+	notify(mode + "_verify")
+	if err = verifyTargetArtifact(ctx, rt, path, artifact); err != nil {
+		cleanup()
+		return "", "", nil, err
+	}
+	return version, path, cleanup, nil
+}
+
+// An SSH request may have reached the remote process before Start returned
+// an error. Started=false is not proof of no side effects in that case.
+func mutationExitKnown(r environment.Result, err error) bool {
+	return r.OutcomeKnown && !r.Truncated && err == nil ||
+		!r.Started && err != nil && !errors.Is(err, environment.ErrUnknownOutcome)
+}

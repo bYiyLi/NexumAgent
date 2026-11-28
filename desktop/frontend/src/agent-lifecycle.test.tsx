@@ -16,6 +16,22 @@ describe("real lifecycle state and startup preview",()=>{
   expect(parseLifecycleSnapshot({...base,summary:{...base.summary,cloud:"unknown"}},"local").summary?.cloud).toBe("unknown");
   for(const v of [{...base,targetId:"other"},{...base,summary:null},{...base,summary:{...base.summary,management:"disconnected"}},{...base,stage:"starting"},{...base,operationId:""}])expect(()=>parseLifecycleSnapshot(v,"local")).toThrow();
  });
+ it("renders source-specific transfer progress and safe repair failure details",()=>{
+  for (const locale of ["zh-CN","en-US"] as const) {
+   const t=messages(locale);
+   const make=(s:unknown):AgentLifecycle=>({snapshot:parseLifecycleSnapshot(s,"local"),busy:false,unavailable:false,recheck:noop,start:noop,repair:noop,authorize:noop,cancel:noop,reopen:noop,maintenance:noop});
+   for (const [stage,label] of [["node_download_official","runtimeNodeDownloadOfficial"],["node_download_mirror","runtimeNodeDownloadMirror"],["node_download_cloud","runtimeNodeDownloadCloud"]] as const){
+    const l=make({...base,stage:"install_readiness",summary:null,runtimeProgress:{stage,downloadedBytes:128,totalBytes:256}});
+    const html=renderToStaticMarkup(<AgentLifecycleView t={t} current={current} lifecycle={l}/>);
+    expect(html).toContain(t[label]);expect(html).toContain("50%");
+   }
+   const blocked=make({...base,stage:"blocked",summary:null,reason:"repair_release_hash_mismatch"});
+   expect(renderToStaticMarkup(<AgentLifecycleView t={t} current={current} lifecycle={blocked}/>)).toContain(t.lifecycleRepairReleaseInvalid);
+   const partial=make({...base,stage:"repair",summary:null,reason:"service_missing",diagnostic:"service_registration_unconfirmed"});
+   const html=renderToStaticMarkup(<AgentLifecycleView t={t} current={current} lifecycle={partial}/>);
+   expect(html).toContain(t.lifecycleRepairAction);expect(html).toContain(t.lifecycleRepairServiceError);
+  }
+ });
  it("keeps the startup preview development-only",()=>{
   expect(requestedPreview("?preview=agent-start")).toBe("agent-start");
   expect(activePreview("production","agent-start")).toBeNull();
@@ -98,6 +114,23 @@ describe("real lifecycle state and startup preview",()=>{
    expect(progress).toContain(t.runtimeNodeDownload);expect(progress).toContain("50%");
    expect(view("blocked","runtime_prepare_failed")).toContain(t.agentReinstallPrepareFailed);
    expect(view("blocked","runtime_recovery_required")).toContain(t.agentReinstallRecoveryRequired);
+  }
+ });
+ it("uses local uninstall stages without showing download progress",()=>{
+  for(const locale of ["zh-CN","en-US"] as const){
+   const t=messages(locale);
+   for(const [stage,reason,label] of [
+    ["uninstall_prepare","","agentUninstallPrepareDetail"],
+    ["uninstall_cleanup","","agentUninstallCleanupDetail"],
+    ["blocked","local_uninstall_unavailable","agentLocalUninstallUnavailable"],
+    ["repair","uninstalled_cleanup_required","agentUninstalledCleanupRequired"]
+   ] as const){
+    const snapshot=parseLifecycleSnapshot({...base,stage,reason,summary:null},"local");
+    const lifecycle:AgentLifecycle={snapshot,busy:false,unavailable:false,recheck:noop,start:noop,repair:noop,authorize:noop,cancel:noop,reopen:noop,maintenance:noop};
+    const html=renderToStaticMarkup(<AgentLifecycleView t={t} current={current} lifecycle={lifecycle}/>);
+    expect(html).toContain(t[label]);expect(html).not.toContain("aria-valuenow=");expect(html).not.toContain(t.lifecycleInstallDownload);
+    if(stage==="repair")expect(html).toContain(t.agentRestoreInstallation);
+   }
   }
  });
  it("shows actual bytes, validated runtime progress and a shared preview canvas",()=>{

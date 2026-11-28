@@ -47,7 +47,7 @@ export function useAgentLifecycle(enabled: boolean, targetId: string) {
   }, [enabled, targetId, attempt]);
   const scope = live.current;
   const current = enabled && scope?.active && scope.targetId === targetId && scope.attempt === attempt && scope.operationId && snapshot?.targetId === targetId && snapshot.operationId === scope.operationId ? snapshot : null;
-  async function execute(kind: "start" | "authorize" | "repair" | "cancel" | "reopen" | "restart" | "stop" | "reset" | "reinstall" | "uninstall") {
+  async function execute(kind: "start" | "authorize" | "repair" | "cancel" | "reopen" | "restart" | "stop" | "reset" | "reinstall" | "uninstall" | "factoryReset") {
     const s = live.current;
     const v = current;
     if (!s?.active || !v || unavailable || actionLock.current) return;
@@ -56,6 +56,7 @@ export function useAgentLifecycle(enabled: boolean, targetId: string) {
         kind === "cancel" && !["authorizing","waiting"].includes(v.stage) ||
         kind === "reopen" && v.stage !== "waiting" ||
         (kind === "restart" || kind === "stop" || kind === "reset" || kind === "reinstall" || kind === "uninstall") && (v.stage !== "ready" || !v.summary)) return;
+    if (kind==="factoryReset"&&!v.canResetData) return;
     if (v.busy && kind !== "cancel" && kind !== "reopen") return;
     actionLock.current = true; setSubmitting(true);
     try {
@@ -67,7 +68,7 @@ export function useAgentLifecycle(enabled: boolean, targetId: string) {
             confirmed.summary.bootId !== v.summary.bootId || confirmed.summary.name !== v.summary.name ||
             confirmed.summary.version !== v.summary.version) throw new Error("maintenance target changed");
       }
-      const raw = kind === "start" ? await FoundationService.StartAgent(targetId,v.operationId,v.revision) :
+      const raw = kind==="factoryReset" ? await FoundationService.ResetAgentInitialization(targetId,v.operationId,v.revision) : kind === "start" ? await FoundationService.StartAgent(targetId,v.operationId,v.revision) :
         kind === "authorize" ? await FoundationService.AuthorizeAgent(targetId,v.operationId,v.revision) :
         kind === "repair" ? await FoundationService.RepairAgent(targetId,v.operationId,v.revision) :
         kind === "cancel" ? await FoundationService.CancelAgentAuthorization(targetId,v.operationId) :
@@ -86,6 +87,7 @@ export function useAgentLifecycle(enabled: boolean, targetId: string) {
     recheck: () => { if (!actionLock.current && !current?.busy) {setSnapshot(null);setUnavailable(false);setAttempt(a=>a+1);} },
     start: () => void execute("start"), authorize: () => void execute("authorize"), repair: () => void execute("repair"),
     maintenance: (action: AgentMaintenanceAction) => void execute(action),
+    factoryReset: () => void execute("factoryReset"),
     cancel: () => void execute("cancel"), reopen: () => void execute("reopen") };
 }
-export type AgentLifecycle = ReturnType<typeof useAgentLifecycle>;
+export type AgentLifecycle = Omit<ReturnType<typeof useAgentLifecycle>,"factoryReset"> & {factoryReset?:()=>void};

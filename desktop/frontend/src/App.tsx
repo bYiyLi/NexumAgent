@@ -407,6 +407,17 @@ export default function App() {
             }}
             retryAvailable={isStartupPreview || initFailed || snapshot?.retryable === true}
             canQuit={isStartupPreview || snapshot?.canQuit !== false}
+            resetTarget={snapshot?.info.name}
+            resetIdentity={snapshot ? snapshot.info.profile+":"+snapshot.revision : undefined}
+            resetBackup={snapshot?.resetBackup}
+            resetFailed={snapshot?.errorCode==="dataReset"}
+            onResetData={!isStartupPreview && !initFailed && snapshot?.canResetData ? () => {
+              setError(null);
+              void FoundationService.ResetBootstrapData(snapshot.revision).then(raw=>{
+                const next=parseBootstrapSnapshot(raw);
+                if(next.revision>=acceptedRevision.current){acceptedRevision.current=next.revision;setSnapshot(next);}
+              }).catch(()=>setError("bootstrapRetryError"));
+            } : undefined}
             onExit={exitClient} onEndPreview={endPreview}
             onViewLogs={isStartupPreview || snapshot?.canViewLogs ? () => {
               setError(null);
@@ -437,8 +448,8 @@ export default function App() {
           <AgentWorkspaceView key={current.id} t={t} current={current} isMac={isMac} profile={info?.profile} onEndPreview={endPreview} onOpenMarketplace={openMarketplace}/>
         ) : page === "workspace" && realLifecycle ? (
           lifecycle.snapshot?.stage === "ready" && lifecycle.snapshot.summary && !lifecycle.snapshot.waitingForRuntime && !lifecycle.unavailable ? (
-            <LiveAgentWorkspaceView key={current.id + ":" + lifecycle.snapshot.summary.bootId} t={t} current={current} isMac={isMac} profile={info?.profile} snapshot={{ ...lifecycle.snapshot, summary: lifecycle.snapshot.summary }} onEndPreview={endPreview} onOpenMarketplace={openMarketplace} onRecheck={lifecycle.recheck} onMaintenanceAction={lifecycle.maintenance}/>
-          ) : <AgentLifecycleView key={current.id} t={t} current={current} lifecycle={lifecycle}/>
+            <LiveAgentWorkspaceView key={current.id + ":" + lifecycle.snapshot.summary.bootId} t={t} current={current} isMac={isMac} profile={info?.profile} snapshot={{ ...lifecycle.snapshot, summary: lifecycle.snapshot.summary }} onEndPreview={endPreview} onOpenMarketplace={openMarketplace} onRecheck={lifecycle.recheck} onMaintenanceAction={lifecycle.maintenance} onFactoryReset={lifecycle.snapshot.canResetData && !lifecycle.busy ? lifecycle.factoryReset : undefined}/>
+          ) : <AgentLifecycleView key={current.id} t={t} current={current} lifecycle={lifecycle} profile={info?.profile}/>
         ) : (
           <WorkspaceView key={current.id} current={current} t={t} disabled={!environment.available}
             onReconnect={() => { if (current.environment) environment.reconnect(current.environment); }}

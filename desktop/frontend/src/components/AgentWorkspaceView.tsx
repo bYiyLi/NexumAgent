@@ -13,6 +13,7 @@ import { agentWorkspaceSections, sampleAgentWorkspace, type AgentSystemEvents, t
 import { AgentAdministrationView } from "./AgentAdministrationView";
 import { AgentMaintenanceActions, type AgentMaintenanceAction } from "./AgentMaintenanceActions";
 import { Button } from "./ui/button";
+import { ResetDataAction } from "./ResetDataAction";
 
 const icons = { capabilities: LayoutGrid, materials: BookOpen, activity: Activity, maintenance: SlidersHorizontal };
 const primarySections = ["capabilities", "materials", "maintenance", "activity"] as const;
@@ -28,6 +29,8 @@ type Props = {
   liveSummary?: AgentWorkspaceSummary;
   profile?: string;
   onMaintenanceAction?: (action: AgentMaintenanceAction) => void;
+  onFactoryReset?:()=>void;
+  resetIdentity?:string;
   maintenanceNotice?: string;
   onRecheck?: () => void;
   capabilities?: AgentCapabilitiesInventory;
@@ -79,7 +82,7 @@ function WorkspaceIdentity({ t, summary }: { t: Messages; summary: AgentWorkspac
 
 // Live admission requires an authoritative summary supplied by the lifecycle controller.
 // Explicit development previews alone use sample facts.
-export function AgentWorkspaceView({ t, current, isMac, onEndPreview, onOpenMarketplace, initialSection, resumeCapabilities, liveSummary, profile, onMaintenanceAction, maintenanceNotice, onRecheck, capabilities, capabilityObservation, onOpenCapabilities, reconnectCapability, maintainCapability, readCapabilityDetail, onCapabilityDetailViewingChange, materials, readMaterials, readMaterial, removeMaterial, refreshMaterials, readTelemetry, readSystemEvents, openCloudAgent, activity, readActivity }: Props) {
+export function AgentWorkspaceView({ t, current, isMac, onEndPreview, onOpenMarketplace, initialSection, resumeCapabilities, liveSummary, profile, onMaintenanceAction, onFactoryReset, resetIdentity, maintenanceNotice, onRecheck, capabilities, capabilityObservation, onOpenCapabilities, reconnectCapability, maintainCapability, readCapabilityDetail, onCapabilityDetailViewingChange, materials, readMaterials, readMaterial, removeMaterial, refreshMaterials, readTelemetry, readSystemEvents, openCloudAgent, activity, readActivity }: Props) {
   const [section, setSection] = useState<AgentWorkspaceSection | null>(initialSection ?? null);
   const root = useRef<HTMLDivElement>(null);
   const lastSection = useRef<AgentWorkspaceSection | null>(null);
@@ -195,6 +198,7 @@ export function AgentWorkspaceView({ t, current, isMac, onEndPreview, onOpenMark
       <footer className="agent-workspace-footer">
         {preview && <button type="button" onClick={onEndPreview}>{t.endPreview}</button>}
         <AgentMaintenanceActions t={t} name={summary.name} profile={profile} cloud={summary.cloud} onAction={onMaintenanceAction} notice={maintenanceNotice}/>
+        {!preview && summary.runtime==="degraded" && onFactoryReset && resetIdentity && <ResetDataAction t={t} scope="agent" target={[summary.name,profile].filter(Boolean).join(" · ")} identity={resetIdentity} onConfirm={onFactoryReset}/> }
       </footer>
     </div>
   );

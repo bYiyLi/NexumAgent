@@ -129,7 +129,7 @@ func main() {
 	}
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: currentProfile.Name(), URL: desktopStartURL(currentProfile, os.Args[1:]),
-		Width: 400, Height: 680, MinWidth: 400, MaxWidth: 400, MinHeight: 680, MaxHeight: 680,
+		Width: 400, Height: 680, MinWidth: minWindowWidth(), MaxWidth: 400, MinHeight: minWindowHeight(), MaxHeight: 680,
 		Frameless: runtime.GOOS != "darwin", DisableResize: true,
 		BackgroundType: application.BackgroundTypeSolid, BackgroundColour: background,
 		MaximiseButtonState: application.ButtonDisabled, FullscreenButtonState: application.ButtonDisabled,
@@ -169,7 +169,25 @@ func main() {
 		app.Event.OnApplicationEvent(events.Mac.ApplicationDidHide, func(*application.ApplicationEvent) { service.setCapabilityVisible(false) })
 		app.Event.OnApplicationEvent(events.Mac.ApplicationDidUnhide, func(*application.ApplicationEvent) { service.setCapabilityVisible(w.IsVisible() && !w.IsMinimised()) })
 	}
-	w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) { _ = boot.start(false) })
+	if runtime.GOOS == "windows" {
+		var fitting atomic.Bool
+		fit := func() {
+			if !fitting.CompareAndSwap(false, true) {
+				return
+			}
+			defer fitting.Store(false)
+			fitDesktopWindow(w)
+		}
+		w.OnWindowEvent(events.Common.WindowDPIChanged, func(*application.WindowEvent) { fit() })
+		w.OnWindowEvent(events.Windows.WindowEndMove, func(*application.WindowEvent) { fit() })
+		w.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) { fit() })
+	}
+	w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+		if runtime.GOOS == "windows" {
+			fitDesktopWindow(w)
+		}
+		_ = boot.start(false)
+	})
 	runErr := app.Run()
 	boot.stop()
 	service.closeCapabilityMonitor()

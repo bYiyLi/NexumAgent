@@ -25,7 +25,7 @@ func (s *FoundationService) lifecycleController() (*lifecycle.Controller, error)
 		return nil, errors.New("lifecycle_closed")
 	}
 	if s.lifecycle == nil {
-		s.lifecycle = lifecycle.New(m.Runtime, string(currentProfile), desktopCloudOrigin())
+		s.lifecycle = lifecycle.New(m.Runtime, string(currentProfile), desktopCloudOrigin(), s.logger)
 	}
 	return s.lifecycle, nil
 }
@@ -99,6 +99,13 @@ func (s *FoundationService) ReopenAgentAuthorization(targetID, operationID strin
 		return e
 	}
 	return c.ReopenAuthorization(targetID, operationID, s.openAgentBrowser)
+}
+func (s *FoundationService) ResetAgentInitialization(targetID, operationID string, revision uint64) (lifecycle.Snapshot, error) {
+	c, e := s.lifecycleController()
+	if e != nil {
+		return lifecycle.Snapshot{}, e
+	}
+	return c.ResetInitialization(targetID, operationID, revision)
 }
 func (s *FoundationService) RepairAgent(targetID, operationID string, revision uint64) (lifecycle.Snapshot, error) {
 	c, e := s.lifecycleController()

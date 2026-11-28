@@ -225,6 +225,20 @@ body {
 .lifecycle-details p { margin: 7px 0 4px; }
 .lifecycle-details ol { max-height: 108px; overflow-y: auto; padding-left: 25px; line-height: 19px; }
 .lifecycle-footer { gap: 8px; width: min(100%, 288px); }
+/* Fit the lifecycle screen to the actual WebView, not nominal screen pixels. */
+.lifecycle-page { box-sizing: border-box; height: 100%; min-height: 350px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: clamp(6px, 2vh, 16px); padding: clamp(10px, 3vh, 24px) clamp(12px, 5vw, 24px); }
+.lifecycle-page > .startup-content { flex: 1 1 0; min-height: 0; width: 100%; justify-content: safe center; }
+.lifecycle-page .startup-wordmark, .lifecycle-page .startup-progress, .lifecycle-page .startup-status { flex: none; }
+.lifecycle-page .startup-progress { margin: clamp(12px, 3vh, 20px) 0 clamp(20px, 4vh, 28px); }
+.lifecycle-page .lifecycle-details { flex: 0 1 auto; min-height: 28px; margin-top: clamp(5px, 2vh, 14px); }
+.lifecycle-page .lifecycle-details[open] { max-height: min(165px, 24vh); overflow-y: auto; overscroll-behavior: contain; }
+.lifecycle-page .lifecycle-details ol { max-height: none; overflow: visible; }
+.lifecycle-page .lifecycle-footer { flex: none; align-self: center; }
+.lifecycle-diagnostic { color: var(--destructive) !important; }
+.reset-data-action { color: var(--destructive); }
+.startup-reset-note { font-size: 11px; line-height: 16px; overflow-wrap: anywhere; max-width: 100%; user-select: text; }
+@media (max-height: 600px) { .lifecycle-page .startup-wordmark { font-size: 34px; line-height: 40px; } .lifecycle-page .startup-status { gap: 4px; } .lifecycle-page .startup-progress { margin: 10px 0 20px; } .lifecycle-page .lifecycle-footer { gap: 4px; } }
+@media (max-height: 440px) { .lifecycle-page { padding-block: 8px; gap: 4px; } .lifecycle-page .startup-wordmark { font-size: 28px; line-height: 34px; } .lifecycle-page .startup-status p { font-size: 12px; line-height: 17px; } .lifecycle-page .startup-status h1 { font-size: 14px; line-height: 19px; } .lifecycle-page .lifecycle-details[open] { max-height: 70px; } }
 .lifecycle-footer .startup-preview select { max-width: 190px; min-width: 0; color: var(--foreground); background: var(--background); font-size: 11px; }
 
 .startup-preview-actions { display: flex; align-items: center; justify-content: center; gap: 8px; }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"strconv"
 	"strings"
 	"time"
 
@@ -48,7 +47,12 @@ func (c *Controller) BeginAgentMaintenance(id, operation string, revision uint64
 		go c.runAuthorization(s, "reset", language, open, ctx, cancel)
 		return s.state, nil
 	}
-	if action == "reinstall" || action == "uninstall" {
+	if action == "uninstall" {
+		c.publishLocked(s, "uninstall_prepare", "", s.facts, nil)
+		go c.runLocalUninstall(s, agentID, bootID, before)
+		return s.state, nil
+	}
+	if action == "reinstall" {
 		c.publishLocked(s, "install_manifest", "", s.facts, nil)
 		go c.runInstallChange(s, action, agentID, bootID, before)
 		return s.state, nil
@@ -139,22 +143,16 @@ func (c *Controller) waitForMaintenanceReady(ctx context.Context, s *session, ag
 }
 
 func (c *Controller) runInstallChange(s *session, action, agentID, bootID string, before Outcome) {
-	timeout := 4 * time.Minute
-	if action == "reinstall" {
-		timeout = 22 * time.Minute
-	}
-	ctx, cancel := context.WithTimeout(s.ctx, timeout)
-	defer cancel()
-	version, artifact, err := loadReleaseArtifact(ctx, s.rt, c.origin, c.profile, func(stage string) { c.phase(s, stage) })
-	if err != nil {
-		c.publish(s, outcome("blocked", "target_download_failed", before.Facts))
+	// Installation changes are exclusively the reinstall path. Uninstall
+	// never shares the Cloud manifest/download or release verification path.
+	if action != "reinstall" {
+		c.publish(s, outcome("blocked", "local_uninstall_unavailable", before.Facts))
 		c.endMutation(s)
 		return
 	}
-	c.phase(s, "install_download")
-	path, cleanup, err := stageTargetDownload(ctx, s.rt, c.origin, c.profile, "/agent/native/"+artifact.Name, artifact.Name, artifact.Size, func(done, total int64) {
-		c.phase(s, "install_download:"+strconv.FormatInt(done, 10)+":"+strconv.FormatInt(total, 10))
-	})
+	ctx, cancel := context.WithTimeout(s.ctx, 22*time.Minute)
+	defer cancel()
+	version, path, cleanup, err := stageVerifiedNativeRelease(ctx, s.rt, c.origin, c.profile, "install", func(stage string) { c.phase(s, stage) })
 	if err != nil {
 		stage := "blocked"
 		if err.Error() == "target_download_unconfirmed" {
@@ -164,27 +162,17 @@ func (c *Controller) runInstallChange(s *session, action, agentID, bootID string
 		c.endMutation(s)
 		return
 	}
-	defer cleanup()
-	c.phase(s, "install_verify")
-	if err := verifyTargetArtifact(ctx, s.rt, path, artifact); err != nil {
-		c.publish(s, outcome("blocked", "repair_artifact_unverified", before.Facts))
-		c.endMutation(s)
-		return
-	}
-	command := "maintenance-reinstall"
-	if action == "uninstall" {
-		command = "maintenance-uninstall"
-		c.phase(s, "stopping")
-	} else {
-		c.phase(s, "reinstall_prepare")
-	}
-	args := []string{"desktop", command, "--profile", c.profile, "--server", c.origin,
-		"--expected-version", version, "--agent-id", agentID, "--boot-id", bootID}
-	// Do not silently fall back to an old, Native-only reinstall helper.
-	if action == "reinstall" {
-		args = append(args, "--full-runtime")
-	}
+	knownExit := true
+	defer func() {
+		if knownExit {
+			cleanup()
+		}
+	}()
+	c.phase(s, "reinstall_prepare")
+	args := []string{"desktop", "maintenance-reinstall", "--profile", c.profile, "--server", c.origin,
+		"--expected-version", version, "--agent-id", agentID, "--boot-id", bootID, "--full-runtime"}
 	result, err := s.rt.Run(ctx, environment.Command{Program: path, Args: args, Progress: func(stage string) { c.phase(s, stage) }})
+	knownExit = mutationExitKnown(result, err)
 	outcomeResult := maintenanceCommandResult{result: result, err: err}
 	if validateMaintenanceResult(outcomeResult, c.profile, agentID, bootID, "busy") {
 		before.Reason = "maintenance_busy"
@@ -193,33 +181,15 @@ func (c *Controller) runInstallChange(s *session, action, agentID, bootID string
 		c.observe(s, before, false)
 		return
 	}
-	if action == "reinstall" {
-		for _, reason := range []string{"runtime_prepare_failed", "runtime_recovery_required"} {
-			if validateMaintenanceResult(outcomeResult, c.profile, agentID, bootID, reason) {
-				c.publish(s, outcome("blocked", reason, before.Facts))
-				c.endMutation(s)
-				return
-			}
-		}
-	}
-	expectedState := "started"
-	if action == "uninstall" {
-		expectedState = "removed"
-	}
-	if !validateMaintenanceResult(outcomeResult, c.profile, agentID, bootID, expectedState) {
-		c.publish(s, outcome("unknown", "maintenance_outcome_unknown", before.Facts))
-		c.endMutation(s)
-		return
-	}
-	if action == "uninstall" {
-		installed, facts, reason := programPath(ctx, s.rt, c.profile)
-		if installed != "" || reason != "" || facts.Root != "present" || facts.Program != "missing" {
-			c.publish(s, outcome("unknown", "maintenance_outcome_unknown", before.Facts))
+	for _, reason := range []string{"runtime_prepare_failed", "runtime_recovery_required"} {
+		if validateMaintenanceResult(outcomeResult, c.profile, agentID, bootID, reason) {
+			c.publish(s, outcome("blocked", reason, before.Facts))
 			c.endMutation(s)
 			return
 		}
-		facts.AgentID, facts.AgentName, facts.Service = agentID, before.Facts.AgentName, "missing"
-		c.publish(s, outcome("repair", "uninstalled", facts))
+	}
+	if !validateMaintenanceResult(outcomeResult, c.profile, agentID, bootID, "started") {
+		c.publish(s, outcome("unknown", "maintenance_outcome_unknown", before.Facts))
 		c.endMutation(s)
 		return
 	}

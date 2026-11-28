@@ -104,3 +104,18 @@
 - macOS ARM64 候选：基于通过门禁的前端 dist 及当前 Go 源码，按 production,desktopdev 标签构建独立的 0.1.0-dev 本地候选包，ad-hoc codesign --verify --deep --strict 与 Info.plist 校验通过；未替换运行中的客户端。原生 WebView 使用单独 App ID、临时数据库与编译 overlay（仅隔离身份、存储及验收钩子），运行实际 UI，验证真实 development Agent 工作区（1.1.4-next.2026112802，Node 执行就绪）、唯一预览入口、环境检查不确定进度、示例下载 6.0 MiB / 10.0 MiB（60%）、字标位置稳定、400×680 窗口、详情展开及当前步骤、Node 下载/失败与退出预览。结果 ok=true，五项验收记录；隔离进程已退出。候选及本机验收证据位于 Desktop 忽略目录 bin/.lifecycle-acceptance-9puf5D/，result.json 为本机临时验收记录；不提交生成制品或临时数据。
 - 原生窗口中的下载及失败展示使用明确标记的 UI 预览数据，不能据此认定新版 Native 已经在真实 Dev Agent 提供新进度。真实 Dev Agent 当前仍为旧部署，旧版兼容路径已验证；新版 Windows PowerShell、独立远程 SSH 首装/修复、自升级及 Node 准备的实际执行仍待配套开发部署和真机验收。Windows 设备离线，现有共享 Linux root 目标不用于新建 Agent。本轮未停止、重启或修改现有 Agent，未提交混合工作树、推送、部署或发行。Vite chunk size 和 macOS 重复 -lobjc 警告仍存在，不影响通过的门禁和候选构建。
 - 补充 Native runtime-progress 专项 Race、Native Windows/Linux amd64/arm64 四目标交叉编译、Desktop Windows amd64/arm64 两目标交叉编译均退出 0（Run run_259aca69b57c052700816c6163a7b2be；cross-verification.json）。交叉编译不代表 PowerShell、Named Pipe、Task Scheduler 或远程 SSH 真机验收；临时交叉编译制品已清理。
+
+## 初始化故障数据重置（2026-11-28）
+
+- 实现初始化失败及可核实降级工作区的「重置并初始化」，独立于普通重置连接、重装、卸载。统一受限 Native 恢复命令和 Local/SSH 编排，不直接由 Desktop 读写 Agent 私有文件；当前发行校验的外置助手不依赖已安装 Native/Node。服务/安装锁/进程/数据库静止、同目标及 Boot 身份、安全停机、原目录备份及最终回执校验均为必需。部分安装失败但服务尚未创建时仅在 OS 明确不存在并且固定服务目录确实缺失后允许恢复；不强停、不删除未知服务、只自动恢复已取得内核互斥的新版遗留屏障，不擅自接管旧 PID 目录锁。成功返回原有初始化授权，备份路径保留于当前会话，旧 Cloud 登记不变。断线/异常结果不自动重试。
+- Desktop 自身的重置独立于 Agent，见 [基础工程](desktop-foundation.md)；保留签名更新安全状态、系统凭据和运行中 WebView 数据，不声称整机恢复出厂。
+
+### 初始化故障重置验证结果
+
+- 当前主仓/子仓基线 b74aa328 / 8a43d12，叠加未提交及并行开发修改；本记录不将工作树视作已发行版本。
+- Native：nativeagent、agentapp、agentlaunch、cmd/nexum-agent 相关 Go 全量测试与重置专项 Race 均退出 0（Run run_7b658f61c8b17a0281ac1cd23bc2437a）。测试使用临时 Profile 和注入的系统服务操作，覆盖未完成安装、同一降级 Boot 安全停机、健康/身份变化/忙碌/未知服务/活动锁/残留进程拒绝、完整旧目录隔离、备份冲突拒绝；真实临时进程阻断测试通过，不停止其他进程。
+- Desktop：损坏数据库重建、部分移动恢复、其他 Profile/冲突拒绝、签名强制更新保留专项通过（Run run_f4f6ff70a8648d53de03c8d7a9f4098d）。最终 pnpm check、Wails bindings、ESLint、TypeScript、Vite、三组 Go 构建标签均通过，19 个前端文件 89 项通过，另 1 个窗口布局文件/1 项测试按环境配置跳过；新初始化恢复编排成功/阻断/错误回执/SSH 未知结果、备份回读、UI 确认范围及 desktopstate/lifecycle 专项 Race 通过（Run run_03a334a9319681466089981964ba879a）。
+- Native Windows/Linux amd64/arm64、Desktop Windows amd64/arm64 和 macOS arm64 七个构建目标全部退出 0（Run run_baa61d5b5d6254e6608aafe398fe6ea5）；主仓/子仓 diff --check 与新增恢复文件空白检查均通过。Vite 大 chunk 和 macOS 重复 -lobjc 为现有警告；部分默认链接命令存在新 SDK/最低 macOS 版本警告，不能据此确认旧 macOS 真机兼容。
+- macOS ARM64 隔离原生 Wails App 使用独立 App ID、临时客户端数据路径及仅用于隔离和验收的编译 overlay，ad-hoc codesign 与 plist 校验通过（Run run_59e783e8620f5a9b68d324918f0ee7b7）。实际 WebView 中检测到损坏数据库的初始化失败页与重置入口，取消确认保持原状态，确认后通过真实 Wails 绑定和 Go 恢复路径重新初始化；最终 ready、localBuild、defaultTheme=system、backupVerified=true。原始 fixture 字节保持不变，结果 ok=true，三项实际 UI 验证均通过；本机证据在忽略目录 bin/.reset-acceptance-kPTHsG/result.json，测试应用已退出。
+- 验收限制：Agent 侧完整重置验证使用隔离目录、模拟服务及本机临时进程，不等于已在真实 Dev Agent 执行完整重置/重新授权；需配套新版 Native 与 Desktop，Windows/独立 Linux SSH 真机链路仍待验收。缺少当前可信恢复助手时需要下载发布制品；无法确认服务/进程/安装锁或数据状态时拒绝，旧 PID 目录锁不自动接管；新版遗留屏障在内核互斥与目录验证通过后可以恢复。Desktop 重置仅恢复客户端数据库内设置/缓存/连接记录，保留系统凭据、WebView、日志和强制更新状态。无自动恢复或自动删除备份。未清空现有数据、停止或重启现有 Agent，未操作正式环境、提交并行工作树、推送、部署或发行。
+- 补充并行 Review 修复（Run run_fc23eec73543667ae3dcf4fd8eb56ed5）：SSH session.Start 返回未知结果且 Started=false 不能证明远端未启动。初始化重置统一使用 mutationExitKnown 判定助手是否可安全清理；本地卸载原有回执准入已阻止未知结果清理。重置五个、卸载九个专项子用例均通过 Race，新增重置/卸载启动确认丢失及卸载 prepare 确认丢失验证，保留可能仍在使用的助手、不重放、保留原数据或已完成的备份。未执行真实远程破坏性操作。

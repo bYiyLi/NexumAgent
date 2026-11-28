@@ -227,3 +227,8 @@ Desktop `pnpm check` 通过，包含 19 个前端测试文件、78 项测试、E
 - 发行版本：[`0.1.0-next.2026112803`](https://github.com/bYiyLi/NexumAgent/releases/tag/desktop/v0.1.0-next.2026112803)，2026-11-28 17:27:25 +08:00 已公开发布（Pre-release，非 Draft）。原生构建源提交 `7f0dfac0b77f169929d6c4a85d3e7fb10b811894`；[原构建 Run 46116784477](https://github.com/bYiyLi/NexumAgent/actions/runs/46116784477) 的四个原生 Runner 检查与打包成功，最终汇总失败。
 - 修复归档层级汇总、源码 packages/ 与暂存目录冲突；Development 恢复入口严格验证原 Tag、Commit、成功构建及未过期制品。8 项本机发布回归测试通过；[恢复 Run 46130529001](https://github.com/bYiyLi/NexumAgent/actions/runs/46130529001) 使用原归档完成签名及公开发行。恢复流程源码提交 `19d0dc17e34542d60f6943e69606434e06f58568`。
 - GitHub Release 实际包含四个安装包、四个 SHA-256 文件、update.json / update.json.sig 共 10 个 assets。公开下载清单及签名、四份 SHA-256 文件的字节已验证，签名公钥匹配原开发构建；安装包的 GitHub 摘要与原生构建及签名清单中的 SHA-256、大小全部一致。未在真机安装此次公开发行包；未执行 Production 发行、Apple 公证或 Windows Authenticode 签名。
+
+## 初始化故障数据重置（2026-11-28）
+
+- 已实现启动失败下独立的 Desktop 数据恢复入口，Bootstrap 按真实数据故障和路径预检提供确认，绑定当前 revision；不在升级信任失败或已就绪时开放。隔离 SQLite 数据组到私有备份，待恢复槽阻断半组启动，保留签名版本要求，重跑真实初始化。连接记录和数据库内缓存/设置恢复默认；系统凭据、日志和运行中 WebView 数据不清除，Agent 不受影响。具体恢复及验证边界见 [Desktop 设计基线](../desktop/design.md)。
+- 新增 desktopstate/reset_test.go、bootstrap_reset_test.go、initialization-reset.test.tsx，覆盖损坏数据、异 Profile 拒绝、部分移动恢复、备份原字节及强制更新门禁。最终验收结果见 [Agent 生命周期管理](desktop-agent-lifecycle.md) 的同名记录。

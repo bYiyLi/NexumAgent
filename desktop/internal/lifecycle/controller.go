@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +19,7 @@ type Snapshot struct {
 	OperationID       string            `json:"operationId"`
 	Stage             string            `json:"stage"`
 	Reason            string            `json:"reason"`
+	Diagnostic        string            `json:"diagnostic,omitempty"`
 	Version           string            `json:"version"`
 	RequiredVersion   string            `json:"requiredVersion"`
 	Busy              bool              `json:"busy"`
@@ -26,6 +28,8 @@ type Snapshot struct {
 	RuntimeProgress   *TransferProgress `json:"runtimeProgress,omitempty"`
 	ObservedStages    []string          `json:"observedStages,omitempty"`
 	WaitingForRuntime bool              `json:"waitingForRuntime"`
+	CanResetData      bool              `json:"canResetData"`
+	ResetBackup       string            `json:"resetBackup,omitempty"`
 }
 type Resolver func(string) (environment.Runtime, error)
 type session struct {
@@ -45,6 +49,8 @@ type session struct {
 	cloudState          string
 	cloudObserved       time.Time
 	observedStages      []string
+	diagnostic          string
+	resetBackup         string
 	progress            *TransferProgress
 	runtimeBoot         string
 	runtimeWaitSince    time.Time
@@ -59,10 +65,15 @@ type Controller struct {
 	current         *session
 	mutation        *session
 	closed          bool
+	logger          *slog.Logger
 }
 
-func New(resolve Resolver, profile, origin string) *Controller {
-	return &Controller{resolve: resolve, profile: profile, origin: origin, revision: 1}
+func New(resolve Resolver, profile, origin string, logger ...*slog.Logger) *Controller {
+	c := &Controller{resolve: resolve, profile: profile, origin: origin, revision: 1}
+	if len(logger) > 0 {
+		c.logger = logger[0]
+	}
+	return c
 }
 func newOperation() (string, error) {
 	var b [16]byte
@@ -77,16 +88,23 @@ func (c *Controller) validLocked(s *session) bool {
 	return e == nil && rt == s.rt
 }
 
-const runtimeWaitLimit = 10 * time.Minute
+const runtimeWaitLimit = 20 * time.Minute
 
 func (c *Controller) beginMutationLocked(s *session) {
 	c.mutation = s
 	s.observedStages = nil
+	s.diagnostic = ""
 	s.progress = nil
 	s.facts.RuntimeProgress = nil
 }
+func runtimeStage(p *TransferProgress) string {
+	if p == nil {
+		return ""
+	}
+	return p.Stage
+}
 func runtimePreparing(p *TransferProgress) bool {
-	return p != nil && oneOf(p.Stage, "node_check", "node_download", "node_install", "pnpm_prepare", "host_check", "host_download", "host_install", "host_start", "host_configure")
+	return p != nil && oneOf(p.Stage, "node_check", "node_download", "node_download_official", "node_download_mirror", "node_download_cloud", "node_install", "pnpm_prepare", "host_check", "host_download", "host_install", "host_start", "host_configure")
 }
 
 // Record observed stages, not inferred completion of skipped stages.
@@ -100,6 +118,9 @@ func (s *session) recordStage(stage string) {
 	}
 }
 func (c *Controller) publishLocked(s *session, stage, reason string, f Facts, summary *Summary) {
+	if stage == "ready" {
+		s.diagnostic = ""
+	}
 	if s.state.Stage != stage {
 		s.progress = nil
 		if !oneOf(stage, "ready", "failed", "unknown", "blocked", "network") {
@@ -141,8 +162,12 @@ func (c *Controller) publishLocked(s *session, stage, reason string, f Facts, su
 	} else {
 		s.cloudObserved = time.Time{}
 	}
+	if c.logger != nil && c.mutation == s && (s.state.Stage != stage || s.state.Reason != reason || s.state.Diagnostic != s.diagnostic || runtimeStage(s.state.RuntimeProgress) != runtimeStage(f.RuntimeProgress)) {
+		// All stage and diagnostic values are locally classified; never log target paths, URLs, or credential data.
+		c.logger.Info("agent lifecycle", "operation", s.operation, "stage", stage, "reason", reason, "diagnostic", s.diagnostic, "runtime_stage", runtimeStage(f.RuntimeProgress))
+	}
 	c.revision++
-	s.state = Snapshot{Revision: c.revision, TargetID: s.id, OperationID: s.operation, Stage: stage, Reason: reason, Version: f.Version, RequiredVersion: f.RequiredVersion, Summary: summary, Busy: c.mutation != nil, Progress: s.progress, RuntimeProgress: f.RuntimeProgress, ObservedStages: append([]string(nil), s.observedStages...), WaitingForRuntime: waitingForRuntime}
+	s.state = Snapshot{Revision: c.revision, TargetID: s.id, OperationID: s.operation, Stage: stage, Reason: reason, Diagnostic: s.diagnostic, Version: f.Version, RequiredVersion: f.RequiredVersion, Summary: summary, Busy: c.mutation != nil, Progress: s.progress, RuntimeProgress: f.RuntimeProgress, ObservedStages: append([]string(nil), s.observedStages...), WaitingForRuntime: waitingForRuntime, CanResetData: c.mutation == nil && !waitingForRuntime && reason != "reset_outcome_unconfirmed" && canResetAgentInitialization(stage, f, summary), ResetBackup: s.resetBackup}
 	s.facts = f
 }
 func (c *Controller) publish(s *session, o Outcome) bool {
@@ -151,6 +176,7 @@ func (c *Controller) publish(s *session, o Outcome) bool {
 	if !c.validLocked(s) {
 		return false
 	}
+	s.diagnostic = o.Diagnostic
 	c.publishLocked(s, o.Stage, o.Reason, o.Facts, o.Summary)
 	return true
 }

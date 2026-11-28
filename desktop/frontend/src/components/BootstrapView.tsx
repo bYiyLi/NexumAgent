@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Check, ChevronDown, CircleAlert } from "lucide-react";
 import { Button } from "./ui/button";
+import { ResetDataAction } from "./ResetDataAction";
 import { ProgressBar, progressPercent } from "./ui/progress";
 import { bootstrapPreviewStages, bootstrapPreviewStage, bootstrapRetryPreview, type BootstrapState, type BootstrapPreview } from "../desktop-page";
 import type { MessageKey, Messages } from "../i18n";
@@ -41,6 +42,11 @@ type Props = {
   onViewLogs?: () => void;
   onManualInstall?: () => void;
   retryAvailable?: boolean;
+  onResetData?: () => void;
+  resetTarget?: string;
+  resetIdentity?: string;
+  resetBackup?: string;
+  resetFailed?: boolean;
   canQuit?: boolean;
 };
 
@@ -94,7 +100,7 @@ function FailureActions({ t, state, preview, retryLabel, onRetry, onViewLogs, on
 
 // All bootstrap phases share the same canvas, wordmark and stable progress slot.
 // Real callers supply real snapshots/actions; only the dev entry exposes samples.
-export function BootstrapView({ t, state, preview, onRetry, onExit, onEndPreview, onPreviewPhase, onViewLogs, onManualInstall, retryAvailable = true, canQuit = true }: Props) {
+export function BootstrapView({ t, state, preview, onRetry, onExit, onEndPreview, onPreviewPhase, onViewLogs, onManualInstall, retryAvailable = true, canQuit = true, onResetData, resetTarget, resetIdentity, resetBackup, resetFailed }: Props) {
   const [manualPreview, setManualPreview] = useState(false);
   const update = state.phase === "update" ? state.update : null;
   const { title, detail, failed = false, retryLabel } = copyForState(state, t);
@@ -123,6 +129,10 @@ export function BootstrapView({ t, state, preview, onRetry, onExit, onEndPreview
         </div>
         {failed && <FailureActions key={previewStage} t={t} state={state} preview={preview} retryLabel={retryAvailable ? retryLabel : undefined}
           onRetry={onRetry} onViewLogs={onViewLogs} onManualInstall={onManualInstall} onManualPreview={() => setManualPreview(true)}/>}
+        {failed && resetFailed && <p role="alert" className="startup-reset-note">{t.desktopResetFailed}</p>}
+        {failed && !preview && onResetData && resetTarget && resetIdentity && (state.phase==="initializationFailed"||state.phase==="migrationFailed") &&
+          <ResetDataAction t={t} scope="desktop" target={resetTarget} identity={resetIdentity} onConfirm={onResetData}/>}
+        {resetBackup && !preview && <p className="startup-reset-note" title={resetBackup}>{t.resetBackupSaved}: {resetBackup}</p>}
       </div>
       <footer className={`startup-footer${preview && (update || showExit) ? " startup-footer-detailed" : ""}`}>
         {(update || showExit) && (

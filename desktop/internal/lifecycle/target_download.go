@@ -59,6 +59,10 @@ func stageTargetDownload(ctx context.Context, rt environment.Runtime, origin, pr
 		cleanup()
 		return "", nil, errors.New("installer_staging_unavailable")
 	}
+	downloadSeconds := 60
+	if limit > 1<<20 {
+		downloadSeconds = 180
+	}
 	var cmd environment.Command
 	var report func(int64, int64)
 	if len(progress) > 0 {
@@ -69,8 +73,10 @@ func stageTargetDownload(ctx context.Context, rt environment.Runtime, origin, pr
 		script := fmt.Sprintf(`$ErrorActionPreference='Stop'
 $request=[System.Net.HttpWebRequest]::Create(%s)
 $request.AllowAutoRedirect=$false
-$request.Timeout=60000
-$request.ReadWriteTimeout=60000
+$request.Timeout=12000
+$request.ReadWriteTimeout=20000
+$deadline=[Diagnostics.Stopwatch]::StartNew()
+try {
 $response=$request.GetResponse()
 try {
   if ([int]$response.StatusCode -ne 200 -or $response.ContentLength -gt %d) { throw 'download_failed' }
@@ -82,12 +88,14 @@ try {
       $total=0
       while (($count=$source.Read($buffer,0,$buffer.Length)) -gt 0) {
         $total += $count
+        if ($deadline.Elapsed.TotalSeconds -gt %d) { throw "target_download_timeout" }
         if ($total -gt %d) { throw 'download_too_large' }
         $output.Write($buffer,0,$count)
       }
     } finally { $output.Dispose() }
   } finally { $source.Dispose() }
-} finally { $response.Dispose() }`, psLiteral(origin+resource), limit, psLiteral(path), limit)
+} finally { $response.Dispose() }
+} catch { if ($_.Exception.Message -eq "target_download_timeout" -or ($_.Exception -is [System.Net.WebException] -and $_.Exception.Status -eq [System.Net.WebExceptionStatus]::Timeout)) { [Console]::Error.WriteLine("NEXUM_DESKTOP_DOWNLOAD_TIMEOUT"); exit 28 }; throw }`, psLiteral(origin+resource), limit, psLiteral(path), downloadSeconds, limit)
 		if report != nil {
 			script = strings.Replace(script, "$total=0", "$total=0; $clock=[Diagnostics.Stopwatch]::StartNew(); $last=0", 1)
 			script = strings.Replace(script, "$output.Write($buffer,0,$count)", "$output.Write($buffer,0,$count); if ($clock.ElapsedMilliseconds - $last -ge 250 -or $total -eq "+strconv.FormatInt(limit, 10)+") { [Console]::WriteLine(('NEXUM_DESKTOP_PROGRESS:install_download:{0}:"+strconv.FormatInt(limit, 10)+"' -f $total)); $last=$clock.ElapsedMilliseconds }", 1)
@@ -96,7 +104,7 @@ try {
 	} else {
 		cmd = environment.Command{Program: "curl", Args: []string{
 			"--disable", "--fail", "--silent", "--show-error", "--no-buffer", "--proto", "=http,https",
-			"--max-redirs", "0", "--connect-timeout", "10", "--max-time", "60",
+			"--max-redirs", "0", "--connect-timeout", "10", "--max-time", strconv.Itoa(downloadSeconds), "--speed-limit", "1", "--speed-time", "20",
 			"--max-filesize", strconv.FormatInt(limit, 10), "--output", path,
 			"--write-out", "%{http_code}", origin + resource,
 		}}
@@ -161,6 +169,10 @@ try {
 		if line != "" {
 			responseLines = append(responseLines, line)
 		}
+	}
+	if result.ExitCode == 28 && (id.Platform != "windows" || strings.Contains(result.Stderr, "NEXUM_DESKTOP_DOWNLOAD_TIMEOUT")) {
+		cleanup()
+		return "", nil, errors.New("target_download_timeout")
 	}
 	if result.ExitCode != 0 || id.Platform != "windows" && strings.Join(responseLines, "\n") != "200" {
 		cleanup()

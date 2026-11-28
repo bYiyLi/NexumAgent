@@ -88,6 +88,9 @@ func openSchema(paths Paths, profile Profile, target int, steps map[int]string, 
 	if err := prepare(paths, profile); err != nil {
 		return nil, err
 	}
+	if _, err := os.Lstat(filepath.Join(paths.Root, resetPending)); !errors.Is(err, os.ErrNotExist) {
+		return nil, ErrResetPending
+	}
 	if err := validateDatabaseFiles(paths.Database); err != nil {
 		return nil, err
 	}

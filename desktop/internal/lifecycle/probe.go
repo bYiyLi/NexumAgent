@@ -45,7 +45,7 @@ func validRuntimeProgress(p *TransferProgress, live *Live) bool {
 	if live == nil || !live.OriginMatches || live.BootID == "" {
 		return false
 	}
-	if !oneOf(p.Stage, "node_check", "node_download", "node_install", "pnpm_prepare", "host_check", "host_download", "host_install", "host_start", "host_configure", "host_retry", "host_failed", "ready", "unknown", "agent_upgrade_download", "agent_upgrade_verify", "agent_upgrade_apply") {
+	if !oneOf(p.Stage, "node_check", "node_download", "node_download_official", "node_download_mirror", "node_download_cloud", "node_install", "pnpm_prepare", "host_check", "host_download", "host_install", "host_start", "host_configure", "host_retry", "host_failed", "ready", "unknown", "agent_upgrade_download", "agent_upgrade_verify", "agent_upgrade_apply") {
 		return false
 	}
 	if p.TotalBytes < 0 || p.TotalBytes > 1<<30 || p.DownloadedBytes < 0 || p.DownloadedBytes > p.TotalBytes {
@@ -57,7 +57,7 @@ func validRuntimeProgress(p *TransferProgress, live *Live) bool {
 	if p.Stage == "ready" && !live.ExecutionReady {
 		return false
 	}
-	if p.TotalBytes != 0 && !oneOf(p.Stage, "node_download", "host_download", "agent_upgrade_download") {
+	if p.TotalBytes != 0 && !oneOf(p.Stage, "node_download", "node_download_official", "node_download_mirror", "node_download_cloud", "host_download", "agent_upgrade_download") {
 		return false
 	}
 	return true
@@ -94,10 +94,11 @@ type Summary struct {
 	Cloud      string `json:"cloud"`
 }
 type Outcome struct {
-	Stage   string
-	Reason  string
-	Facts   Facts
-	Summary *Summary
+	Diagnostic string
+	Stage      string
+	Reason     string
+	Facts      Facts
+	Summary    *Summary
 }
 
 func outcome(stage, reason string, f Facts) Outcome {

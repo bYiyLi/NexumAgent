@@ -73,6 +73,7 @@ func (c *Controller) authorizationOperation(s *session, mode, language string, o
 	// ownership can be established, do not consume a Cloud authorization.
 
 	var plan installPlan
+	keepPlan := false
 	if mode == "initialize" {
 		var err error
 		plan, err = prepareInstall(ctx, s.rt, c.origin, c.profile, func(stage string) { c.phase(s, stage) })
@@ -84,7 +85,11 @@ func (c *Controller) authorizationOperation(s *session, mode, language string, o
 			fail(stage, err.Error(), before.Facts)
 			return
 		}
-		defer plan.cleanup()
+		defer func() {
+			if !keepPlan {
+				plan.cleanup()
+			}
+		}()
 		c.phase(s, "install_space")
 		if err := checkInstallSpace(ctx, s.rt, plan.artifact.Size); err != nil {
 			fail("blocked", err.Error(), before.Facts)
@@ -158,7 +163,7 @@ func (c *Controller) authorizationOperation(s *session, mode, language string, o
 			c.publish(s, current)
 			return current, true
 		}
-		after := probe(ctx, s.rt, c.profile, c.origin, "inspect", nil)
+		after := c.inspectMutationResult(s)
 		if after.Summary != nil && (after.Summary.AgentID != s.maintenanceAgent || after.Summary.BootID == s.maintenanceBoot) ||
 			after.Facts.AgentID != "" && after.Facts.AgentID != s.maintenanceAgent {
 			fail("blocked", "management_identity_mismatch", after.Facts)
@@ -242,21 +247,26 @@ func (c *Controller) authorizationOperation(s *session, mode, language string, o
 	}
 	// Authorization has been consumed. Do not replay it on failure.
 	if mode == "initialize" {
-		err = executeInstall(ctx, s.rt, c.origin, c.profile, plan.scriptPath, plan.version, cred, func(stage string) { c.phase(s, stage) })
+		// The consumed authorization is not the installation deadline. Give
+		// the admitted, same-session installer its own bounded execution budget.
+		installCtx, installCancel := context.WithTimeout(s.ctx, 26*time.Minute)
+		err = executeInstall(installCtx, s.rt, c.origin, c.profile, plan.scriptPath, plan.version, cred, func(stage string) { c.phase(s, stage) })
+		installCancel()
+		keepPlan = err != nil && err.Error() == "installation_outcome_unknown"
 	} else {
 		err = executeRestore(ctx, s.rt, c.origin, c.profile, cred, func(stage string) { c.phase(s, stage) })
 	}
 	// The installed runtime and its identity are authoritative, not the
 	// installer exit status. Even a failed command may have installed files.
-	after := probe(ctx, s.rt, c.profile, c.origin, "inspect", nil)
+	after := c.inspectMutationResult(s)
 	if mode == "configure" && err == nil && before.Facts.Service == "missing" && before.Facts.AgentID != "" && before.Facts.AgentID == cred.AgentID &&
 		after.Stage == "repair" && after.Reason == "service_missing" && after.Facts.AgentID == cred.AgentID {
 		c.mu.Lock()
 		restoreService := c.validLocked(s) && ctx.Err() == nil
 		c.mu.Unlock()
 		if restoreService && c.publish(s, outcome("repairing", "service_missing", after.Facts)) {
-			err = c.executeRepair(ctx, s, "service_missing", func(stage string) { c.phase(s, stage) })
-			after = probe(ctx, s.rt, c.profile, c.origin, "inspect", nil)
+			err = c.executeRepair(ctx, s, "service_missing", cred.AgentID, func(stage string) { c.phase(s, stage) })
+			after = c.inspectMutationResult(s)
 			if err == nil && after.Stage == "unknown" && after.Reason == "service_identity_unconfirmed" {
 				after = outcome("connecting", "waiting_for_management", after.Facts)
 			}
@@ -280,4 +290,11 @@ func (c *Controller) authorizationOperation(s *session, mode, language string, o
 		return
 	}
 	return after, true
+}
+
+// The mutation budget may be exhausted even though the target completed.
+func (c *Controller) inspectMutationResult(s *session) Outcome {
+	ctx, cancel := context.WithTimeout(s.ctx, 45*time.Second)
+	defer cancel()
+	return probe(ctx, s.rt, c.profile, c.origin, "inspect", nil)
 }

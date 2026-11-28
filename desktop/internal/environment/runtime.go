@@ -85,7 +85,7 @@ func validDesktopProgressStage(stage string) bool {
 	switch stage {
 	case "install_manifest", "install_download", "install_verify", "install_space", "install_stage", "install_config", "install_service", "install_start", "install_readiness",
 		"restore_stop", "restore_config", "restore_start", "repair_download", "repair_verify", "repair_apply", "repair_service",
-		"start_service", "start_verify", "stop_service", "stop_verify", "maintenance_busy", "reinstall_prepare", "reinstall_apply", "uninstall_service", "uninstall_program":
+		"start_service", "start_verify", "stop_service", "stop_verify", "maintenance_busy", "reinstall_prepare", "reinstall_apply", "uninstall_prepare", "uninstall_service", "uninstall_program", "uninstall_cleanup", "reset_prepare", "reset_backup":
 		return true
 	}
 	return false
@@ -121,7 +121,7 @@ func ParseDesktopRuntimeProgress(marker string) (stage string, downloaded, total
 		return "", 0, 0, false
 	}
 	switch parts[1] {
-	case "node_check", "node_download", "node_install", "pnpm_prepare", "host_check", "host_download", "host_install", "host_start", "host_configure", "host_retry", "host_failed", "ready", "unknown":
+	case "node_check", "node_download", "node_download_official", "node_download_mirror", "node_download_cloud", "node_install", "pnpm_prepare", "host_check", "host_download", "host_install", "host_start", "host_configure", "host_retry", "host_failed", "ready", "unknown":
 	default:
 		return "", 0, 0, false
 	}
@@ -132,7 +132,7 @@ func ParseDesktopRuntimeProgress(marker string) (stage string, downloaded, total
 	}
 	done, e1 := strconv.ParseInt(parts[2], 10, 64)
 	size, e2 := strconv.ParseInt(parts[3], 10, 64)
-	if e1 != nil || e2 != nil || done < 0 || size < done || size > 1<<30 || size > 0 && parts[1] != "node_download" && parts[1] != "host_download" {
+	if e1 != nil || e2 != nil || done < 0 || size < done || size > 1<<30 || size > 0 && parts[1] != "node_download" && parts[1] != "node_download_official" && parts[1] != "node_download_mirror" && parts[1] != "node_download_cloud" && parts[1] != "host_download" {
 		return "", 0, 0, false
 	}
 	return parts[1], done, size, true

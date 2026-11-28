@@ -15,7 +15,7 @@ export type BootstrapSnapshot = {
   revision: number; phase: Phase; info: Info;
   currentVersion: string; targetVersion: string; downloadedBytes: number; totalBytes: number;
   errorCode: string; retryable: boolean; canViewLogs: boolean; canQuit: boolean;
-  canManualInstall: boolean; updateCheck: string;
+  canManualInstall: boolean; updateCheck: string; canResetData?: boolean; resetBackup?: string;
 };
 function record(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
 function validInfo(v: unknown): v is Info {
@@ -42,6 +42,9 @@ export function parseBootstrapSnapshot(v: unknown): BootstrapSnapshot {
   if (v.phase === "ready" && (v.errorCode !== "" || v.updateCheck === "required" || v.updateCheck === "notChecked")) {
     throw new Error("Inconsistent Desktop readiness");
   }
+  if (v.canResetData !== undefined && typeof v.canResetData !== "boolean" ||
+      v.resetBackup !== undefined && (typeof v.resetBackup !== "string" || v.resetBackup.length>4096 || ["\r", "\n", "\0"].some(ch => (v.resetBackup as string).includes(ch)))) throw new Error("Invalid Desktop reset state");
+  if (v.canResetData === true && !["initializationFailed","migrationFailed"].includes(String(v.phase))) throw new Error("Inconsistent Desktop reset admission");
   return v as BootstrapSnapshot;
 }
 
