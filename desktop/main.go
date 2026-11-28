@@ -127,9 +127,10 @@ func main() {
 		showStartupError()
 		return
 	}
+	geometry := desktopWindowDimensions(runtime.GOOS)
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: currentProfile.Name(), URL: desktopStartURL(currentProfile, os.Args[1:]),
-		Width: desktopWindowWidth, Height: desktopWindowHeight, MinWidth: minWindowWidth(), MaxWidth: desktopWindowWidth, MinHeight: minWindowHeight(), MaxHeight: desktopWindowHeight,
+		Width: geometry.width, Height: geometry.height, MinWidth: geometry.minWidth, MaxWidth: geometry.width, MinHeight: geometry.minHeight, MaxHeight: geometry.height,
 		// Page zoom is independent of the OS rasterization scale. Set it explicitly
 		// at controller creation (and Wails recovery), never to the monitor DPI.
 		Zoom: 1, ZoomControlEnabled: false,

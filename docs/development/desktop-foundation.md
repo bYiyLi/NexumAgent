@@ -239,3 +239,13 @@ Desktop `pnpm check` 通过，包含 19 个前端测试文件、78 项测试、E
 - 实测：以 Agent 基准提交 24d2f7e 的本轮未提交工作树运行 `pnpm check`（指定本机 Chrome），21 个前端文件、96 项测试全部通过，含 112 组真实 Chromium 控制中心布局组合（100%/125%/150%/200% DPR，标准/紧凑视口、Mac/Windows 外壳、双语、主题、健康/异常状态），以及原有生命周期布局回归；ESLint、TypeScript、Vite、Wails 绑定、Go 模块校验、vet 与三组 Go 标签测试通过。首两轮布局验收发现英文异常状态少量纵向溢出，收紧公共间距后完整复验通过。
 - `pnpm build:dev` 退出码 0，Mac ARM64 development App 候选已构建。Vite chunk 体积和重复链接 -lobjc 警告未阻断门禁。
 - 验收边界：Chromium DPR 与逻辑矩形测试不等于 Windows 原生 WebView2 或真实 Windows 字体/DPI 实测；Windows 设备离线，本轮未在 Windows 安装或启动候选，Mac 候选也未进行本轮原生窗口视觉验收。后续应在实际显示器缩放与跨屏移动/恢复场景下读取诊断并比对界面。本轮不提交、推送、发布或操作运行中的 Agent。
+
+## 隐藏滚动条与滚动可达性（2026-11-29）
+
+- 按用户确认，普通主题中公共滚动条隐藏，不改变滚动容器 overflow、窗口 400 × 680 DIP 基准或业务逻辑；系统强制色彩模式保留无障碍滚动条。
+- 本地 pnpm check 退出 0（Run run_0f7038bdfeea997c60e1c88827e5fc04）：21 个前端测试文件、97 项测试通过，包括 112 组真实 Chromium 视口与 DPR 布局及生命周期详情滚动回归，断言 scrollbar-width:none、overflow-y:auto 和内容确实能够滚动；Go 三组标签、Lint、类型和构建均通过。测试包含同期工作树的其他独立开发改动；不将其视为本轮交付。Windows WebView2 真机仍未验收；未提交推送或发行。
+
+## Windows 默认窗口尺寸调整（2026-11-29）
+
+- Windows 默认及最大窗口调整为 440 × 740 DIP；macOS 固定 400 × 680 不变。沿用当前 Wails DPI/工作区适配、恢复默认尺寸、共享 13 CSS px 字号与隐藏滚动条规则。未改变 Agent 业务流程。
+- 本轮本地完整 pnpm check 退出 0（Run run_372548b77bba35d415ab237881395714），21 个前端文件、97 项测试通过，含 192 组真实 Chromium 控制中心布局组合、36 组初始化页面视口/语言/阶段组合；Go 三组标签测试通过。Windows amd64/arm64 测试二进制交叉编译通过（Run run_e0401f37194572d9853ef435d503888c）。保留既有 Vite chunk 与 macOS 重复链接库警告。Windows 真机原生 DPI/窗口视觉验收待完成，不将交叉编译或 Chromium 模拟视为真机证据。未提交推送或发行。
