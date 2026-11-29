@@ -50,7 +50,7 @@ func validCapabilityState(v capabilityStateWire, profile, agentID, bootID string
 			return false
 		}
 		if f.SourceEnabled != nil {
-			if f.Type != "mcp" || *f.SourceEnabled && f.State == "disabled" || !*f.SourceEnabled && f.State != "disabled" && f.State != "unknown" {
+			if (f.Type != "mcp" && f.Type != "openapi") || *f.SourceEnabled && f.State == "disabled" || !*f.SourceEnabled && f.State != "disabled" && f.State != "unknown" {
 				return false
 			}
 		} else if f.State == "disabled" {

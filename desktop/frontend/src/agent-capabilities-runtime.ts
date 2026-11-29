@@ -76,7 +76,7 @@ export function parseCapabilityObservation(value: unknown, scope: CapabilityScop
     if (!text(fact.id) || !text(fact.name) || !["mcp", "openapi", "npm"].includes(String(fact.type)) || seen.has(fact.id)) throw new Error("invalid capability fact");
     seen.add(fact.id);
     if (fact.revision !== undefined && (typeof fact.revision !== "string" || !/^[a-f0-9]{64}$/.test(fact.revision))) throw new Error("invalid capability revision");
-    if (fact.sourceEnabled !== undefined && (typeof fact.sourceEnabled !== "boolean" || fact.type !== "mcp" || !["active","disabled","failed","disconnected","unknown"].includes(String(fact.state)) || (fact.sourceEnabled && fact.state === "disabled") || (!fact.sourceEnabled && fact.state !== "disabled" && fact.state !== "unknown")) || fact.state === "disabled" && fact.sourceEnabled !== false) throw new Error("invalid source state");
+    if (fact.sourceEnabled !== undefined && (typeof fact.sourceEnabled !== "boolean" || (fact.type !== "mcp" && fact.type !== "openapi") || !["active","disabled","failed","disconnected","unknown"].includes(String(fact.state)) || (fact.sourceEnabled && fact.state === "disabled") || (!fact.sourceEnabled && fact.state !== "disabled" && fact.state !== "unknown")) || fact.state === "disabled" && fact.sourceEnabled !== false) throw new Error("invalid source state");
     return { id: fact.id, name: fact.name, type: fact.type, revision: fact.revision, sourceEnabled:fact.sourceEnabled,state:fact.state,extensionRevision:fact.extensionRevision,extensionState:fact.extensionState,extensionNamespace:fact.extensionNamespace,extensionPermissions:fact.extensionPermissions };
   });
   const alerts = v.alerts.map(value => {

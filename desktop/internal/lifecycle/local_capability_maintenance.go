@@ -333,13 +333,13 @@ func (c *Controller) runLocalCapabilityMaintenance(s *session, scope capabilityw
 	found := false
 	for _, item := range items {
 		if item.ID == fact.ID {
-			if toggle && fact.Type == "mcp" {
+			if toggle && (fact.Type == "mcp" || fact.Type == "openapi") {
 				expected := action == "enable"
 				expectedState := "disabled"
 				if expected {
 					expectedState = "active"
 				}
-				if item.Type != "mcp" || item.SourceEnabled == nil || *item.SourceEnabled != expected || item.State != expectedState || item.PendingConfig || item.Revision == "" || item.Revision == revision {
+				if item.Type != fact.Type || item.SourceEnabled == nil || *item.SourceEnabled != expected || item.State != expectedState || item.PendingConfig || item.Revision == "" || item.Revision == revision {
 					status, code = "unknown", "maintenance_verification_unavailable"
 					return
 				}

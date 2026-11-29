@@ -152,7 +152,7 @@ func (c *Controller) MaintainSource(scope capabilitywatch.Scope, req SourceMaint
 			return result("unknown")
 		}
 		for _, fact := range fresh.Facts {
-			if fact.ID == req.ResourceID && fact.Type == req.Kind && fact.State == "active" && fact.Revision == wire.Result.Revision && !fact.PendingConfig {
+			if fact.ID == req.ResourceID && fact.Type == req.Kind && (fact.State == "active" || (fact.SourceEnabled != nil && !*fact.SourceEnabled && fact.State == "disabled")) && fact.Revision == wire.Result.Revision && !fact.PendingConfig {
 				return wire.Result
 			}
 		}

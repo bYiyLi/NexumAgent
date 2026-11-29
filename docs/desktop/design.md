@@ -309,11 +309,11 @@ Desktop 每 6 小时检查可核实的公开 GitHub 技能修订。目标上的�
 
 能力管理为统一的 Agent 能力清单，MCP、API、npm 混合排列；SDK 扩展归属于 npm，不另设分类。沿用公共标题栏与 24px 内容边距，仅内容区滚动。页面只保留返回工作区、添加入口和列表；不增加重复标题、页面说明、搜索、分类 Tab、外层卡片或分割线。条目以留白区分，显示类型小标签，点击进入对应详情；鼠标悬停或键盘焦点进入条目时，在右侧直接提供适用于该能力的操作。
 
-点击右上角“＋”直接使用系统浏览器打开当前 Desktop 构建 Profile 对应的 Web 能力市场，不显示分类菜单。development 使用 `https://nexum-dev.y2l.top/marketplace`，production 使用 `https://nexum.y2l.top/marketplace`；本机和 SSH 目标共享其 Desktop Profile 的市场。地址由 Native 按构建 Profile 固定，不接收页面或 Agent 传入的 URL，不附带 Agent 身份或凭据。打开失败使用现有链接错误提示。development 的工作区预览点击“＋”同样实际打开开发市场，但预览清单仍是示例。市场当前负责发现；添加至目标 Agent、安装授权和 API 导入仍待接入，不把打开市场当作安装成功。
+点击右上角“＋”直接使用系统浏览器打开当前 Desktop 构建 Profile 对应的 Web 能力市场，不显示分类菜单。development 使用 `https://nexum-dev.y2l.top/marketplace`，production 使用 `https://nexum.y2l.top/marketplace`；本机和 SSH 目标共享其 Desktop Profile 的市场。地址由 Native 按构建 Profile 固定，不接收页面或 Agent 传入的 URL，不附带 Agent 身份或凭据。打开失败使用现有链接错误提示。development 的工作区预览点击“＋”同样实际打开开发市场，但预览清单仍是示例。市场支持 MCP、npm、Skill 发现以及手动 OpenAPI 导入。用户在已登录 Web 中选择在线目标 Agent，须先通过只读管理协议预检并绑定实际 Boot ID，再进入真实登记或安装授权流程；打开市场不代表安装成功，预检也不证明具体资源可安装。
 
 真实清单使用当前生命周期已验证的 Local/SSH Runtime，经固定 Native CLI `desktop capabilities --profile ... --server ... --agent-id ... --boot-id ...` 查询同用户管理端点。请求绑定当前目标、生命周期 operation、Profile、Cloud origin、Agent ID 与 Boot ID；Agent 在读取前后验证运行身份，Desktop 在结果返回后再检查原会话仍就绪。旧版程序不支持协议、权限不足、断线或身份改变均显示不可用，不退回生产 Profile、Cloud 转发、私有文件扫描或示例清单。
 
-Agent 复用 Console 的已发布 MCP/API 目录、已登记 MCP 的同所有者管理事实、批准修订校验和受管 npm 安装事实。已登记未启用 MCP 可读取脱敏配置，不发布工具；状态字段 sourceEnabled 为可选，旧版 Agent 未提供时保持未知，不从工具数量猜测启用意图。已登记的 MCP/API 即使发生已确认故障仍应保留，以便用户查看和处理；npm 的已安装状态必须同时得到当前顶层依赖声明与实际安装元数据支持，缓存、传递依赖和市场记录不构成已安装证据。直接依赖已声明但安装缺失或无效时，可作为异常条目显示，不冒充已安装。安装、批准、扩展启用与执行健康是不同事实；此列表不授予调用或维护权限。清单和状态仅返回稳定资源 ID、名称、类型、批准修订及有界事实，不返回路径、凭据或未批准配置。
+Agent 复用 Console 的已发布 MCP/API 目录、已登记 MCP/API 的同所有者管理事实、批准修订校验和受管 npm 安装事实。已登记未启用 MCP/API 可读取脱敏配置，不发布可调用方法；状态字段 sourceEnabled 为可选，旧版 Agent 未提供时保持未知，不从工具数量猜测启用意图。已登记的 MCP/API 即使发生已确认故障仍应保留，以便用户查看和处理；npm 的已安装状态必须同时得到当前顶层依赖声明与实际安装元数据支持，缓存、传递依赖和市场记录不构成已安装证据。直接依赖已声明但安装缺失或无效时，可作为异常条目显示，不冒充已安装。安装、批准、扩展启用与执行健康是不同事实；此列表不授予调用或维护权限。清单和状态仅返回稳定资源 ID、名称、类型、批准修订及有界事实，不返回路径、凭据或未批准配置。
 
 每次读取最多返回 200 条，超出或依赖校验/能力同步不完整时标记 partial。确认完整且无条目才展示空清单；partial 的空结果与不可用独立显示。进入工作区及维护结束后由 Desktop Go 立即检查，在窗口可见时以 15 秒间隔串行读取轻量状态；完整清单和详情按需读取，隐藏窗口、离开或切换目标时取消原查询并丢弃迟到响应。旧版 Native 沿用已有只读清单，不臆测状态。预览数据仅在明确的 development 工作区预览使用。实施及验收记录见 [能力管理](../development/desktop-capabilities.md)。
 

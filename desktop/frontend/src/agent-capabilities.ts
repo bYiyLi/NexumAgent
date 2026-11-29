@@ -59,7 +59,7 @@ export type AgentCapability = {
 
 export function capabilityActionRevision(item:AgentCapability,action:CapabilityMaintenanceAction | "configure"){return item.kind==="npm"&&(action==="enable"||action==="disable")?item.extensionRevision:item.revision;}
 export function capabilityToggleAction(item: AgentCapability): "enable" | "disable" | undefined {
-  if (item.kind === "mcp" && item.revision) {
+  if ((item.kind === "mcp" || item.kind === "api") && item.revision) {
     if (item.sourceEnabled === false && item.sourceState === "disabled") return "enable";
     if (item.sourceEnabled === true) return "disable";
   }
@@ -124,7 +124,7 @@ export type AgentConsoleResource = {
   extensionPermissions?: unknown;
 };
 
-// Only MCP, published OpenAPI and approved/installed npm packages belong in
+// Only registered MCP, registered OpenAPI and approved/installed npm packages belong in
 // the capability center. Skills, Scripts and Instructions live elsewhere.
 export function projectAgentCapabilities(resources: readonly AgentConsoleResource[]): AgentCapability[] {
   const items: AgentCapability[] = [];
@@ -138,7 +138,7 @@ export function projectAgentCapabilities(resources: readonly AgentConsoleResourc
     const description = typeof resource.description === "string" ? resource.description.trim() : "";
     const revision = typeof resource.revision === "string" && /^[a-f0-9]{64}$/.test(resource.revision) ? resource.revision : undefined;
     const extension: Pick<AgentCapability, "extensionRevision" | "extensionState" | "extensionNamespace" | "extensionPermissions"> = kind==="npm" && typeof resource.extensionRevision==="string" && /^[a-f0-9]{64}$/.test(resource.extensionRevision) && (resource.extensionState==="enabled"||resource.extensionState==="disabled"||resource.extensionState==="pending") && typeof resource.extensionNamespace==="string" && !!resource.extensionNamespace && resource.extensionNamespace.length<=64 && (resource.extensionPermissions===undefined||typeof resource.extensionPermissions==="string"&&resource.extensionPermissions.length<=2048) ? {extensionRevision:resource.extensionRevision,extensionState:resource.extensionState,extensionNamespace:resource.extensionNamespace,extensionPermissions:resource.extensionPermissions as string|undefined}:{};
-    const source: Pick<AgentCapability, "sourceEnabled" | "sourceState"> = kind === "mcp" && typeof resource.sourceEnabled === "boolean" && (resource.state === "active" || resource.state === "disabled" || resource.state === "failed" || resource.state === "disconnected" || resource.state === "unknown") ? {sourceEnabled:resource.sourceEnabled,sourceState:resource.state} : {};
+    const source: Pick<AgentCapability, "sourceEnabled" | "sourceState"> = (kind === "mcp" || kind === "api") && typeof resource.sourceEnabled === "boolean" && (resource.state === "active" || resource.state === "disabled" || resource.state === "failed" || resource.state === "disconnected" || resource.state === "unknown") ? {sourceEnabled:resource.sourceEnabled,sourceState:resource.state} : {};
     items.push({ id: resource.id, name: resource.name.trim(), kind, ...(description ? { description } : {}), ...(revision ? { revision } : {}),...extension,...source });
   }
   return items;

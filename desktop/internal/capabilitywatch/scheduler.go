@@ -223,7 +223,7 @@ func (f Fact) ToggleRevision(action string) string {
 	if action != "enable" && action != "disable" {
 		return f.Revision
 	}
-	if f.Type == "mcp" {
+	if f.Type == "mcp" || f.Type == "openapi" {
 		if f.SourceEnabled == nil || f.PendingConfig || !extensionRevisionPattern.MatchString(f.Revision) {
 			return ""
 		}
@@ -239,7 +239,7 @@ func (f Fact) ToggleRevision(action string) string {
 }
 
 func (f Fact) ValidExtensionObservation() bool {
-	if f.Type != "mcp" && f.SourceEnabled != nil {
+	if f.Type != "mcp" && f.Type != "openapi" && f.SourceEnabled != nil {
 		return false
 	}
 	if f.ExtensionRevision == "" {

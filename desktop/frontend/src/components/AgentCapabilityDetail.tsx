@@ -80,8 +80,8 @@ export function AgentCapabilityDetail({ t, detail, alerts = [], reconnectAvailab
       <p className="cap-detail-note">{detail.kind === "npm" ? t.agentCapabilityPackageExcerpt : t.agentCapabilityRedacted}</p>
     </section>
     <section className="cap-detail-section" aria-labelledby="cap-methods-heading">
-      <div className="cap-detail-section-head"><h2 id="cap-methods-heading">{methodsTitle}</h2><span className="cap-detail-count">{detail.kind === "mcp" && sourceEnabled === false ? "—" : detail.methods.length}</span></div>
-      {(detail.kind === "mcp" && sourceEnabled === false ? [] : detail.methods).map(method => <details className="cap-detail-method" key={`${method.method ?? ""}:${method.name}`}>
+      <div className="cap-detail-section-head"><h2 id="cap-methods-heading">{methodsTitle}</h2><span className="cap-detail-count">{(detail.kind === "mcp" || detail.kind === "api") && sourceEnabled === false ? "—" : detail.methods.length}</span></div>
+      {((detail.kind === "mcp" || detail.kind === "api") && sourceEnabled === false ? [] : detail.methods).map(method => <details className="cap-detail-method" key={`${method.method ?? ""}:${method.name}`}>
         <summary><span className="cap-detail-method-main"><span className="cap-detail-method-name">{method.method && <b>{method.method}</b>}{method.path || method.name}</span>
           {method.description && <span className="cap-detail-method-description">{method.description}</span>}</span><ChevronRight size={15} aria-hidden="true"/></summary>
         {method.parameters.length === 0 ? <p className="cap-detail-param-heading">{t.agentCapabilityNoParameters}</p> : <>
@@ -91,7 +91,7 @@ export function AgentCapabilityDetail({ t, detail, alerts = [], reconnectAvailab
           </div>)}</dl>
         </>}
       </details>)}
-      {detail.kind === "mcp" && sourceEnabled === false ? <p className="cap-detail-note" role="status">{t.agentCapabilityMCPDiscoverAfterEnable}</p> : !detail.methodsComplete ? <p className="cap-detail-note" role="status">{t.agentCapabilityMethodsUnavailable}</p> : detail.methods.length === 0 && <p className="cap-detail-note">{t.agentCapabilityMethodsEmpty}</p>}
+      {(detail.kind === "mcp" || detail.kind === "api") && sourceEnabled === false ? <p className="cap-detail-note" role="status">{detail.kind === "api" ? t.agentCapabilityAPIAfterEnable : t.agentCapabilityMCPDiscoverAfterEnable}</p> : !detail.methodsComplete ? <p className="cap-detail-note" role="status">{t.agentCapabilityMethodsUnavailable}</p> : detail.methods.length === 0 && <p className="cap-detail-note">{t.agentCapabilityMethodsEmpty}</p>}
     </section>
   </div>;
 }

@@ -160,7 +160,7 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
     <section ref={root} className="desktop-page agent-capabilities-page" aria-label={t.agentCapabilitiesPage} data-agent-capabilities>
       <MaintenanceConfirmation open={!!confirmation} title={toggleConfirmation ? (confirmation?.action==="enable"?t.agentCapabilityEnable:t.agentCapabilityDisable) : confirmation?.action === "update" ? t.agentCapabilityConfirmUpdate : t.agentCapabilityConfirmRemove}
         target={[target, confirmation?.item.name, confirmation?.version].filter(Boolean).join(" · ")}
-        description={toggleConfirmation ? confirmation?.item.kind==="mcp" ? (confirmation.action==="enable"?t.agentCapabilityMCPEnableWarning:t.agentCapabilityMCPDisableWarning) : `${t.agentCapabilityExtensionWarning} ${t.agentCapabilityExtensionPermissions}: ${confirmation?.item.extensionPermissions || "—"}` : confirmation?.item.kind === "npm" ? t.agentCapabilityPackageRestartWarning : t.agentCapabilityRemoveWarning}
+        description={toggleConfirmation ? confirmation?.item.kind==="mcp" ? (confirmation.action==="enable"?t.agentCapabilityMCPEnableWarning:t.agentCapabilityMCPDisableWarning) : confirmation?.item.kind==="api" ? (confirmation.action==="enable"?t.agentCapabilityAPIEnableWarning:t.agentCapabilityAPIDisableWarning) : `${t.agentCapabilityExtensionWarning} ${t.agentCapabilityExtensionPermissions}: ${confirmation?.item.extensionPermissions || "—"}` : confirmation?.item.kind === "npm" ? t.agentCapabilityPackageRestartWarning : t.agentCapabilityRemoveWarning}
         cancelLabel={t.remoteCancel} confirmLabel={toggleConfirmation ? (confirmation?.action==="enable"?t.agentCapabilityEnable:t.agentCapabilityDisable) : confirmation?.action === "update" ? t.agentCapabilityUpdate : confirmation?.item.kind === "npm" ? t.agentCapabilityUninstall : t.agentCapabilityRemove}
         destructive={confirmation?.action === "remove"} disabled={!validConfirmation || submitting} onClose={() => setConfirmation(null)} onConfirm={() => { void confirmMaintenance(); }}/>
       {requestError && <p role="alert" className="capability-operation-status">{t.agentCapabilityRequestFailed}</p>}
@@ -182,7 +182,7 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
       </div>
       {!selected && operations.filter(value => !inventory.items.some(item => item.id === value.id)).map(value =>
         <p className="capability-operation-status" role="status" key={value.id}>{value.name} · {maintenanceText(value)}</p>)}
-      {selected?.kind === "mcp" && selected.sourceEnabled !== undefined && <p className="capability-operation-status" role="status">{selected.sourceEnabled === false ? t.agentCapabilityMCPDisabled : selected.sourceState === "active" ? t.agentCapabilityEnabled : t.agentCapabilityExtensionPending}</p>}
+      {(selected?.kind === "mcp" || selected?.kind === "api") && selected.sourceEnabled !== undefined && <p className="capability-operation-status" role="status">{selected.sourceEnabled === false ? t.agentCapabilityMCPDisabled : selected.sourceState === "active" ? t.agentCapabilityEnabled : t.agentCapabilityExtensionPending}</p>}
       {selected?.extensionRevision && <p className="capability-operation-status">{t.agentCapabilityExtensionState} · {selected.extensionState==="enabled"?t.agentCapabilityEnabled:selected.extensionState==="disabled"?t.agentCapabilityDisabled:t.agentCapabilityExtensionPending}</p>}
       {selected && operationText(selected) && <p className="capability-operation-status" role="status">{operationText(selected)}</p>}
 
@@ -210,7 +210,7 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
                   <span className="agent-capabilities-copy">
                     <span className="agent-capabilities-name">{item.name}</span>
                     {item.description && <span className="agent-capabilities-description">{item.description}</span>}
-                    {item.kind === "mcp" && item.sourceEnabled === false && <span className="agent-capabilities-description">{t.agentCapabilityMCPDisabled}</span>}
+                    {(item.kind === "mcp" || item.kind === "api") && item.sourceEnabled === false && <span className="agent-capabilities-description">{t.agentCapabilityMCPDisabled}</span>}
                     {itemAlerts.map(alert => <span className="capability-alert-inline" data-level={alert.level} key={`${alert.reason}:${alert.version ?? ""}`}>{capabilityAlertText(t, item.kind, alert)}</span>)}
                     {operationText(item) && <span className="capability-operation-status" role="status">{operationText(item)}</span>}
                   </span>
