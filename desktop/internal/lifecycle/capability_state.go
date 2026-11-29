@@ -66,7 +66,7 @@ func validCapabilityState(v capabilityStateWire, profile, agentID, bootID string
 				return false
 			}
 		}
-		if f.InstalledVersion != "" || f.Registry != "" || f.Channel != "" {
+		if f.InstalledVersion != "" || f.Registry != "" || f.Channel != "" || f.ExtensionRevision != "" || !f.ValidExtensionObservation() {
 			return false
 		}
 	}

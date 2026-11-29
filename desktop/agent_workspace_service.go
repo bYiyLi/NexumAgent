@@ -39,6 +39,39 @@ func (s *FoundationService) ConfirmMaterialRemoval(targetID, operationID, agentI
 	return result, err
 }
 
+// MaintainAgentSkill accepts only the exact currently observed installation and
+// (for updates) the immutable target from the Desktop's own check.
+func (s *FoundationService) MaintainAgentSkill(targetID, operationID, agentID, bootID, id, revision, action, target, commit string) (string, error) {
+	s.updateAdmission.RLock()
+	defer s.updateAdmission.RUnlock()
+	c, err := s.lifecycleController()
+	if err != nil {
+		return "unavailable", err
+	}
+	s.materialsMu.Lock()
+	monitor := s.materials
+	if monitor == nil || monitor.key.TargetID != targetID || monitor.key.OperationID != operationID || monitor.key.AgentID != agentID || monitor.key.BootID != bootID {
+		s.materialsMu.Unlock()
+		return "changed", nil
+	}
+	view := monitor.snapshot()
+	s.materialsMu.Unlock()
+	matched := false
+	for _, item := range view.Items {
+		if item.ID != id || item.Kind != "skill" || item.Problem != "" || revision == "" || item.InstallRevision != revision {
+			continue
+		}
+		matched = action == "remove" && target == "" && commit == "" || action == "update" && item.Notice == "update" && target != "" && commit != "" && item.AvailableRevision == target && item.AvailableCommit == commit
+		break
+	}
+	if !matched {
+		return "changed", nil
+	}
+	status := c.MaintainSkill(targetID, operationID, agentID, bootID, id, revision, action, target, commit)
+	_ = s.RefreshAgentMaterials(targetID, operationID, agentID, bootID)
+	return status, nil
+}
+
 func (s *FoundationService) GetAgentTelemetry(targetID, operationID, agentID, bootID string) (lifecycle.WorkspaceSnapshot, error) {
 	c, err := s.lifecycleController()
 	if err != nil {

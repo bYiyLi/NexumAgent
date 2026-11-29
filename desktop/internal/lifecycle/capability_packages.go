@@ -32,7 +32,7 @@ func validCapabilityPackages(v capabilityPackagesWire, profile string, scope cap
 	}
 	seen := map[string]bool{}
 	for _, f := range v.Items {
-		if !validCapabilityResourceID(f.ID) || !validText(f.Name, 256) || seen[f.ID] || f.Type != "npm" || !validCapabilityResourceID("res_"+f.Revision) || f.ObservedAt != "" || f.PendingConfig {
+		if !validCapabilityResourceID(f.ID) || !validText(f.Name, 256) || seen[f.ID] || f.Type != "npm" || !validCapabilityResourceID("res_"+f.Revision) || f.ObservedAt != "" || f.PendingConfig || !f.ValidExtensionObservation() {
 			return false
 		}
 		if f.Registry == "" && f.Channel != "" || f.Registry != "" && (f.Registry != "public" || f.State != "installed" || f.Channel != "latest" && f.Channel != "next") {

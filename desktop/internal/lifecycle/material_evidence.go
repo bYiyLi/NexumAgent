@@ -2,6 +2,8 @@ package lifecycle
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,7 +21,15 @@ type SkillEvidence struct {
 	Ref       string `json:"ref,omitempty"`
 	Path      string `json:"path"`
 	Installed string `json:"installed"`
+	LocalTree string `json:"localTree,omitempty"`
 	Problem   string `json:"problem,omitempty"`
+}
+
+// Bind the same exact installation identity as the native Agent. The
+// canonical global installation is the only writable Skill scope.
+func SkillInstallRevision(e SkillEvidence) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{e.ID, e.Name, e.Repo, e.Ref, e.Path, e.Installed, e.LocalTree}, "\x00")))
+	return hex.EncodeToString(sum[:])
 }
 
 var evidenceRepository = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
@@ -86,7 +96,7 @@ func (c *Controller) SkillEvidence(ctxParent context.Context, id, operation, age
 		if !validCapabilityResourceID(item.ID) || seen[item.ID] || !validText(item.Name, 100) || strings.TrimSpace(item.Name) == "" ||
 			(item.Problem != "" && item.Problem != "missing_skill_entry") || missingOnly && item.Problem != "missing_skill_entry" ||
 			!validEvidenceRepository(item.Repo) ||
-			!validEvidencePath(item.Path) || item.Ref != "" && !validEvidencePath(item.Ref) || !evidenceRevision.MatchString(item.Installed) {
+			!validEvidencePath(item.Path) || item.Ref != "" && !validEvidencePath(item.Ref) || !evidenceRevision.MatchString(item.Installed) || item.LocalTree != "" && !evidenceRevision.MatchString(item.LocalTree) {
 			return nil, errors.New("materials_unavailable")
 		}
 		seen[item.ID] = true

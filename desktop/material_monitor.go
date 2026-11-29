@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bYiyLi/NexumAgent/desktop/internal/lifecycle"
@@ -16,6 +17,8 @@ type MaterialNoticeItem struct {
 	InstalledRevision string `json:"installedRevision,omitempty"`
 	AvailableRevision string `json:"availableRevision,omitempty"`
 	UpdateCheck       string `json:"updateCheck,omitempty"`
+	InstallRevision   string `json:"installRevision,omitempty"`
+	AvailableCommit   string `json:"availableCommit,omitempty"`
 }
 
 type MaterialOverview struct {
@@ -31,6 +34,7 @@ type materialMonitor struct {
 	mu           sync.Mutex
 	cancel       context.CancelFunc
 	refresh      chan struct{}
+	forceCheck   atomic.Bool
 	key          MaterialOverview
 	current      MaterialOverview
 	checkUpdates func(context.Context, []lifecycle.SkillEvidence) map[string]skillUpdate
@@ -70,6 +74,7 @@ func (m *materialMonitor) run(ctx context.Context, controller materialReader) {
 	identity := m.key
 	updates := map[string]skillUpdate{}
 	revisions := map[string]string{}
+	var checkedEvidence []lifecycle.SkillEvidence
 	var nextUpdate time.Time
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -81,15 +86,29 @@ func (m *materialMonitor) run(ctx context.Context, controller materialReader) {
 		case <-timer.C:
 		}
 		started := time.Now()
+		if m.forceCheck.Swap(false) {
+			nextUpdate = time.Time{}
+		}
 		roundCtx, finishRound := context.WithTimeout(ctx, 55*time.Second)
 		value := identity
 		value.State = "unavailable"
 		value.Items = []MaterialNoticeItem{}
+		var evidence []lifecycle.SkillEvidence
+		var evidenceErr error
 		view, err := controller.OnlineMaterialsContext(roundCtx, identity.TargetID, identity.OperationID, identity.AgentID, identity.BootID, "", "", "")
 		if err == nil && view.Materials != nil && view.Materials.List != nil {
 			value.State = "available"
 			if !view.Materials.List.Complete {
 				value.State = "partial"
+			}
+			evidence, evidenceErr = controller.SkillEvidence(roundCtx, identity.TargetID, identity.OperationID, identity.AgentID, identity.BootID, false)
+			// A reference file or lock can change without changing SKILL.md.
+			// Never reuse the previous upstream result unless its full installed
+			// tree evidence still agrees. A failed read is not an unchanged tree.
+			if evidenceErr != nil || !reflect.DeepEqual(checkedEvidence, evidence) {
+				updates = map[string]skillUpdate{}
+				revisions = map[string]string{}
+				nextUpdate = time.Time{}
 			}
 			for _, item := range view.Materials.List.Items {
 				notice := MaterialNoticeItem{MaterialItem: item}
@@ -100,20 +119,20 @@ func (m *materialMonitor) run(ctx context.Context, controller materialReader) {
 					notice.Notice = "danger"
 				} else if previous, ok := updates[item.ID]; ok && revisions[item.ID] == item.Revision {
 					notice.Notice, notice.InstalledRevision, notice.AvailableRevision = previous.notice, previous.installed, previous.available
+					notice.InstallRevision, notice.AvailableCommit = previous.revision, previous.commit
 					if previous.checked {
 						notice.UpdateCheck = "checked"
 					}
 				}
 				value.Items = append(value.Items, notice)
 			}
-			missing, missingErr := controller.SkillEvidence(roundCtx, identity.TargetID, identity.OperationID, identity.AgentID, identity.BootID, true)
-			if missingErr == nil {
+			if evidenceErr == nil {
 				seen := make(map[string]bool, len(value.Items))
 				for _, item := range value.Items {
 					seen[item.ID] = true
 				}
-				for _, item := range missing {
-					if seen[item.ID] {
+				for _, item := range evidence {
+					if item.Problem != "missing_skill_entry" || seen[item.ID] {
 						continue
 					}
 					if len(value.Items) >= 200 {
@@ -138,13 +157,14 @@ func (m *materialMonitor) run(ctx context.Context, controller materialReader) {
 				item := &value.Items[i]
 				if item.Problem == "" {
 					item.Notice, item.InstalledRevision, item.AvailableRevision = "", "", ""
+					item.InstallRevision, item.AvailableCommit = "", ""
 					if item.Kind == "skill" && item.Source == "personal" {
 						item.UpdateCheck = "unknown"
 					}
 				}
 			}
 			m.publish(ctx, value)
-			evidence, evidenceErr := controller.SkillEvidence(roundCtx, identity.TargetID, identity.OperationID, identity.AgentID, identity.BootID, false)
+			checkedEvidence = nil
 			if evidenceErr == nil && roundCtx.Err() == nil && len(evidence) > 0 {
 				checkCtx, cancel := context.WithTimeout(roundCtx, 45*time.Second)
 				check := m.checkUpdates
@@ -153,18 +173,34 @@ func (m *materialMonitor) run(ctx context.Context, controller materialReader) {
 				}
 				updates = check(checkCtx, evidence)
 				cancel()
+				// Older binaries or unsupported lock scopes remain read-only.
+				available := false
+				if probe, ok := controller.(interface {
+					SkillMaintenanceAvailable(string, string, string, string) bool
+				}); ok {
+					available = probe.SkillMaintenanceAvailable(identity.TargetID, identity.OperationID, identity.AgentID, identity.BootID)
+				}
+				if !available {
+					for id, update := range updates {
+						update.revision = ""
+						updates[id] = update
+					}
+				}
 				for _, item := range value.Items {
 					revisions[item.ID] = item.Revision
 				}
 				verified, verifyErr := controller.OnlineMaterialsContext(roundCtx, identity.TargetID, identity.OperationID, identity.AgentID, identity.BootID, "", "", "")
-				same := verifyErr == nil && verified.Materials != nil && verified.Materials.List != nil &&
+				freshEvidence, freshErr := controller.SkillEvidence(roundCtx, identity.TargetID, identity.OperationID, identity.AgentID, identity.BootID, false)
+				same := freshErr == nil && reflect.DeepEqual(evidence, freshEvidence) && verifyErr == nil && verified.Materials != nil && verified.Materials.List != nil &&
 					reflect.DeepEqual(view.Materials.List, verified.Materials.List)
 				if same && controller.MaterialsOnline(identity.TargetID, identity.OperationID, identity.AgentID, identity.BootID) {
+					checkedEvidence = append([]lifecycle.SkillEvidence(nil), evidence...)
 					for i := range value.Items {
 						item := &value.Items[i]
 						if item.Problem == "" {
 							if update, ok := updates[item.ID]; ok {
 								item.Notice, item.InstalledRevision, item.AvailableRevision = update.notice, update.installed, update.available
+								item.InstallRevision, item.AvailableCommit = update.revision, update.commit
 								if update.checked {
 									item.UpdateCheck = "checked"
 								}
@@ -175,11 +211,15 @@ func (m *materialMonitor) run(ctx context.Context, controller materialReader) {
 				} else if ctx.Err() == nil {
 					updates = map[string]skillUpdate{}
 					revisions = map[string]string{}
-					if verifyErr == nil && verified.Materials != nil && verified.Materials.List != nil && !same {
+					if freshErr == nil && verifyErr == nil && verified.Materials != nil && verified.Materials.List != nil && !same {
 						nextUpdate = time.Time{}
 					}
-					m.requestRefresh()
+					if freshErr == nil && verifyErr == nil {
+						m.requestRefresh()
+					}
 				}
+			} else if evidenceErr == nil {
+				checkedEvidence = evidence
 			}
 		}
 		finishRound()
@@ -230,6 +270,7 @@ func (s *FoundationService) RefreshAgentMaterials(targetID, operationID, agentID
 		s.materials.key.AgentID != agentID || s.materials.key.BootID != bootID {
 		return errors.New("materials_unavailable")
 	}
+	s.materials.forceCheck.Store(true)
 	s.materials.requestRefresh()
 	return nil
 }

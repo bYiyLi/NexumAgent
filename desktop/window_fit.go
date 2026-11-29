@@ -1,38 +1,34 @@
 package main
 
 import (
-	"runtime"
-
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const (
-	desktopWindowWidth  = 400
-	desktopWindowHeight = 680
-	desktopWindowMargin = 16
-)
+const desktopWindowMargin = 16
 
-func minWindowWidth() int {
-	if runtime.GOOS == "windows" {
-		return 0
-	}
-	return desktopWindowWidth
+type desktopWindowGeometry struct {
+	width, height       int
+	minWidth, minHeight int
 }
-func minWindowHeight() int {
-	if runtime.GOOS == "windows" {
-		return 0
+
+// Preferred sizes are DIP, not physical pixels. The shared WebView UI keeps
+// its existing font and layout scale. Windows may shrink to its work area.
+func desktopWindowDimensions(platform string) desktopWindowGeometry {
+	if platform == "windows" {
+		return desktopWindowGeometry{width: 440, height: 740}
 	}
-	return desktopWindowHeight
+	return desktopWindowGeometry{width: 400, height: 680, minWidth: 400, minHeight: 680}
 }
 
 // Both the Wails work area and window bounds are in logical DIP coordinates.
 // Wails alone converts the requested DIP rectangle to physical pixels.
 func desktopFitSize(width, height int) (int, int) {
+	preferred := desktopWindowDimensions("windows")
 	if width <= 0 || height <= 0 {
-		return desktopWindowWidth, desktopWindowHeight
+		return preferred.width, preferred.height
 	}
-	return min(desktopWindowWidth, max(1, width-desktopWindowMargin)),
-		min(desktopWindowHeight, max(1, height-desktopWindowMargin))
+	return min(preferred.width, max(1, width-desktopWindowMargin)),
+		min(preferred.height, max(1, height-desktopWindowMargin))
 }
 
 func desktopFitBounds(area, current application.Rect) application.Rect {

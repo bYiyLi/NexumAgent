@@ -1,5 +1,7 @@
+import { capabilityActionRevision, type CapabilityMaintenanceAction } from "../agent-capabilities";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
+import type { SourceMaintenanceInput, SourceMaintenanceResult } from "../source-maintenance";
 import { FoundationService } from "../../bindings/github.com/bYiyLi/NexumAgent/desktop";
 import type { AgentTarget } from "../agent-targets";
 import type { Messages } from "../i18n";
@@ -8,7 +10,7 @@ import type { AgentCapabilitiesInventory, AgentCapability, CapabilityObservation
 import { mergeCapabilityInventory } from "../agent-capabilities";
 import { parseAgentCapabilities, parseAgentCapabilityDetail, parseCapabilityObservation } from "../agent-capabilities-runtime";
 import { parseActivity, type ActivityRequest } from "../agent-activity-runtime";
-import type { AgentMaterial, AgentMaterialsInventory } from "../agent-materials";
+import type { AgentMaterial, AgentMaterialsInventory, SkillMaintenance } from "../agent-materials";
 import type { AgentSystemEvent, AgentSystemEvents, AgentTelemetry } from "../agent-workspace";
 import { AgentWorkspaceView } from "./AgentWorkspaceView";
 import type { AgentMaintenanceAction } from "./AgentMaintenanceActions";
@@ -121,10 +123,15 @@ export function LiveAgentWorkspaceView({ snapshot, ...props }: Props) {
       return result === "succeeded" || result === "busy" || result === "changed" ? result : "unknown";
     } catch { return "unknown"; }
   }, [targetId, operationId, agentId, bootId]);
-  const maintainCapability = useCallback(async (item: AgentCapability, action: "remove" | "update", version?: string) => {
-    if (!item.revision) throw new Error("capability revision unavailable");
-    await FoundationService.StartCapabilityMaintenance(targetId, operationId, agentId, bootId, item.id, item.revision, action, version ?? "");
+  const maintainCapability = useCallback(async (item: AgentCapability, action: CapabilityMaintenanceAction, version?: string) => {
+    const revision=capabilityActionRevision(item,action);
+    if (!revision) throw new Error("capability revision unavailable");
+    await FoundationService.StartCapabilityMaintenance(targetId, operationId, agentId, bootId, item.id, revision, action, version ?? "");
   }, [targetId, operationId, agentId, bootId]);
+  const maintainSource=useCallback(async(req:SourceMaintenanceInput):Promise<SourceMaintenanceResult>=>{
+    const value=await FoundationService.MaintainCapabilitySource(targetId,operationId,agentId,bootId,{resourceId:req.resourceId,revision:req.revision,kind:req.kind,action:req.action,mode:req.mode??"",patch:req.patch??"",version:req.version??"",ticket:req.ticket??""});
+    return value as SourceMaintenanceResult;
+  },[targetId,operationId,agentId,bootId]);
   const readActivity = useCallback(async (request: ActivityRequest) => parseActivity(await FoundationService.GetAgentActivity(
     targetId, operationId, agentId, bootId, request.action, request.action === "list" ? "" : request.runId,
     request.action === "list" ? request.cursor : "", request.action === "part" ? request.kind : "", request.action === "part" ? request.offset : 0),
@@ -154,6 +161,7 @@ export function LiveAgentWorkspaceView({ snapshot, ...props }: Props) {
           return { id: item.id, name: item.name, kind: item.kind, description: item.description, source, revision: item.revision,
             notice, problem: item.problem, canRemove: item.canRemove,
             installedRevision: item.installedRevision, availableRevision: item.availableRevision,
+            installRevision: item.installRevision, availableCommit: item.availableCommit,
             updateCheck: item.updateCheck === "checked" || item.updateCheck === "unknown" ? item.updateCheck : undefined };
         });
         if (active) setMaterialsObservation({ key, inventory: { state: view.state as AgentMaterialsInventory["state"], items } });
@@ -209,6 +217,12 @@ export function LiveAgentWorkspaceView({ snapshot, ...props }: Props) {
   const refreshMaterials = useCallback(() => {
     void FoundationService.RefreshAgentMaterials(targetId, operationId, agentId, bootId).catch(() => {});
   }, [targetId, operationId, agentId, bootId]);
+  const maintainSkill: SkillMaintenance = async (item, action) => {
+    if (!item.installRevision) return "changed";
+    try {
+      return await FoundationService.MaintainAgentSkill(targetId, operationId, agentId, bootId, item.id, item.installRevision, action, action === "update" ? item.availableRevision ?? "" : "", action === "update" ? item.availableCommit ?? "" : "");
+    } catch { return "unknown"; }
+  };
   const removeMaterial = {
     prepare: async (item: AgentMaterial) => {
       const prepared = await FoundationService.PrepareMaterialRemoval(targetId, operationId, agentId, bootId, item.kind, item.id);
@@ -223,6 +237,6 @@ export function LiveAgentWorkspaceView({ snapshot, ...props }: Props) {
   const maintenanceNotice = snapshot.reason === "maintenance_busy" ? props.t.agentActionBusy :
     availability === false ? props.t.agentActionUnavailable :
     availability && snapshot.summary.cloud !== "online" ? props.t.agentActionCloudRequired : undefined;
-  return <AgentWorkspaceView key={key} {...props} resetIdentity={snapshot.operationId+":"+snapshot.summary.agentId+":"+snapshot.summary.bootId+":"+snapshot.summary.version} onMaintenanceAction={availability ? props.onMaintenanceAction : undefined} maintenanceNotice={maintenanceNotice} liveSummary={snapshot.summary} capabilities={inventory} capabilityObservation={capabilityHealth} onOpenCapabilities={loadCapabilities} reconnectCapability={reconnectCapability} resumeCapabilities={capabilityHealth.operations?.some(op => op.restarted === true)} maintainCapability={!snapshot.busy && snapshot.summary.cloud === "online" && localMaintenance?.key === key && localMaintenance.available ? maintainCapability : undefined} readCapabilityDetail={readDetail} onCapabilityDetailViewingChange={setCapabilityDetailViewing} readActivity={readActivity}
-    materials={materials} readMaterial={readMaterial} removeMaterial={snapshot.summary.cloud === "online" ? removeMaterial : undefined} refreshMaterials={refreshMaterials} readTelemetry={readTelemetry} readSystemEvents={readSystemEvents} openCloudAgent={openCloudAgent}/>;
+  return <AgentWorkspaceView key={key} {...props} resetIdentity={snapshot.operationId+":"+snapshot.summary.agentId+":"+snapshot.summary.bootId+":"+snapshot.summary.version} onMaintenanceAction={availability ? props.onMaintenanceAction : undefined} maintenanceNotice={maintenanceNotice} liveSummary={snapshot.summary} capabilities={inventory} capabilityObservation={capabilityHealth} onOpenCapabilities={loadCapabilities} reconnectCapability={reconnectCapability} resumeCapabilities={capabilityHealth.operations?.some(op => op.restarted === true)} maintainCapability={!snapshot.busy && snapshot.summary.cloud === "online" && localMaintenance?.key === key && localMaintenance.available ? maintainCapability : undefined} maintainSource={snapshot.summary.cloud==="online"?maintainSource:undefined} readCapabilityDetail={readDetail} onCapabilityDetailViewingChange={setCapabilityDetailViewing} readActivity={readActivity}
+    materials={materials} readMaterial={readMaterial} removeMaterial={snapshot.summary.cloud === "online" ? removeMaterial : undefined} refreshMaterials={refreshMaterials} maintainSkill={snapshot.summary.cloud === "online" && !snapshot.busy ? maintainSkill : undefined} readTelemetry={readTelemetry} readSystemEvents={readSystemEvents} openCloudAgent={openCloudAgent}/>;
 }

@@ -54,7 +54,7 @@ func (s *FoundationService) StartCapabilityMaintenance(targetID, operationID, ag
 	}
 	var fact capabilitywatch.Fact
 	for _, item := range s.capabilitySnapshot.Facts {
-		if item.ID == id && item.Revision == revision {
+		if item.ID == id && ((action == "enable" || action == "disable") && item.ExtensionRevision == revision || (action != "enable" && action != "disable") && item.Revision == revision) {
 			fact = item
 			break
 		}
@@ -65,8 +65,9 @@ func (s *FoundationService) StartCapabilityMaintenance(targetID, operationID, ag
 			updateConfirmed = true
 		}
 	}
-	if fact.ID == "" || (action != "remove" && action != "update") ||
-		(action == "remove" && version != "") || (action == "update" && (fact.Type != "npm" || !updateConfirmed)) {
+	toggle := action == "enable" || action == "disable"
+	if fact.ID == "" || (!toggle && action != "remove" && action != "update") ||
+		((action == "remove" || toggle) && version != "") || (action == "update" && (fact.Type != "npm" || !updateConfirmed)) || (toggle && (fact.Type != "npm" || fact.ExtensionRevision == "" || (action == "enable" && fact.ExtensionState != "disabled") || (action == "disable" && fact.ExtensionState != "enabled" && fact.ExtensionState != "pending"))) {
 		s.capabilityMu.Unlock()
 		return errors.New("capability_changed")
 	}

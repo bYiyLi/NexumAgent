@@ -17,6 +17,14 @@ function view(locale: Locale, options: { live?: boolean; materials?: AgentMateri
 }
 
 describe("Agent AI materials", () => {
+  it("distinguishes verified current revisions from updates that cannot yet be applied",()=>{
+    const t=messages("zh-CN");
+    const current=renderToStaticMarkup(<AgentMaterialDetail t={t} item={{id:"current",name:"Current",kind:"skill",updateCheck:"checked",installedRevision:"aaa",availableRevision:"aaa"}}/>);
+    expect(current).toContain(t.agentMaterialsUpToDate);
+    const update=renderToStaticMarkup(<AgentMaterialDetail t={t} item={{id:"update",name:"Update",kind:"skill",notice:"update",updateCheck:"checked",installedRevision:"aaa",availableRevision:"bbb"}}/>);
+    expect(update).toContain(t.agentMaterialsUpdatePending);
+    expect(update).not.toContain(t.agentMaterialsUpToDate);
+  });
   it("shows the most urgent notice and orders the real materials by urgency", () => {
     const t = messages("zh-CN");
     const materials: AgentMaterialsInventory = { state: "available", items: [

@@ -1,3 +1,4 @@
+import { capabilityActionRevision, type CapabilityMaintenanceAction } from "../agent-capabilities";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
 import type { Messages } from "../i18n";
@@ -6,6 +7,8 @@ import { previewCapabilityDetails } from "../agent-capability-preview";
 import { AgentCapabilityDetail as CapabilityDetailView, CapabilityActions, capabilityIcons, capabilityLabels } from "./AgentCapabilityDetail";
 import { Button } from "./ui/button";
 import { MaintenanceConfirmation } from "./MaintenanceConfirmation";
+import { SourceMaintenanceEditor } from "./SourceMaintenanceEditor";
+import type { MaintainSource } from "../source-maintenance";
 
 type Props = {
   t: Messages;
@@ -17,17 +20,18 @@ type Props = {
   onOpenMarketplace: () => void;
   readDetail?: (item: AgentCapability) => Promise<AgentCapabilityDetail>;
   reconnect?: (item: AgentCapability) => Promise<CapabilityReconnectResult>;
-  maintenance?: (item: AgentCapability, action: "remove" | "update", version?: string) => Promise<void>;
+  maintenance?: (item: AgentCapability, action: CapabilityMaintenanceAction, version?: string) => Promise<void>;
   operations?: readonly CapabilityMaintenanceProgress[];
+  maintainSource?: MaintainSource;
   onDetailViewingChange?: (viewing: boolean) => Promise<void>;
 };
 
-export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = [], preview, target = "", onBack, onOpenMarketplace, readDetail, reconnect, maintenance, onDetailViewingChange }: Props) {
+export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = [], preview, target = "", onBack, onOpenMarketplace, readDetail, reconnect, maintenance, maintainSource, onDetailViewingChange }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailState, setDetailState] = useState<{ identity: string; state: "loading" | "unavailable" | "available"; value?: AgentCapabilityDetail } | null>(null);
   const [detailEpoch, setDetailEpoch] = useState(0);
   const [operation, setOperation] = useState<{ id: string; revision?: string; state: "running" | CapabilityReconnectResult } | null>(null);
-  const [confirmation, setConfirmation] = useState<{item: AgentCapability; action: "remove" | "update"; version?: string} | null>(null);
+  const [confirmation, setConfirmation] = useState<{item: AgentCapability; action: CapabilityMaintenanceAction; version?: string} | null>(null);
   const [requestError, setRequestError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
@@ -81,7 +85,7 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
     setDetailState({ identity, state: "loading" });
     void load();
     return () => { active = false; };
-  }, [id, name, kind, revision, identity, preview, readDetail, detailEpoch]);
+  }, [id, name, kind, revision, selected?.extensionRevision, identity, preview, readDetail, detailEpoch]);
 
   async function reconnectItem(item: AgentCapability) {
     if (!reconnect || !item.revision || operation?.state === "running" || (operation?.id === item.id && operation.state === "unknown")) return;
@@ -111,11 +115,12 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
     const current = operation?.id === item.id ? operation.state : undefined;
     const progress = operations.find(value => value.id === item.id);
     const maintenanceBlocked = !!progress && (!["succeeded", "failed", "busy", "changed", "unavailable"].includes(progress.status) ||
-      progress.status === "succeeded" && (!progress.revision || progress.revision === item.revision));
+      progress.status === "succeeded" && (!progress.revision || progress.revision === capabilityActionRevision(item,progress.action)));
     const update = alerts.find(alert => alert.id === item.id && alert.reason === "npm_update_available")?.version;
     return <CapabilityActions t={t} item={item} compact={compact} transport={transport} onReconnect={reconnect ? () => { void reconnectItem(item); } : undefined}
       onRemove={maintenance ? () => { setRequestError(false); setConfirmation({item, action: "remove"}); } : undefined}
       onUpdate={maintenance && item.kind === "npm" && update ? () => { setRequestError(false); setConfirmation({item, action: "update", version: update}); } : undefined}
+      onToggle={!compact && maintenance && item.extensionRevision ? () => {setRequestError(false);setConfirmation({item,action:item.extensionState==="disabled"?"enable":"disable"});} : undefined}
       maintenanceBlocked={maintenanceBlocked || submitting || operations.some(op => op.status === "executing") || operation?.state === "running"}
       reconnecting={current === "running"} reconnectBlocked={maintenanceBlocked || operation?.state === "running" || current === "unknown" || current === "changed" && operation?.revision === item.revision}/>;
   }
@@ -135,8 +140,9 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
   }
 
   const currentDetail = detailState?.identity === identity ? detailState : null;
-  const confirmedItem = confirmation && inventory.items.find(item => item.id === confirmation.item.id && item.revision === confirmation.item.revision);
+  const confirmedItem = confirmation && inventory.items.find(item => item.id === confirmation.item.id && capabilityActionRevision(item,confirmation.action) === capabilityActionRevision(confirmation.item,confirmation.action));
   const validConfirmation = !!maintenance && !!confirmedItem && (confirmation?.action !== "update" || alerts.some(alert => alert.id === confirmedItem.id && alert.reason === "npm_update_available" && alert.version === confirmation.version));
+  const toggleConfirmation=confirmation?.action==="enable"||confirmation?.action==="disable";
   async function confirmMaintenance() {
     if (!confirmation || !validConfirmation || !maintenance || submitLock.current) return;
     submitLock.current = true; setSubmitting(true); setConfirmation(null);
@@ -147,11 +153,11 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
 
   return (
     <section ref={root} className="desktop-page agent-capabilities-page" aria-label={t.agentCapabilitiesPage} data-agent-capabilities>
-      <MaintenanceConfirmation open={!!confirmation} title={confirmation?.action === "update" ? t.agentCapabilityConfirmUpdate : t.agentCapabilityConfirmRemove}
+      <MaintenanceConfirmation open={!!confirmation} title={toggleConfirmation ? (confirmation?.action==="enable"?t.agentCapabilityEnable:t.agentCapabilityDisable) : confirmation?.action === "update" ? t.agentCapabilityConfirmUpdate : t.agentCapabilityConfirmRemove}
         target={[target, confirmation?.item.name, confirmation?.version].filter(Boolean).join(" · ")}
-        description={confirmation?.item.kind === "npm" ? t.agentCapabilityPackageRestartWarning : t.agentCapabilityRemoveWarning}
-        cancelLabel={t.remoteCancel} confirmLabel={confirmation?.action === "update" ? t.agentCapabilityUpdate : confirmation?.item.kind === "npm" ? t.agentCapabilityUninstall : t.agentCapabilityRemove}
-        destructive={confirmation?.action !== "update"} disabled={!validConfirmation || submitting} onClose={() => setConfirmation(null)} onConfirm={() => { void confirmMaintenance(); }}/>
+        description={toggleConfirmation ? `${t.agentCapabilityExtensionWarning} ${t.agentCapabilityExtensionPermissions}: ${confirmation?.item.extensionPermissions || "—"}` : confirmation?.item.kind === "npm" ? t.agentCapabilityPackageRestartWarning : t.agentCapabilityRemoveWarning}
+        cancelLabel={t.remoteCancel} confirmLabel={toggleConfirmation ? (confirmation?.action==="enable"?t.agentCapabilityEnable:t.agentCapabilityDisable) : confirmation?.action === "update" ? t.agentCapabilityUpdate : confirmation?.item.kind === "npm" ? t.agentCapabilityUninstall : t.agentCapabilityRemove}
+        destructive={confirmation?.action === "remove"} disabled={!validConfirmation || submitting} onClose={() => setConfirmation(null)} onConfirm={() => { void confirmMaintenance(); }}/>
       {requestError && <p role="alert" className="capability-operation-status">{t.agentCapabilityRequestFailed}</p>}
       <div className="agent-capabilities-toolbar">
         <Button type="button" variant="ghost" size="sm" className="agent-capabilities-back"
@@ -160,7 +166,7 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
         </Button>
         <div className="agent-capabilities-actions">
           {preview && <span className="agent-capabilities-preview">{t.remoteUiPreview}</span>}
-          {selected ? actions(selected, false, currentDetail?.value?.configuration.type) : <div className="agent-capabilities-add-wrap">
+          {selected ? <>{maintainSource && selected.revision && selected.kind!=="npm" && !preview && <SourceMaintenanceEditor key={selected.id} resource={{id:selected.id,name:selected.name,revision:selected.revision,kind:selected.kind==="api"?"openapi":"mcp"}} target={target} disabled={operations.some(op=>op.status==="executing"||op.id===selected.id&&op.status==="unknown")||submitting||operation?.state==="running"||alerts.some(a=>a.id===selected.id&&a.reason==="configuration_pending_approval")} run={maintainSource} changed={()=>setDetailEpoch(v=>v+1)} copy={{title:t.sourceMaintenance_title,current:t.sourceMaintenance_current,proposed:t.sourceMaintenance_proposed,configure:t.sourceMaintenance_configure,refresh:t.sourceMaintenance_refresh,upgrade:t.sourceMaintenance_upgrade,patch:t.sourceMaintenance_patch,hint:t.sourceMaintenance_hint,credential:t.sourceMaintenance_credential,credentialHint:t.sourceMaintenance_credentialHint,target:t.sourceMaintenance_target,versionHint:t.sourceMaintenance_versionHint,refreshHint:t.sourceMaintenance_refreshHint,prepare:t.sourceMaintenance_prepare,apply:t.sourceMaintenance_apply,cancel:t.sourceMaintenance_cancel,close:t.sourceMaintenance_close,changes:t.sourceMaintenance_changes,spec:t.sourceMaintenance_spec,warning:t.sourceMaintenance_warning,working:t.sourceMaintenance_working,succeeded:t.sourceMaintenance_succeeded,currentStatus:t.sourceMaintenance_currentStatus,busy:t.sourceMaintenance_busy,changed:t.sourceMaintenance_changed,failed:t.sourceMaintenance_failed,unknown:t.sourceMaintenance_unknown,unavailable:t.sourceMaintenance_unavailable,auth_required:t.sourceMaintenance_auth_required,cancelled:t.sourceMaintenance_cancelled,invalid:t.sourceMaintenance_invalid,keys:t.sourceMaintenance_keys}}/>}{actions(selected,false,currentDetail?.value?.configuration.type)}</> : <div className="agent-capabilities-add-wrap">
             <Button type="button" variant="ghost" size="icon" className="agent-capabilities-add"
               aria-label={t.agentCapabilitiesAdd} title={t.agentCapabilitiesAdd}
               onClick={onOpenMarketplace}>
@@ -171,6 +177,7 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
       </div>
       {!selected && operations.filter(value => !inventory.items.some(item => item.id === value.id)).map(value =>
         <p className="capability-operation-status" role="status" key={value.id}>{value.name} · {maintenanceText(value)}</p>)}
+      {selected?.extensionRevision && <p className="capability-operation-status">{t.agentCapabilityExtensionState} · {selected.extensionState==="enabled"?t.agentCapabilityEnabled:selected.extensionState==="disabled"?t.agentCapabilityDisabled:t.agentCapabilityExtensionPending}</p>}
       {selected && operationText(selected) && <p className="capability-operation-status" role="status">{operationText(selected)}</p>}
 
       {selected ? currentDetail?.state === "available" && currentDetail.value ? <CapabilityDetailView key={selected.id} t={t} detail={currentDetail.value} alerts={alerts.filter(alert => alert.id === selected.id)} reconnectAvailable={!!reconnect && !!selected.revision} maintenanceAvailable={!!maintenance && !!selected.revision}/>

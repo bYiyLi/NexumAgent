@@ -18,10 +18,11 @@ export type CapabilityObservation = {
   operations?: readonly CapabilityMaintenanceProgress[];
 };
 
+export type CapabilityMaintenanceAction = "remove" | "update" | "enable" | "disable";
 export type CapabilityMaintenanceProgress = {
   id: string;
   name: string;
-  action: "remove" | "update";
+  action: CapabilityMaintenanceAction | "configure";
   revision?: string;
   version?: string;
   status: "executing" | "succeeded" | "failed" | "busy" | "changed" | "unavailable" | "unknown";
@@ -48,8 +49,13 @@ export type AgentCapability = {
   kind: AgentCapabilityKind;
   description?: string;
   revision?: string;
+  extensionRevision?: string;
+  extensionState?: "enabled" | "disabled" | "pending";
+  extensionNamespace?: string;
+  extensionPermissions?: string;
 };
 
+export function capabilityActionRevision(item:AgentCapability,action:CapabilityMaintenanceAction | "configure"){return action==="enable"||action==="disable"?item.extensionRevision:item.revision;}
 export type CapabilityReconnectResult = "succeeded" | "busy" | "changed" | "unknown";
 
 export type AgentCapabilitiesInventory = {
@@ -98,6 +104,10 @@ export type AgentConsoleResource = {
   type?: unknown;
   description?: unknown;
   revision?: unknown;
+  extensionRevision?: unknown;
+  extensionState?: unknown;
+  extensionNamespace?: unknown;
+  extensionPermissions?: unknown;
 };
 
 // Only MCP, published OpenAPI and approved/installed npm packages belong in
@@ -113,7 +123,8 @@ export function projectAgentCapabilities(resources: readonly AgentConsoleResourc
       || typeof resource.name !== "string" || !resource.name.trim()) continue;
     const description = typeof resource.description === "string" ? resource.description.trim() : "";
     const revision = typeof resource.revision === "string" && /^[a-f0-9]{64}$/.test(resource.revision) ? resource.revision : undefined;
-    items.push({ id: resource.id, name: resource.name.trim(), kind, ...(description ? { description } : {}), ...(revision ? { revision } : {}) });
+    const extension: Pick<AgentCapability, "extensionRevision" | "extensionState" | "extensionNamespace" | "extensionPermissions"> = kind==="npm" && typeof resource.extensionRevision==="string" && /^[a-f0-9]{64}$/.test(resource.extensionRevision) && (resource.extensionState==="enabled"||resource.extensionState==="disabled"||resource.extensionState==="pending") && typeof resource.extensionNamespace==="string" && !!resource.extensionNamespace && resource.extensionNamespace.length<=64 && (resource.extensionPermissions===undefined||typeof resource.extensionPermissions==="string"&&resource.extensionPermissions.length<=2048) ? {extensionRevision:resource.extensionRevision,extensionState:resource.extensionState,extensionNamespace:resource.extensionNamespace,extensionPermissions:resource.extensionPermissions as string|undefined}:{};
+    items.push({ id: resource.id, name: resource.name.trim(), kind, ...(description ? { description } : {}), ...(revision ? { revision } : {}),...extension });
   }
   return items;
 }

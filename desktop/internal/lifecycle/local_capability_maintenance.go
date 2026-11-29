@@ -19,6 +19,7 @@ type localCapabilityRequest struct {
 	Kind       string `json:"kind,omitempty"`
 	Action     string `json:"action"`
 	Version    string `json:"version,omitempty"`
+	Commit     string `json:"commit,omitempty"`
 }
 type localCapabilityReceipt struct {
 	Protocol int                    `json:"protocol"`
@@ -40,10 +41,16 @@ func (c *Controller) localCapabilityCommand(ctx context.Context, s *session, sco
 		return "unavailable"
 	}
 	args := []string{"desktop", "capability-maintenance", "--profile", c.profile, "--server", c.origin, "--agent-id", scope.AgentID, "--boot-id", scope.BootID, "--capability-action", req.Action}
+	if req.Action == "check" && req.Kind == "skill" {
+		args = append(args, "--capability-kind", "skill")
+	}
 	if req.Action != "check" {
 		args = append(args, "--resource-id", req.ResourceID, "--revision", req.Revision, "--capability-kind", req.Kind)
 		if req.Version != "" {
 			args = append(args, "--package-version", req.Version)
+		}
+		if req.Commit != "" {
+			args = append(args, "--skill-commit", req.Commit)
 		}
 	}
 	result, err := s.rt.Run(ctx, environment.Command{Program: program, Args: args})
@@ -62,7 +69,7 @@ func (c *Controller) localCapabilityCommand(ctx context.Context, s *session, sco
 		if receipt.Result.RestartRequired || !oneOf(status, "available", "unavailable") {
 			return "unknown"
 		}
-	} else if !oneOf(status, "succeeded", "failed", "busy", "changed", "unavailable", "unknown") || receipt.Result.RestartRequired != (status == "succeeded" && req.Kind == "npm") {
+	} else if !oneOf(status, "succeeded", "failed", "busy", "changed", "unavailable", "unknown") || receipt.Result.RestartRequired != (status == "succeeded" && req.Kind == "npm" && (req.Action == "remove" || req.Action == "update")) {
 		return "unknown"
 	}
 	return status
@@ -92,12 +99,104 @@ func (c *Controller) LocalCapabilityMaintenanceAvailable(scope capabilitywatch.S
 	return available && c.capabilitySessionLocked(scope) == s && c.mutation == nil
 }
 
+// SkillMaintenanceAvailable negotiates the new feature explicitly; an older
+// Native binary's generic package-maintenance check is not sufficient.
+func (c *Controller) SkillMaintenanceAvailable(targetID, operationID, agentID, bootID string) bool {
+	scope := capabilitywatch.Scope{TargetID: targetID, OperationID: operationID, AgentID: agentID, BootID: bootID}
+	c.mu.Lock()
+	s := c.capabilitySessionLocked(scope)
+	if s == nil || c.mutation != nil || s.state.Summary.Cloud != "online" || s.facts.Live == nil || !s.facts.Live.ExecutionReady {
+		c.mu.Unlock()
+		return false
+	}
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(s.ctx, 8*time.Second)
+	defer cancel()
+	available := c.localCapabilityCommand(ctx, s, scope, localCapabilityRequest{Action: "check", Kind: "skill"}) == "available"
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return available && c.capabilitySessionLocked(scope) == s && c.mutation == nil
+}
+
+// MaintainSkill shares the existing lifecycle mutation gate without restarting
+// the Agent. Native revalidates the complete tree and lock before publication.
+func (c *Controller) MaintainSkill(targetID, operationID, agentID, bootID, id, revision, action, target, commit string) string {
+	if !validCapabilityResourceID(id) || !validCapabilityResourceID("res_"+revision) || (action != "update" && action != "remove") || action == "update" && (!evidenceRevision.MatchString(target) || !evidenceRevision.MatchString(commit)) || action == "remove" && (target != "" || commit != "") {
+		return "changed"
+	}
+	scope := capabilitywatch.Scope{TargetID: targetID, OperationID: operationID, AgentID: agentID, BootID: bootID}
+	c.mu.Lock()
+	s := c.capabilitySessionLocked(scope)
+	if s == nil || c.mutation != nil || s.state.Summary.Cloud != "online" || s.facts.Live == nil || !s.facts.Live.ExecutionReady {
+		c.mu.Unlock()
+		return "busy"
+	}
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Minute+45*time.Second)
+	defer cancel()
+	evidence, err := c.SkillEvidence(ctx, targetID, operationID, agentID, bootID, false)
+	if err != nil {
+		return "unavailable"
+	}
+	found := false
+	for _, item := range evidence {
+		if item.ID == id && item.Problem == "" && SkillInstallRevision(item) == revision {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "changed"
+	}
+	c.mu.Lock()
+	if c.capabilitySessionLocked(scope) != s || c.mutation != nil || s.state.Summary.Cloud != "online" || s.facts.Live == nil || !s.facts.Live.ExecutionReady {
+		c.mu.Unlock()
+		return "busy"
+	}
+	s.observation++
+	c.beginMutationLocked(s)
+	c.publishLocked(s, "ready", "", s.facts, s.state.Summary)
+	c.mu.Unlock()
+	defer c.endMutation(s)
+	status := c.localCapabilityCommand(ctx, s, scope, localCapabilityRequest{ResourceID: id, Revision: revision, Kind: "skill", Action: action, Version: target, Commit: commit})
+	if status != "succeeded" {
+		return status
+	}
+	// The Agent verified both directory and lock. Also check a fresh view of
+	// the same boot before reporting success to the Desktop.
+	fresh, err := c.SkillEvidence(ctx, targetID, operationID, agentID, bootID, false)
+	if err != nil {
+		return "unknown"
+	}
+	for _, item := range fresh {
+		if item.ID == id {
+			if action == "update" && item.Problem == "" && item.Installed == target {
+				return "succeeded"
+			}
+			return "unknown"
+		}
+	}
+	if action == "remove" {
+		view, err := c.OnlineMaterialsContext(ctx, targetID, operationID, agentID, bootID, "", "", "")
+		if err != nil || view.Materials == nil || view.Materials.List == nil || !view.Materials.List.Complete {
+			return "unknown"
+		}
+		for _, item := range view.Materials.List.Items {
+			if item.ID == id {
+				return "unknown"
+			}
+		}
+		return "succeeded"
+	}
+	return "unknown"
+}
+
 // StartLocalCapabilityMaintenance reserves the lifecycle before returning to the
 // UI. All commands run on the admitted Local/SSH runtime, never on the Cloud.
 func (c *Controller) StartLocalCapabilityMaintenance(scope capabilitywatch.Scope, fact capabilitywatch.Fact, action, version string, finish func(status, boot, code string)) error {
 	if finish == nil || !validCapabilityResourceID(fact.ID) || !validCapabilityResourceID("res_"+fact.Revision) || !oneOf(fact.Type, "mcp", "openapi", "npm") ||
-		(action != "remove" && action != "update") || (action == "remove" && version != "") ||
-		(action == "update" && (fact.Type != "npm" || len(version) > 256 || !capabilityMaintenanceVersion.MatchString(version))) {
+		(action != "remove" && action != "update" && action != "enable" && action != "disable") || (action != "update" && version != "") ||
+		(action == "update" && (fact.Type != "npm" || len(version) > 256 || !capabilityMaintenanceVersion.MatchString(version))) || ((action == "enable" || action == "disable") && (fact.Type != "npm" || !validCapabilityResourceID("res_"+fact.ExtensionRevision) || (action == "enable" && fact.ExtensionState != "disabled") || (action == "disable" && fact.ExtensionState != "enabled" && fact.ExtensionState != "pending"))) {
 		return errors.New("capability_changed")
 	}
 	c.mu.Lock()
@@ -128,7 +227,12 @@ func (c *Controller) runLocalCapabilityMaintenance(s *session, scope capabilityw
 	}()
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Minute+20*time.Second)
 	defer cancel()
-	req := localCapabilityRequest{ResourceID: fact.ID, Revision: fact.Revision, Kind: fact.Type, Action: action, Version: version}
+	toggle := action == "enable" || action == "disable"
+	revision := fact.Revision
+	if toggle {
+		revision = fact.ExtensionRevision
+	}
+	req := localCapabilityRequest{ResourceID: fact.ID, Revision: revision, Kind: fact.Type, Action: action, Version: version}
 	status = c.localCapabilityCommand(ctx, s, scope, req)
 	if status != "succeeded" {
 		if status == "unknown" {
@@ -136,7 +240,7 @@ func (c *Controller) runLocalCapabilityMaintenance(s *session, scope capabilityw
 		}
 		return
 	}
-	if fact.Type == "npm" {
+	if fact.Type == "npm" && !toggle {
 		// The filesystem mutation is already confirmed. Do not retry it even if
 		// stopping or starting the Agent subsequently fails.
 		status, code = "unknown", "package_changed_restart_unconfirmed"
@@ -232,6 +336,18 @@ func (c *Controller) runLocalCapabilityMaintenance(s *session, scope capabilityw
 	found := false
 	for _, item := range items {
 		if item.ID == fact.ID {
+			if toggle {
+				expected := "enabled"
+				if action == "disable" {
+					expected = "disabled"
+				}
+				if item.ExtensionState != expected || item.ExtensionRevision == "" || item.ExtensionRevision == revision {
+					status, code = "unknown", "maintenance_verification_unavailable"
+					return
+				}
+				found = true
+				break
+			}
 			if action == "remove" || item.InstalledVersion != version || item.State != "installed" {
 				status, code = "unknown", "maintenance_verification_unavailable"
 				return
@@ -239,7 +355,7 @@ func (c *Controller) runLocalCapabilityMaintenance(s *session, scope capabilityw
 			found = true
 		}
 	}
-	if action == "update" && !found {
+	if (action == "update" || toggle) && !found {
 		status, code = "unknown", "maintenance_verification_unavailable"
 		return
 	}

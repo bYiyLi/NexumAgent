@@ -2,6 +2,8 @@ package capabilitywatch
 
 import (
 	"context"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -15,17 +17,21 @@ type Scope struct {
 }
 
 type Fact struct {
-	ID               string `json:"id"`
-	Name             string `json:"name"`
-	Type             string `json:"type"`
-	Revision         string `json:"revision,omitempty"`
-	State            string `json:"state"`
-	Reason           string `json:"reason,omitempty"`
-	PendingConfig    bool   `json:"pendingConfig,omitempty"`
-	ObservedAt       string `json:"observedAt,omitempty"`
-	InstalledVersion string `json:"installedVersion,omitempty"`
-	Registry         string `json:"registry,omitempty"`
-	Channel          string `json:"channel,omitempty"`
+	ID                   string `json:"id"`
+	Name                 string `json:"name"`
+	Type                 string `json:"type"`
+	Revision             string `json:"revision,omitempty"`
+	State                string `json:"state"`
+	Reason               string `json:"reason,omitempty"`
+	PendingConfig        bool   `json:"pendingConfig,omitempty"`
+	ObservedAt           string `json:"observedAt,omitempty"`
+	InstalledVersion     string `json:"installedVersion,omitempty"`
+	Registry             string `json:"registry,omitempty"`
+	Channel              string `json:"channel,omitempty"`
+	ExtensionRevision    string `json:"extensionRevision,omitempty"`
+	ExtensionState       string `json:"extensionState,omitempty"`
+	ExtensionNamespace   string `json:"extensionNamespace,omitempty"`
+	ExtensionPermissions string `json:"extensionPermissions,omitempty"`
 }
 
 type Alert struct {
@@ -207,4 +213,13 @@ func (s *Scheduler) run() {
 			}
 		}
 	}
+}
+
+var extensionRevisionPattern = regexp.MustCompile("^[a-f0-9]{64}$")
+
+func (f Fact) ValidExtensionObservation() bool {
+	if f.ExtensionRevision == "" {
+		return f.ExtensionState == "" && f.ExtensionNamespace == "" && f.ExtensionPermissions == ""
+	}
+	return f.Type == "npm" && f.State == "installed" && extensionRevisionPattern.MatchString(f.ExtensionRevision) && (f.ExtensionState == "enabled" || f.ExtensionState == "disabled" || f.ExtensionState == "pending") && len(f.ExtensionNamespace) > 0 && len(f.ExtensionNamespace) <= 64 && !strings.ContainsAny(f.ExtensionNamespace, "\x00\r\n") && len(f.ExtensionPermissions) <= 2048 && !strings.ContainsAny(f.ExtensionPermissions, "\x00\r\n")
 }

@@ -24,6 +24,8 @@ export type AgentMaterial = {
   problem?: string;
   installedRevision?: string;
   availableRevision?: string;
+  installRevision?: string;
+  availableCommit?: string;
   updateCheck?: "checked" | "unknown";
   canRemove?: boolean;
   detail?: SkillDetail | ScriptDetail | InstructionDetail;
@@ -49,6 +51,8 @@ export type LiveMaterialDetail = {
 };
 
 export type ReadMaterial = (item: AgentMaterial, member?: string) => Promise<LiveMaterialDetail>;
+
+export type SkillMaintenance = (item: AgentMaterial, action: "update" | "remove") => Promise<string>;
 
 export type MaterialRemoval = {
   prepare: (item: AgentMaterial) => Promise<{ name: string; location: string; token: string }>;

@@ -24,8 +24,10 @@ func TestSkillUpdatesUseDirectoryRevisionAndShareRepositoryReads(t *testing.T) {
 		switch req.URL.Path {
 		case "/repos/example/skills":
 			body = `{"archived":false,"default_branch":"main"}`
-		case "/repos/example/skills/git/trees/main":
-			body = `{"truncated":false,"tree":[{"path":"skills/first","type":"tree","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},{"path":"skills/second","type":"tree","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}`
+		case "/repos/example/skills/commits/main":
+			body = `{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit":{"tree":{"sha":"cccccccccccccccccccccccccccccccccccccccc"}}}`
+		case "/repos/example/skills/git/trees/cccccccccccccccccccccccccccccccccccccccc":
+			body = `{"sha":"cccccccccccccccccccccccccccccccccccccccc","truncated":false,"tree":[{"path":"skills/first","type":"tree","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},{"path":"skills/first/SKILL.md","type":"blob"},{"path":"skills/second","type":"tree","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},{"path":"skills/second/SKILL.md","type":"blob"}]}`
 		default:
 			t.Fatalf("unexpected URL %s", req.URL)
 		}
@@ -36,7 +38,7 @@ func TestSkillUpdatesUseDirectoryRevisionAndShareRepositoryReads(t *testing.T) {
 		{ID: "second", Repo: "example/skills", Path: "skills/second", Installed: strings.Repeat("a", 40)},
 	}
 	results := checkSkillUpdatesWithClient(context.Background(), client, evidence)
-	if requests != 2 || results["first"].notice != "update" || !results["first"].checked ||
+	if requests != 3 || results["first"].notice != "update" || !results["first"].checked ||
 		results["second"].notice != "" || !results["second"].checked {
 		t.Fatalf("unexpected update results: %+v requests=%d", results, requests)
 	}
@@ -45,8 +47,11 @@ func TestSkillUpdatesUseDirectoryRevisionAndShareRepositoryReads(t *testing.T) {
 func TestSkillUpdatesKeepTruncatedTreeUnknown(t *testing.T) {
 	client := &http.Client{Transport: materialTransport(func(req *http.Request) (*http.Response, error) {
 		body := `{"archived":true,"default_branch":"main"}`
+		if strings.Contains(req.URL.Path, "/commits/") {
+			body = `{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit":{"tree":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}`
+		}
 		if strings.Contains(req.URL.Path, "/git/trees/") {
-			body = `{"truncated":true,"tree":[]}`
+			body = `{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","truncated":true,"tree":[]}`
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})}
@@ -65,14 +70,14 @@ func TestSkillUpdatesCompareRootTreeAndRejectChangedRef(t *testing.T) {
 				switch req.URL.Path {
 				case "/repos/example/skills":
 					body = `{"default_branch":"main"}`
-				case "/repos/example/skills/git/trees/main":
-					body = `{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","tree":[{"path":"SKILL.md","type":"blob"}]}`
 				case "/repos/example/skills/commits/main":
-					commit := strings.Repeat("a", 40)
+					body = `{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit":{"tree":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}`
+				case "/repos/example/skills/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb":
+					tree := strings.Repeat("b", 40)
 					if changed {
-						commit = strings.Repeat("c", 40)
+						tree = strings.Repeat("c", 40)
 					}
-					body = `{"sha":"` + commit + `","commit":{"tree":{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}`
+					body = `{"sha":"` + tree + `","tree":[{"path":"SKILL.md","type":"blob"}]}`
 				default:
 					t.Fatalf("unexpected URL %s", req.URL)
 				}
@@ -95,8 +100,11 @@ func TestSkillUpdatesCompareRootTreeAndRejectChangedRef(t *testing.T) {
 func TestSkillUpdatesAcceptCaseVariantEntryPath(t *testing.T) {
 	client := &http.Client{Transport: materialTransport(func(req *http.Request) (*http.Response, error) {
 		body := `{"default_branch":"main"}`
+		if strings.Contains(req.URL.Path, "/commits/") {
+			body = `{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","commit":{"tree":{"sha":"cccccccccccccccccccccccccccccccccccccccc"}}}`
+		}
 		if strings.Contains(req.URL.Path, "/git/trees/") {
-			body = `{"tree":[{"path":"skills/fixture","type":"tree","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}`
+			body = `{"sha":"cccccccccccccccccccccccccccccccccccccccc","tree":[{"path":"skills/fixture","type":"tree","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},{"path":"skills/fixture/skill.md","type":"blob"}]}`
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 	})}

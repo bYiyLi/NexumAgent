@@ -76,7 +76,7 @@ export function parseCapabilityObservation(value: unknown, scope: CapabilityScop
     if (!text(fact.id) || !text(fact.name) || !["mcp", "openapi", "npm"].includes(String(fact.type)) || seen.has(fact.id)) throw new Error("invalid capability fact");
     seen.add(fact.id);
     if (fact.revision !== undefined && (typeof fact.revision !== "string" || !/^[a-f0-9]{64}$/.test(fact.revision))) throw new Error("invalid capability revision");
-    return { id: fact.id, name: fact.name, type: fact.type, revision: fact.revision };
+    return { id: fact.id, name: fact.name, type: fact.type, revision: fact.revision,extensionRevision:fact.extensionRevision,extensionState:fact.extensionState,extensionNamespace:fact.extensionNamespace,extensionPermissions:fact.extensionPermissions };
   });
   const alerts = v.alerts.map(value => {
     const alert = record(value);
@@ -93,7 +93,7 @@ export function parseCapabilityObservation(value: unknown, scope: CapabilityScop
   const operationIds = new Set<string>();
   const operations = rawOperations.map(value => {
     const op = record(value);
-    if (!text(op.id) || operationIds.has(op.id) || !text(op.name) || !["remove", "update"].includes(String(op.action)) ||
+    if (!text(op.id) || operationIds.has(op.id) || !text(op.name) || !["remove", "update","enable","disable","configure"].includes(String(op.action)) ||
       !["executing", "succeeded", "failed", "busy", "changed", "unavailable", "unknown"].includes(String(op.status)) ||
       (op.revision !== undefined && (typeof op.revision !== "string" || !/^[a-f0-9]{64}$/.test(op.revision))) ||
       (op.version !== undefined && !text(op.version)) || (op.restarted !== undefined && typeof op.restarted !== "boolean") || (op.errorCode !== undefined && (typeof op.errorCode !== "string" || !/^[a-z0-9_]{1,128}$/.test(op.errorCode)))) throw new Error("invalid maintenance progress");

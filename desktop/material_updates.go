@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 
 type skillUpdate struct {
 	notice, installed, available string
+	revision, commit             string
 	checked                      bool
 }
 
@@ -108,10 +110,11 @@ func checkSkillUpdatesWithClient(ctx context.Context, client *http.Client, evide
 			repo.err = githubRead(ctx, client, "/repos/"+item.Repo, &repo.data)
 			repositories[item.Repo] = repo
 		}
+		update := skillUpdate{installed: item.Installed, revision: lifecycle.SkillInstallRevision(item)}
 		if repo.err != nil {
+			updates[item.ID] = update
 			continue
 		}
-		update := skillUpdate{installed: item.Installed}
 		if repo.data.Archived {
 			update.notice = "advice"
 		}
@@ -124,44 +127,50 @@ func checkSkillUpdatesWithClient(ctx context.Context, client *http.Client, evide
 			continue
 		}
 		key := item.Repo + "\x00" + ref
+		// Resolve the ref once, then read its immutable root tree. Cache
+		// the observation per source so all Skills use the same revision.
+		commit, ok := commits[key]
+		if !ok {
+			commit.err = githubRead(ctx, client, "/repos/"+item.Repo+"/commits/"+url.PathEscape(ref), &commit.data)
+			commits[key] = commit
+		}
+		if commit.err != nil || !githubTreeSHA.MatchString(commit.data.SHA) || !githubTreeSHA.MatchString(commit.data.Commit.Tree.SHA) {
+			updates[item.ID] = update
+			continue
+		}
 		tree, ok := trees[key]
 		if !ok {
-			tree.err = githubRead(ctx, client, "/repos/"+item.Repo+"/git/trees/"+url.PathEscape(ref)+"?recursive=1", &tree.data)
+			tree.err = githubRead(ctx, client, "/repos/"+item.Repo+"/git/trees/"+commit.data.Commit.Tree.SHA+"?recursive=1", &tree.data)
 			trees[key] = tree
 		}
-		if tree.err != nil || tree.data.Truncated {
+		if tree.err != nil || tree.data.Truncated || tree.data.SHA != commit.data.Commit.Tree.SHA {
 			updates[item.ID] = update
 			continue
 		}
 		folder := strings.TrimSuffix(item.Path, "/")
+		if strings.HasSuffix(strings.ToLower(folder), "/skill.md") {
+			folder = folder[:len(folder)-len("/skill.md")]
+		}
+		entry := folder + "/SKILL.md"
+		target := ""
 		if strings.EqualFold(folder, "SKILL.md") {
-			// GitHub's Trees endpoint can return the commit SHA when addressed by
-			// a ref; use the corresponding commit's root tree, and reject races.
-			hasEntry := false
-			for _, node := range tree.data.Tree {
-				hasEntry = hasEntry || node.Type == "blob" && strings.EqualFold(node.Path, "SKILL.md")
+			entry = "SKILL.md"
+			target = tree.data.SHA
+		}
+		found := false
+		for _, node := range tree.data.Tree {
+			if node.Type == "tree" && node.Path == folder && githubTreeSHA.MatchString(node.SHA) {
+				target = node.SHA
 			}
-			if hasEntry {
-				commit, ok := commits[key]
-				if !ok {
-					commit.err = githubRead(ctx, client, "/repos/"+item.Repo+"/commits/"+url.PathEscape(ref), &commit.data)
-					commits[key] = commit
-				}
-				if commit.err == nil && githubTreeSHA.MatchString(tree.data.SHA) && commit.data.SHA == tree.data.SHA && githubTreeSHA.MatchString(commit.data.Commit.Tree.SHA) {
-					update.available = commit.data.Commit.Tree.SHA
-				}
-			}
-		} else {
-			if strings.HasSuffix(strings.ToLower(folder), "/skill.md") {
-				folder = folder[:len(folder)-len("/skill.md")]
-			}
-			for _, node := range tree.data.Tree {
-				if node.Type == "tree" && node.Path == folder && githubTreeSHA.MatchString(node.SHA) {
-					update.available = node.SHA
-					break
-				}
+			if node.Type == "blob" && (node.Path == entry || path.Dir(node.Path) == path.Dir(entry) && strings.EqualFold(path.Base(node.Path), "SKILL.md")) {
+				found = true
 			}
 		}
+		if found && githubTreeSHA.MatchString(target) {
+			update.available = target
+			update.commit = commit.data.SHA
+		}
+
 		if update.available != "" {
 			update.checked = true
 			if update.available != item.Installed && update.notice == "" {

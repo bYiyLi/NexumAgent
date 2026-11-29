@@ -38,6 +38,10 @@ func Collapse(value Snapshot) Snapshot {
 				items[index].InstalledVersion = fact.InstalledVersion
 				items[index].Registry = fact.Registry
 				items[index].Channel = fact.Channel
+				items[index].ExtensionRevision = fact.ExtensionRevision
+				items[index].ExtensionState = fact.ExtensionState
+				items[index].ExtensionNamespace = fact.ExtensionNamespace
+				items[index].ExtensionPermissions = fact.ExtensionPermissions
 			}
 			continue
 		}

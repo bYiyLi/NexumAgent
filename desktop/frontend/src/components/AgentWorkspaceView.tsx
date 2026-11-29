@@ -1,10 +1,12 @@
+import { type CapabilityMaintenanceAction } from "../agent-capabilities";
 import { useEffect, useRef, useState } from "react";
 import { Activity, ArrowLeft, BookOpen, Check, ChevronRight, Cloud, LayoutGrid, Lightbulb, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import type { AgentTarget } from "../agent-targets";
 import type { Messages } from "../i18n";
 import { previewAgentCapabilities, unavailableAgentCapabilities, type AgentCapabilitiesInventory, type AgentCapability, type AgentCapabilityDetail, type CapabilityObservation, type CapabilityReconnectResult } from "../agent-capabilities";
 import { AgentCapabilitiesView } from "./AgentCapabilitiesView";
-import { previewAgentMaterials, unavailableAgentMaterials, type AgentMaterialsInventory, type MaterialRemoval, type ReadMaterial } from "../agent-materials";
+import type { MaintainSource } from "../source-maintenance";
+import { previewAgentMaterials, unavailableAgentMaterials, type AgentMaterialsInventory, type MaterialRemoval, type ReadMaterial, type SkillMaintenance } from "../agent-materials";
 import { AgentMaterialsView } from "./AgentMaterialsView";
 import { previewAgentActivity, unavailableAgentActivity, type AgentActivityInventory } from "../agent-activity";
 import { AgentActivityView } from "./AgentActivityView";
@@ -37,7 +39,8 @@ type Props = {
   capabilityObservation?: CapabilityObservation;
   onOpenCapabilities?: () => void;
   reconnectCapability?: (item: AgentCapability) => Promise<CapabilityReconnectResult>;
-  maintainCapability?: (item: AgentCapability, action: "remove" | "update", version?: string) => Promise<void>;
+  maintainSource?: MaintainSource;
+  maintainCapability?: (item: AgentCapability, action: CapabilityMaintenanceAction, version?: string) => Promise<void>;
   readCapabilityDetail?: (item: AgentCapability) => Promise<AgentCapabilityDetail>;
   onCapabilityDetailViewingChange?: (viewing: boolean) => Promise<void>;
   materials?: AgentMaterialsInventory;
@@ -45,6 +48,7 @@ type Props = {
   readMaterial?: ReadMaterial;
   removeMaterial?: MaterialRemoval;
   refreshMaterials?: () => void;
+  maintainSkill?: SkillMaintenance;
   readTelemetry?: () => Promise<AgentTelemetry>;
   readSystemEvents?: () => Promise<AgentSystemEvents>;
   openCloudAgent?: () => Promise<void>;
@@ -82,7 +86,7 @@ function WorkspaceIdentity({ t, summary }: { t: Messages; summary: AgentWorkspac
 
 // Live admission requires an authoritative summary supplied by the lifecycle controller.
 // Explicit development previews alone use sample facts.
-export function AgentWorkspaceView({ t, current, isMac, onEndPreview, onOpenMarketplace, initialSection, resumeCapabilities, liveSummary, profile, onMaintenanceAction, onFactoryReset, resetIdentity, maintenanceNotice, onRecheck, capabilities, capabilityObservation, onOpenCapabilities, reconnectCapability, maintainCapability, readCapabilityDetail, onCapabilityDetailViewingChange, materials, readMaterials, readMaterial, removeMaterial, refreshMaterials, readTelemetry, readSystemEvents, openCloudAgent, activity, readActivity }: Props) {
+export function AgentWorkspaceView({ t, current, isMac, onEndPreview, onOpenMarketplace, initialSection, resumeCapabilities, liveSummary, profile, onMaintenanceAction, onFactoryReset, resetIdentity, maintenanceNotice, onRecheck, capabilities, capabilityObservation, onOpenCapabilities, reconnectCapability, maintainCapability, maintainSource, readCapabilityDetail, onCapabilityDetailViewingChange, materials, readMaterials, readMaterial, removeMaterial, refreshMaterials, maintainSkill, readTelemetry, readSystemEvents, openCloudAgent, activity, readActivity }: Props) {
   const [section, setSection] = useState<AgentWorkspaceSection | null>(initialSection ?? null);
   const root = useRef<HTMLDivElement>(null);
   const lastSection = useRef<AgentWorkspaceSection | null>(null);
@@ -140,7 +144,7 @@ export function AgentWorkspaceView({ t, current, isMac, onEndPreview, onOpenMark
   if (section === "capabilities") {
     return (
       <div ref={root} className="agent-workspace-capabilities-shell" data-workspace-view="capabilities">
-        <AgentCapabilitiesView t={t} target={[summary.name, profile].filter(Boolean).join(" · ")} inventory={capabilityInventory} alerts={capabilityObservation?.alerts} operations={capabilityObservation?.operations} preview={preview} onBack={() => setSection(null)} onOpenMarketplace={onOpenMarketplace} readDetail={readCapabilityDetail} reconnect={reconnectCapability} maintenance={maintainCapability} onDetailViewingChange={onCapabilityDetailViewingChange}/>
+        <AgentCapabilitiesView t={t} target={[summary.name, profile].filter(Boolean).join(" · ")} inventory={capabilityInventory} alerts={capabilityObservation?.alerts} operations={capabilityObservation?.operations} preview={preview} onBack={() => setSection(null)} onOpenMarketplace={onOpenMarketplace} readDetail={readCapabilityDetail} reconnect={reconnectCapability} maintenance={maintainCapability} maintainSource={maintainSource} onDetailViewingChange={onCapabilityDetailViewingChange}/>
       </div>
     );
   }
@@ -149,7 +153,7 @@ export function AgentWorkspaceView({ t, current, isMac, onEndPreview, onOpenMark
     return (
       <div ref={root} className="agent-workspace-capabilities-shell" data-workspace-view="materials">
         <AgentMaterialsView t={t} inventory={materialInventory} preview={preview} onBack={() => setSection(null)} onOpenMarketplace={onOpenMarketplace}
-          readList={readMaterials} readDetail={readMaterial} removeMaterial={removeMaterial} onRefresh={refreshMaterials}/>
+          readList={readMaterials} readDetail={readMaterial} removeMaterial={removeMaterial} maintainSkill={maintainSkill} onRefresh={refreshMaterials}/>
       </div>
     );
   }

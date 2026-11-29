@@ -7,9 +7,9 @@ import { Button } from "./ui/button";
 export const capabilityIcons = { mcp: Plug, api: Globe, npm: Package };
 export const capabilityLabels = { mcp: "MCP", api: "API", npm: "npm" } as const;
 
-export function CapabilityActions({ t, item, compact = false, transport, onReconnect, onRemove, onUpdate, maintenanceBlocked = false, reconnectBlocked = false, reconnecting = false }: {
+export function CapabilityActions({ t, item, compact = false, transport, onReconnect, onRemove, onUpdate, onToggle, maintenanceBlocked = false, reconnectBlocked = false, reconnecting = false }: {
   t: Messages; item: AgentCapability; compact?: boolean; transport?: unknown; onReconnect?: () => void; reconnectBlocked?: boolean; reconnecting?: boolean;
-  onRemove?: () => void; onUpdate?: () => void; maintenanceBlocked?: boolean;
+  onRemove?: () => void; onUpdate?: () => void; onToggle?: () => void; maintenanceBlocked?: boolean;
 }) {
   const remove = item.kind === "npm" ? t.agentCapabilityUninstall : t.agentCapabilityRemove;
   const reconnect = transport === "stdio" ? t.agentCapabilityRestart : t.agentCapabilityReconnect;
@@ -27,6 +27,7 @@ export function CapabilityActions({ t, item, compact = false, transport, onRecon
         <ArrowUpCircle size={16} aria-hidden="true"/>{!compact && t.agentCapabilityUpdate}
       </Button>
     </span>}
+    {!compact && onToggle && item.extensionRevision && <Button type="button" variant="ghost" size="sm" className="cap-action-button" disabled={maintenanceBlocked} onClick={onToggle}>{item.extensionState==="disabled"?t.agentCapabilityEnable:t.agentCapabilityDisable}</Button>}
     <span title={onRemove && item.revision ? remove : t.agentCapabilityRemoveUnavailable}>
       <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} className="cap-action-button cap-action-remove" disabled={!onRemove || !item.revision || maintenanceBlocked} onClick={onRemove}
         aria-label={`${remove} ${item.name}${onRemove && item.revision ? "" : ` · ${t.agentCapabilityRemoveUnavailable}`}`}>

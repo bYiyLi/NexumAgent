@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertDialog } from "@base-ui/react/alert-dialog";
-import { ArrowLeft, BookOpen, ChevronRight, FileCode2, FileText, Plus } from "lucide-react";
-import type { AgentMaterial, AgentMaterialsInventory, LiveMaterialDetail, MaterialRemoval, ReadMaterial } from "../agent-materials";
+import { ArrowLeft, BookOpen, ChevronRight, FileCode2, FileText, Plus, RefreshCw } from "lucide-react";
+import type { AgentMaterial, AgentMaterialsInventory, LiveMaterialDetail, MaterialRemoval, ReadMaterial, SkillMaintenance } from "../agent-materials";
 import type { Messages } from "../i18n";
 import { Button } from "./ui/button";
 
@@ -18,6 +18,7 @@ type Props = {
   readList?: () => Promise<AgentMaterialsInventory>;
   readDetail?: ReadMaterial;
   removeMaterial?: MaterialRemoval;
+  maintainSkill?: SkillMaintenance;
   onRefresh?: () => void;
 };
 
@@ -57,6 +58,8 @@ export function AgentMaterialDetail({ t, item, preview = false, readDetail }: { 
         {item.availableRevision && <p>{t.agentMaterialsAvailableRevision} · <code>{item.availableRevision.slice(0, 12)}</code></p>}
       </section>}
       {item.updateCheck === "unknown" && <p className="agent-material-source-note">{t.agentMaterialsUpdateUnknown}</p>}
+      {item.kind==="skill"&&item.updateCheck==="checked"&&!item.notice&&item.installedRevision&&item.installedRevision===item.availableRevision&&<p className="agent-material-source-note">{t.agentMaterialsUpToDate}</p>}
+      {item.kind==="skill"&&item.notice==="update"&&!item.installRevision&&<p className="agent-material-source-note">{t.agentMaterialsUpdatePending}</p>}
       {preview && item.previewSourceNote && <p className="agent-material-source-note">{item.previewSourceNote}</p>}
       {readDetail ? <LiveMaterialContent t={t} item={item} readDetail={readDetail}/> : null}
       {!detail && !readDetail && <p className="agent-capabilities-state" role="status">{t.agentMaterialsDetailsUnavailable}</p>}
@@ -259,13 +262,17 @@ function LiveMaterialRemoval({ t, item, removal, onRemoved }: { t: Messages; ite
   </>;
 }
 
-export function AgentMaterialsView({ t, inventory, preview, onBack, onOpenMarketplace, readList, readDetail, removeMaterial, onRefresh }: Props) {
+export function AgentMaterialsView({ t, inventory, preview, onBack, onOpenMarketplace, readList, readDetail, removeMaterial, maintainSkill, onRefresh }: Props) {
   const [listRevision, setListRevision] = useState(0);
   const [liveInventory, setLiveInventory] = useState<{ revision: number; inventory: AgentMaterialsInventory }>();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [removedIds, setRemovedIds] = useState<readonly string[]>([]);
   const [removedNotice, setRemovedNotice] = useState(false);
   const [removalResult, setRemovalResult] = useState<"success" | "unknown">();
+  const [skillAction, setSkillAction] = useState<{item: AgentMaterial; action: "update" | "remove"}>();
+  const [skillResult, setSkillResult] = useState<{id: string; revision: string; status: string}>();
+  const skillRunning = useRef(false);
+  const cancelSkill = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLElement>(null);
   const previousSelection = useRef<string | null>(null);
   const savedScroll = useRef(0);
@@ -277,6 +284,24 @@ export function AgentMaterialsView({ t, inventory, preview, onBack, onOpenMarket
   const selected = current.state === "available" || current.state === "partial"
     ? items.find(item => item.id === selectedId) : undefined;
   const activeId = selected?.id;
+  const skillBlocked = skillResult?.status === "running" || skillResult?.status === "unknown" || !!(skillResult && selected && skillResult.status === "succeeded" && selected.id === skillResult.id && selected.installRevision === skillResult.revision);
+  const confirmSkill = async () => {
+    if (!skillAction || !maintainSkill || skillRunning.current || skillBlocked) return;
+    const {item, action} = skillAction;
+    if (!selected || selected.id !== item.id || selected.installRevision !== item.installRevision || (action === "update" && (selected.availableCommit !== item.availableCommit || selected.availableRevision !== item.availableRevision))) { setSkillAction(undefined); return; }
+    skillRunning.current = true;
+    setSkillAction(undefined);
+    setSkillResult({id:item.id,revision:item.installRevision ?? "",status:"running"});
+    let status = "unknown";
+    try { status = await maintainSkill(item,action); } catch { /* never replay uncertain results */ }
+    setSkillResult({id:item.id,revision:item.installRevision ?? "",status});
+    skillRunning.current = false;
+    if (status === "succeeded" && action === "remove") {
+      setRemovedIds(ids=>[...ids,item.id]);
+      setSelectedId(null);
+    }
+    onRefresh?.();
+  };
 
   useEffect(() => {
     if (preview) return;
@@ -339,12 +364,17 @@ export function AgentMaterialsView({ t, inventory, preview, onBack, onOpenMarket
               setSelectedId(null);
               setRemovedNotice(true);
             }}/>}
-          {!preview && selected && removeMaterial && <LiveMaterialRemoval key={selected.id} t={t} item={selected} removal={removeMaterial} onRemoved={success => {
+          {!preview && selected?.kind === "skill" && selected.installRevision && maintainSkill && <>
+            {selected.notice === "update" && selected.availableCommit && selected.availableRevision && <Button type="button" size="sm" variant="secondary" disabled={skillBlocked} onClick={() => setSkillAction({item:selected,action:"update"})}>{t.agentMaterialsApplyUpdate}</Button>}
+            <Button type="button" size="sm" variant="ghost" className="agent-material-delete" disabled={skillBlocked} onClick={() => setSkillAction({item:selected,action:"remove"})}>{t.agentMaterialsUninstall}</Button>
+          </>}
+          {!preview && selected && removeMaterial && !selected.installRevision && <LiveMaterialRemoval key={selected.id} t={t} item={selected} removal={removeMaterial} onRemoved={success => {
             if (success) setRemovedIds(ids => [...ids, selected.id]);
             setSelectedId(null);
             setRemovalResult(success ? "success" : "unknown");
             onRefresh?.();
           }}/>}
+          {!selected && onRefresh && !preview && <Button type="button" variant="ghost" size="icon" aria-label={t.agentMaterialsCheckUpdates} title={t.agentMaterialsCheckUpdates} disabled={current.state==="loading"} onClick={onRefresh}><RefreshCw size={17} aria-hidden="true"/></Button>}
           {!selected && <Button type="button" variant="ghost" size="icon" className="agent-capabilities-add"
             aria-label={t.agentCapabilitiesAdd} title={t.agentCapabilitiesAdd} onClick={onOpenMarketplace}>
             <Plus size={19} aria-hidden="true"/>
@@ -352,7 +382,19 @@ export function AgentMaterialsView({ t, inventory, preview, onBack, onOpenMarket
         </div>
       </div>
 
-      {selected ? <AgentMaterialDetail key={selected.id} t={t} item={selected} preview={preview} readDetail={readDetail}/> : <>
+      {skillResult && <p className="agent-capabilities-state" role="status">{skillResult.status==="running"?t.agentMaterialsMaintaining:skillResult.status==="succeeded"?t.agentMaterialsMaintenanceSuccess:skillResult.status==="unknown"?t.agentMaterialsMaintenanceUnknown:skillResult.status==="changed"?t.agentMaterialsMaintenanceChanged:t.agentMaterialsMaintenanceFailed}</p>}
+      <AlertDialog.Root open={!!skillAction} onOpenChange={open => { if (!open) setSkillAction(undefined); }}>
+        <AlertDialog.Portal><AlertDialog.Backdrop className="agent-material-confirm-backdrop"/>
+          <AlertDialog.Popup className="agent-material-confirm" initialFocus={cancelSkill}>
+            <AlertDialog.Title className="agent-material-confirm-title">{skillAction?.action === "update" ? t.agentMaterialsApplyUpdate : t.agentMaterialsUninstall} · {skillAction?.item.name}</AlertDialog.Title>
+            <AlertDialog.Description className="agent-material-confirm-description">{skillAction?.action === "update" ? t.agentMaterialsSkillUpdateHint : t.agentMaterialsSkillRemoveHint}</AlertDialog.Description>
+            {skillAction?.action === "update" && <p className="agent-material-confirm-location">{skillAction.item.availableRevision}</p>}
+            <div className="agent-material-confirm-actions"><AlertDialog.Close render={<Button ref={cancelSkill} type="button" variant="secondary" size="sm"/>}>{t.remoteCancel}</AlertDialog.Close>
+              <Button type="button" size="sm" disabled={!maintainSkill || skillBlocked} onClick={()=>void confirmSkill()}>{skillAction?.action === "update" ? t.agentMaterialsApplyUpdate : t.agentMaterialsUninstall}</Button>
+            </div>
+          </AlertDialog.Popup></AlertDialog.Portal>
+      </AlertDialog.Root>
+      {selected ? <AgentMaterialDetail key={selected.id + ":" + (selected.installedRevision ?? selected.revision ?? "")} t={t} item={selected} preview={preview} readDetail={readDetail}/> : <>
         {removalResult && <p className="agent-capabilities-state" role="status">{removalResult === "success" ? t.agentMaterialsDeleteSuccess : t.agentMaterialsDeleteUnknown}</p>}
         {current.state === "loading" ? <p className="agent-capabilities-state" role="status">{t.agentMaterialsLoading}</p>
           : current.state === "unavailable" ? readList ? <MaterialReadError text={t.agentMaterialsUnavailable} retry={t.retry} onRetry={() => {
