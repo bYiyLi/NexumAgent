@@ -37,6 +37,13 @@ describe("real Agent capability inventory", () => {
     expect(() => parseCapabilityObservation({ ...value, alerts: [{ ...value.alerts[0], id: "other" }] }, scope)).toThrow();
   });
 
+  it("preserves disabled MCP identity without inferring state for legacy facts", () => {
+    const fact={id:"m",name:"GitHub",type:"mcp",revision:"a".repeat(64),state:"disabled",sourceEnabled:false};
+    const value={scope,state:"available",facts:[fact],alerts:[]};
+    expect(parseCapabilityObservation(value,scope).items[0]).toMatchObject({id:"m",sourceEnabled:false,sourceState:"disabled",revision:fact.revision});
+    for (const patch of [{sourceEnabled:true},{sourceEnabled:undefined},{type:"openapi"},{state:"active"}]) expect(()=>parseCapabilityObservation({...value,facts:[{...fact,...patch}]},scope)).toThrow();
+    expect(parseCapabilityObservation({...value,facts:[{...fact,sourceEnabled:undefined,state:"active"}]},scope).items[0].sourceEnabled).toBeUndefined();
+  });
   it("keeps an operation outcome after removal while rejecting invalid progress", () => {
     const value = { scope, state: "available", facts: [], alerts: [], operations: [
       { id: "gone", name: "GitHub", action: "remove", status: "succeeded" },

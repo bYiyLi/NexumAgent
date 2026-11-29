@@ -1,4 +1,4 @@
-import { capabilityActionRevision, type CapabilityMaintenanceAction } from "../agent-capabilities";
+import { capabilityActionRevision, capabilityToggleAction, type CapabilityMaintenanceAction } from "../agent-capabilities";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
 import type { Messages } from "../i18n";
@@ -26,6 +26,8 @@ type Props = {
   onDetailViewingChange?: (viewing: boolean) => Promise<void>;
 };
 
+function toggleConfirmationCandidate(action: CapabilityMaintenanceAction | undefined) { return action === "enable" || action === "disable"; }
+
 export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = [], preview, target = "", onBack, onOpenMarketplace, readDetail, reconnect, maintenance, maintainSource, onDetailViewingChange }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailState, setDetailState] = useState<{ identity: string; state: "loading" | "unavailable" | "available"; value?: AgentCapabilityDetail } | null>(null);
@@ -41,7 +43,8 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
   const viewingDetail = useRef(false);
   const selected = inventory.items.find(item => item.id === selectedId);
   const id = selected?.id, name = selected?.name, kind = selected?.kind, revision = selected?.revision;
-  const identity = id && name && kind ? JSON.stringify([id, name, kind]) : null;
+  const sourceEnabled = selected?.sourceEnabled, sourceState = selected?.sourceState;
+  const identity = id && name && kind ? JSON.stringify([id, name, kind, revision, sourceEnabled, sourceState, selected?.extensionRevision]) : null;
 
   useEffect(() => () => {
     if (viewingDetail.current) void onDetailViewingChange?.(false).catch(() => {});
@@ -85,10 +88,10 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
     setDetailState({ identity, state: "loading" });
     void load();
     return () => { active = false; };
-  }, [id, name, kind, revision, selected?.extensionRevision, identity, preview, readDetail, detailEpoch]);
+  }, [id, name, kind, revision, sourceEnabled, sourceState, selected?.extensionRevision, identity, preview, readDetail, detailEpoch]);
 
   async function reconnectItem(item: AgentCapability) {
-    if (!reconnect || !item.revision || operation?.state === "running" || (operation?.id === item.id && operation.state === "unknown")) return;
+    if (!reconnect || !item.revision || item.sourceEnabled === false || operation?.state === "running" || (operation?.id === item.id && operation.state === "unknown")) return;
     setOperation({ id: item.id, revision: item.revision, state: "running" });
     let result: CapabilityReconnectResult;
     try { result = await reconnect(item); } catch { result = "unknown"; }
@@ -117,10 +120,12 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
     const maintenanceBlocked = !!progress && (!["succeeded", "failed", "busy", "changed", "unavailable"].includes(progress.status) ||
       progress.status === "succeeded" && (!progress.revision || progress.revision === capabilityActionRevision(item,progress.action)));
     const update = alerts.find(alert => alert.id === item.id && alert.reason === "npm_update_available")?.version;
-    return <CapabilityActions t={t} item={item} compact={compact} transport={transport} onReconnect={reconnect ? () => { void reconnectItem(item); } : undefined}
+    const toggle=capabilityToggleAction(item);
+    const pending=alerts.some(alert=>alert.id===item.id&&alert.reason==="configuration_pending_approval");
+    return <CapabilityActions t={t} item={item} compact={compact} transport={transport} onReconnect={reconnect && item.sourceEnabled !== false ? () => { void reconnectItem(item); } : undefined}
       onRemove={maintenance ? () => { setRequestError(false); setConfirmation({item, action: "remove"}); } : undefined}
       onUpdate={maintenance && item.kind === "npm" && update ? () => { setRequestError(false); setConfirmation({item, action: "update", version: update}); } : undefined}
-      onToggle={!compact && maintenance && item.extensionRevision ? () => {setRequestError(false);setConfirmation({item,action:item.extensionState==="disabled"?"enable":"disable"});} : undefined}
+      onToggle={!compact && maintenance && toggle && !pending ? () => {setRequestError(false);setConfirmation({item,action:toggle});} : undefined}
       maintenanceBlocked={maintenanceBlocked || submitting || operations.some(op => op.status === "executing") || operation?.state === "running"}
       reconnecting={current === "running"} reconnectBlocked={maintenanceBlocked || operation?.state === "running" || current === "unknown" || current === "changed" && operation?.revision === item.revision}/>;
   }
@@ -141,8 +146,8 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
 
   const currentDetail = detailState?.identity === identity ? detailState : null;
   const confirmedItem = confirmation && inventory.items.find(item => item.id === confirmation.item.id && capabilityActionRevision(item,confirmation.action) === capabilityActionRevision(confirmation.item,confirmation.action));
-  const validConfirmation = !!maintenance && !!confirmedItem && (confirmation?.action !== "update" || alerts.some(alert => alert.id === confirmedItem.id && alert.reason === "npm_update_available" && alert.version === confirmation.version));
-  const toggleConfirmation=confirmation?.action==="enable"||confirmation?.action==="disable";
+  const validConfirmation = !!maintenance && !!confirmedItem && (!toggleConfirmationCandidate(confirmation?.action) || capabilityToggleAction(confirmedItem) === confirmation?.action && !alerts.some(a=>a.id===confirmedItem.id&&a.reason==="configuration_pending_approval")) && (confirmation?.action !== "update" || alerts.some(alert => alert.id === confirmedItem.id && alert.reason === "npm_update_available" && alert.version === confirmation.version));
+  const toggleConfirmation=toggleConfirmationCandidate(confirmation?.action);
   async function confirmMaintenance() {
     if (!confirmation || !validConfirmation || !maintenance || submitLock.current) return;
     submitLock.current = true; setSubmitting(true); setConfirmation(null);
@@ -155,7 +160,7 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
     <section ref={root} className="desktop-page agent-capabilities-page" aria-label={t.agentCapabilitiesPage} data-agent-capabilities>
       <MaintenanceConfirmation open={!!confirmation} title={toggleConfirmation ? (confirmation?.action==="enable"?t.agentCapabilityEnable:t.agentCapabilityDisable) : confirmation?.action === "update" ? t.agentCapabilityConfirmUpdate : t.agentCapabilityConfirmRemove}
         target={[target, confirmation?.item.name, confirmation?.version].filter(Boolean).join(" · ")}
-        description={toggleConfirmation ? `${t.agentCapabilityExtensionWarning} ${t.agentCapabilityExtensionPermissions}: ${confirmation?.item.extensionPermissions || "—"}` : confirmation?.item.kind === "npm" ? t.agentCapabilityPackageRestartWarning : t.agentCapabilityRemoveWarning}
+        description={toggleConfirmation ? confirmation?.item.kind==="mcp" ? (confirmation.action==="enable"?t.agentCapabilityMCPEnableWarning:t.agentCapabilityMCPDisableWarning) : `${t.agentCapabilityExtensionWarning} ${t.agentCapabilityExtensionPermissions}: ${confirmation?.item.extensionPermissions || "—"}` : confirmation?.item.kind === "npm" ? t.agentCapabilityPackageRestartWarning : t.agentCapabilityRemoveWarning}
         cancelLabel={t.remoteCancel} confirmLabel={toggleConfirmation ? (confirmation?.action==="enable"?t.agentCapabilityEnable:t.agentCapabilityDisable) : confirmation?.action === "update" ? t.agentCapabilityUpdate : confirmation?.item.kind === "npm" ? t.agentCapabilityUninstall : t.agentCapabilityRemove}
         destructive={confirmation?.action === "remove"} disabled={!validConfirmation || submitting} onClose={() => setConfirmation(null)} onConfirm={() => { void confirmMaintenance(); }}/>
       {requestError && <p role="alert" className="capability-operation-status">{t.agentCapabilityRequestFailed}</p>}
@@ -177,10 +182,11 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
       </div>
       {!selected && operations.filter(value => !inventory.items.some(item => item.id === value.id)).map(value =>
         <p className="capability-operation-status" role="status" key={value.id}>{value.name} · {maintenanceText(value)}</p>)}
+      {selected?.kind === "mcp" && selected.sourceEnabled !== undefined && <p className="capability-operation-status" role="status">{selected.sourceEnabled === false ? t.agentCapabilityMCPDisabled : selected.sourceState === "active" ? t.agentCapabilityEnabled : t.agentCapabilityExtensionPending}</p>}
       {selected?.extensionRevision && <p className="capability-operation-status">{t.agentCapabilityExtensionState} · {selected.extensionState==="enabled"?t.agentCapabilityEnabled:selected.extensionState==="disabled"?t.agentCapabilityDisabled:t.agentCapabilityExtensionPending}</p>}
       {selected && operationText(selected) && <p className="capability-operation-status" role="status">{operationText(selected)}</p>}
 
-      {selected ? currentDetail?.state === "available" && currentDetail.value ? <CapabilityDetailView key={selected.id} t={t} detail={currentDetail.value} alerts={alerts.filter(alert => alert.id === selected.id)} reconnectAvailable={!!reconnect && !!selected.revision} maintenanceAvailable={!!maintenance && !!selected.revision}/>
+      {selected ? currentDetail?.state === "available" && currentDetail.value ? <CapabilityDetailView key={selected.id} t={t} detail={currentDetail.value} alerts={alerts.filter(alert => alert.id === selected.id)} reconnectAvailable={!!reconnect && !!selected.revision && selected.sourceEnabled !== false} sourceEnabled={selected.sourceEnabled} maintenanceAvailable={!!maintenance && !!selected.revision}/>
         : <p className="agent-capabilities-state" role="status">{currentDetail?.state === "unavailable" ? t.agentCapabilityDetailsUnavailable : t.agentCapabilityDetailsLoading}</p>
         : <>{inventory.state === "loading" ? (
         <p className="agent-capabilities-state" role="status">{t.agentCapabilitiesLoading}</p>
@@ -204,6 +210,7 @@ export function AgentCapabilitiesView({ t, inventory, alerts = [], operations = 
                   <span className="agent-capabilities-copy">
                     <span className="agent-capabilities-name">{item.name}</span>
                     {item.description && <span className="agent-capabilities-description">{item.description}</span>}
+                    {item.kind === "mcp" && item.sourceEnabled === false && <span className="agent-capabilities-description">{t.agentCapabilityMCPDisabled}</span>}
                     {itemAlerts.map(alert => <span className="capability-alert-inline" data-level={alert.level} key={`${alert.reason}:${alert.version ?? ""}`}>{capabilityAlertText(t, item.kind, alert)}</span>)}
                     {operationText(item) && <span className="capability-operation-status" role="status">{operationText(item)}</span>}
                   </span>

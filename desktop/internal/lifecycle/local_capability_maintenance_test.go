@@ -126,3 +126,93 @@ func TestLocalCapabilityMaintenanceRejectsUnavailableAndLostResult(t *testing.T)
 		})
 	}
 }
+
+func TestLocalMCPToggleRequiresExactReadback(t *testing.T) {
+	for _, tc := range []struct {
+		name, action, state string
+		oldRevision         bool
+		want                string
+	}{
+		{"enable", "enable", "active", false, "succeeded"},
+		{"disable", "disable", "disabled", false, "succeeded"},
+		{"stale revision", "enable", "active", true, "unknown"},
+		{"wrong state", "enable", "disabled", false, "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, rev := "res_"+strings.Repeat("a", 64), strings.Repeat("b", 64)
+			nextRev := strings.Repeat("c", 64)
+			if tc.oldRevision {
+				nextRev = rev
+			}
+			scope := capabilitywatch.Scope{TargetID: "local", OperationID: "operation", AgentID: "agent", BootID: "boot"}
+			facts := validTestFacts()
+			facts.AgentID = "agent"
+			facts.Service = "running"
+			facts.Live = &Live{Protocol: Protocol, Profile: facts.Profile, Platform: facts.Platform, Arch: facts.Arch, Version: facts.Version, AgentID: "agent", BootID: "boot", Phase: "running", OriginMatches: true, CloudOnline: true, ExecutionReady: true}
+			initialEnabled := tc.action == "disable"
+			initialState := "disabled"
+			if initialEnabled {
+				initialState = "active"
+			}
+			fact := capabilitywatch.Fact{ID: id, Name: "fixture", Type: "mcp", Revision: rev, State: initialState, SourceEnabled: &initialEnabled}
+			enabled := tc.state == "active"
+			marshal := func(v any) (environment.Result, error) {
+				b, e := json.Marshal(v)
+				return environment.Result{Started: true, OutcomeKnown: true, Stdout: string(b)}, e
+			}
+			var mu sync.Mutex
+			mutations, restarts := 0, 0
+			c := capabilityController(t, func(cmd environment.Command) (environment.Result, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch cmd.Args[1] {
+				case "capability-maintenance":
+					mutations++
+					joined := strings.Join(cmd.Args, " ")
+					if !strings.Contains(joined, "--revision "+rev) || !strings.Contains(joined, "--resource-id "+id) || !strings.Contains(joined, "--capability-action "+tc.action) {
+						return environment.Result{}, errors.New("wrong bound request")
+					}
+					return marshal(map[string]any{"protocol": Protocol, "profile": "development", "agentId": "agent", "bootId": "boot", "request": localCapabilityRequest{ResourceID: id, Revision: rev, Kind: "mcp", Action: tc.action}, "result": map[string]any{"status": "succeeded", "restartRequired": false}})
+				case "inspect", "observe":
+					return marshal(facts)
+				case "capability-state":
+					return marshal(capabilityStateWire{Protocol: Protocol, Profile: "development", AgentID: "agent", BootID: "boot", State: "available", Items: []capabilitywatch.Fact{{ID: id, Name: "fixture", Type: "mcp", Revision: nextRev, State: tc.state, SourceEnabled: &enabled}}, PackageRevision: "1"})
+				case "capability-packages":
+					return marshal(capabilityPackagesWire{Protocol: Protocol, Profile: "development", AgentID: "agent", BootID: "boot", Revision: "1", State: "available", Items: []capabilitywatch.Fact{}})
+				case "maintenance-stop", "start":
+					restarts++
+					return environment.Result{}, errors.New("unexpected restart")
+				default:
+					return environment.Result{OutcomeKnown: true, ExitCode: 2}, nil
+				}
+			})
+			defer c.Close()
+			c.current.facts = facts
+			c.current.state.Summary = classify(facts, testIdentity()).Summary
+			c.current.cloudAgent, c.current.cloudBoot, c.current.cloudState, c.current.cloudObserved = "agent", "boot", "online", time.Now()
+			done := make(chan [3]string, 1)
+			finish := func(status, boot, code string) { done <- [3]string{status, boot, code} }
+			unverified := fact
+			unverified.SourceEnabled = nil
+			if err := c.StartLocalCapabilityMaintenance(scope, unverified, tc.action, "", finish); err == nil {
+				t.Fatal("legacy state admitted")
+			}
+			if err := c.StartLocalCapabilityMaintenance(scope, fact, tc.action, "", finish); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case result := <-done:
+				if result[0] != tc.want || result[1] != "boot" {
+					t.Fatalf("unexpected result %v", result)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("toggle timed out")
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if mutations != 1 || restarts != 0 {
+				t.Fatalf("mutations=%d restarts=%d", mutations, restarts)
+			}
+		})
+	}
+}

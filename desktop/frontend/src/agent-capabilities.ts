@@ -49,13 +49,25 @@ export type AgentCapability = {
   kind: AgentCapabilityKind;
   description?: string;
   revision?: string;
+  sourceEnabled?: boolean;
+  sourceState?: "active" | "disabled" | "failed" | "disconnected" | "unknown";
   extensionRevision?: string;
   extensionState?: "enabled" | "disabled" | "pending";
   extensionNamespace?: string;
   extensionPermissions?: string;
 };
 
-export function capabilityActionRevision(item:AgentCapability,action:CapabilityMaintenanceAction | "configure"){return action==="enable"||action==="disable"?item.extensionRevision:item.revision;}
+export function capabilityActionRevision(item:AgentCapability,action:CapabilityMaintenanceAction | "configure"){return item.kind==="npm"&&(action==="enable"||action==="disable")?item.extensionRevision:item.revision;}
+export function capabilityToggleAction(item: AgentCapability): "enable" | "disable" | undefined {
+  if (item.kind === "mcp" && item.revision) {
+    if (item.sourceEnabled === false && item.sourceState === "disabled") return "enable";
+    if (item.sourceEnabled === true) return "disable";
+  }
+  if (item.kind === "npm" && item.extensionRevision) {
+    if (item.extensionState === "disabled") return "enable";
+    if (item.extensionState === "enabled" || item.extensionState === "pending") return "disable";
+  }
+}
 export type CapabilityReconnectResult = "succeeded" | "busy" | "changed" | "unknown";
 
 export type AgentCapabilitiesInventory = {
@@ -104,6 +116,8 @@ export type AgentConsoleResource = {
   type?: unknown;
   description?: unknown;
   revision?: unknown;
+  sourceEnabled?: unknown;
+  state?: unknown;
   extensionRevision?: unknown;
   extensionState?: unknown;
   extensionNamespace?: unknown;
@@ -124,7 +138,8 @@ export function projectAgentCapabilities(resources: readonly AgentConsoleResourc
     const description = typeof resource.description === "string" ? resource.description.trim() : "";
     const revision = typeof resource.revision === "string" && /^[a-f0-9]{64}$/.test(resource.revision) ? resource.revision : undefined;
     const extension: Pick<AgentCapability, "extensionRevision" | "extensionState" | "extensionNamespace" | "extensionPermissions"> = kind==="npm" && typeof resource.extensionRevision==="string" && /^[a-f0-9]{64}$/.test(resource.extensionRevision) && (resource.extensionState==="enabled"||resource.extensionState==="disabled"||resource.extensionState==="pending") && typeof resource.extensionNamespace==="string" && !!resource.extensionNamespace && resource.extensionNamespace.length<=64 && (resource.extensionPermissions===undefined||typeof resource.extensionPermissions==="string"&&resource.extensionPermissions.length<=2048) ? {extensionRevision:resource.extensionRevision,extensionState:resource.extensionState,extensionNamespace:resource.extensionNamespace,extensionPermissions:resource.extensionPermissions as string|undefined}:{};
-    items.push({ id: resource.id, name: resource.name.trim(), kind, ...(description ? { description } : {}), ...(revision ? { revision } : {}),...extension });
+    const source: Pick<AgentCapability, "sourceEnabled" | "sourceState"> = kind === "mcp" && typeof resource.sourceEnabled === "boolean" && (resource.state === "active" || resource.state === "disabled" || resource.state === "failed" || resource.state === "disconnected" || resource.state === "unknown") ? {sourceEnabled:resource.sourceEnabled,sourceState:resource.state} : {};
+    items.push({ id: resource.id, name: resource.name.trim(), kind, ...(description ? { description } : {}), ...(revision ? { revision } : {}),...extension,...source });
   }
   return items;
 }

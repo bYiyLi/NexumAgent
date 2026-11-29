@@ -42,11 +42,21 @@ func validCapabilityState(v capabilityStateWire, profile, agentID, bootID string
 	seen := map[string]bool{}
 	for _, f := range v.Items {
 		if !validCapabilityResourceID(f.ID) || !validText(f.Name, 256) || strings.TrimSpace(f.Name) == "" || seen[f.ID] ||
-			!oneOf(f.Type, "mcp", "openapi", "npm") || !oneOf(f.State, "active", "unknown", "failed", "disconnected") {
+			!oneOf(f.Type, "mcp", "openapi", "npm") || !oneOf(f.State, "active", "unknown", "failed", "disconnected", "disabled") {
 			return false
 		}
 		seen[f.ID] = true
 		if f.Revision != "" && !validCapabilityResourceID("res_"+f.Revision) {
+			return false
+		}
+		if f.SourceEnabled != nil {
+			if f.Type != "mcp" || *f.SourceEnabled && f.State == "disabled" || !*f.SourceEnabled && f.State != "disabled" && f.State != "unknown" {
+				return false
+			}
+		} else if f.State == "disabled" {
+			return false
+		}
+		if f.State == "disabled" && f.Reason != "" {
 			return false
 		}
 		if f.State == "disconnected" && (f.Type != "mcp" || f.Reason != "mcp_disconnected") {

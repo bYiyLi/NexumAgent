@@ -196,7 +196,7 @@ func (c *Controller) MaintainSkill(targetID, operationID, agentID, bootID, id, r
 func (c *Controller) StartLocalCapabilityMaintenance(scope capabilitywatch.Scope, fact capabilitywatch.Fact, action, version string, finish func(status, boot, code string)) error {
 	if finish == nil || !validCapabilityResourceID(fact.ID) || !validCapabilityResourceID("res_"+fact.Revision) || !oneOf(fact.Type, "mcp", "openapi", "npm") ||
 		(action != "remove" && action != "update" && action != "enable" && action != "disable") || (action != "update" && version != "") ||
-		(action == "update" && (fact.Type != "npm" || len(version) > 256 || !capabilityMaintenanceVersion.MatchString(version))) || ((action == "enable" || action == "disable") && (fact.Type != "npm" || !validCapabilityResourceID("res_"+fact.ExtensionRevision) || (action == "enable" && fact.ExtensionState != "disabled") || (action == "disable" && fact.ExtensionState != "enabled" && fact.ExtensionState != "pending"))) {
+		(action == "update" && (fact.Type != "npm" || len(version) > 256 || !capabilityMaintenanceVersion.MatchString(version))) || ((action == "enable" || action == "disable") && fact.ToggleRevision(action) == "") {
 		return errors.New("capability_changed")
 	}
 	c.mu.Lock()
@@ -228,10 +228,7 @@ func (c *Controller) runLocalCapabilityMaintenance(s *session, scope capabilityw
 	ctx, cancel := context.WithTimeout(s.ctx, 5*time.Minute+20*time.Second)
 	defer cancel()
 	toggle := action == "enable" || action == "disable"
-	revision := fact.Revision
-	if toggle {
-		revision = fact.ExtensionRevision
-	}
+	revision := fact.ToggleRevision(action)
 	req := localCapabilityRequest{ResourceID: fact.ID, Revision: revision, Kind: fact.Type, Action: action, Version: version}
 	status = c.localCapabilityCommand(ctx, s, scope, req)
 	if status != "succeeded" {
@@ -336,6 +333,19 @@ func (c *Controller) runLocalCapabilityMaintenance(s *session, scope capabilityw
 	found := false
 	for _, item := range items {
 		if item.ID == fact.ID {
+			if toggle && fact.Type == "mcp" {
+				expected := action == "enable"
+				expectedState := "disabled"
+				if expected {
+					expectedState = "active"
+				}
+				if item.Type != "mcp" || item.SourceEnabled == nil || *item.SourceEnabled != expected || item.State != expectedState || item.PendingConfig || item.Revision == "" || item.Revision == revision {
+					status, code = "unknown", "maintenance_verification_unavailable"
+					return
+				}
+				found = true
+				break
+			}
 			if toggle {
 				expected := "enabled"
 				if action == "disable" {

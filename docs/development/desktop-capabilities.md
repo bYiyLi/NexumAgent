@@ -71,3 +71,11 @@
 - 旧 Desktop 浏览器审批的 Web 页面、Cloud HTTP、Agent Cloud 专属协议、观察凭据与旧客户端测试实现已退役，测试改为直接 Native 管理；保留 AI Host 审批和 Web 控制台其他 owner_session 操作。已登记迁移 0021/0022 不重写。迁移 0023 移除专属短期观察凭据表，并禁止新增或修改旧 owner_session 维护申请；历史申请原样保留且不参与当前维护查询。上节浏览器审批测试仅为历史证据，不属于现行验收标准。
 - 退役清理后：Desktop 全量门禁及最终前端复检（20 文件、90 项）、Web lint/typecheck/全量测试（59 文件、362 项）和 Web 架构门禁、相关 Go 包及专项 race、隔离真实 Cloud/Node/Native 的 Host 审批创建能力及本地 MCP/API/npm 删除、旧路由与协议拒绝、迁移完整升级矩阵均通过。真实 API 删除使用 Desktop Local 控制器。旧版数据库申请记录保留，迁移只在隔离临时 PostgreSQL 验证；未提交、部署、运行实际 Dev/生产迁移或重启真实 Agent。公开源 npm 更新和新协议独立远端 SSH/Windows 真机验收未在本次清理中执行。
 - 已通过 Desktop 全量检查（90 项前端测试）、Go Native/Agent 专项回归、生命周期控制器专项测试，以及真实隔离 PostgreSQL/Cloud/Go Agent/Node Host/Native IPC 联合测试（MCP/API 移除、私有源 npm 卸载、旧修订与重复请求拒绝、能力清单回读）。npm 重启顺序由控制器测试验证，尚未在实际 Dev Agent 及独立远端 SSH/Windows 原生客户端完成端到端验收。未部署或发布。
+
+
+## MCP 登记态清单与显式启停（2026-11-29）
+
+- 接入 Agent 的已登记未启用 MCP 清单、脱敏详情及可选 sourceEnabled 状态；保留旧协议未知语义，不把管理可读性当作执行许可。状态或修订变化时废弃缓存，停用隐藏已撤下方法。
+- 复用 Desktop 本地确认和 Native 维护执行器，按当前批准修订启停，不重启 Agent；真实回读须确认新修订及目标状态。待批准、旧协议未知状态拒绝启停；失败或不一致回读不报成功。
+- Yi Mac 最终 corepack pnpm check 通过：Wails bindings、ESLint、TypeScript、Vitest 19 文件/94 项通过，原有 2 文件/5 项条件跳过，Vite、go mod tidy diff、go vet、三组 Go 构建标签通过。新增 MCP 启停修订、旧协议/待批准拒绝、目标状态及旧修订回读、双语禁用态工具隐藏回归。保留原有 Vite 大 chunk 与 macOS 重复 -lobjc 提示。
+- 未在正式 Wails 窗口、远程 SSH 或 Windows/Linux 真机执行本轮 MCP 启停，不将控制器隔离测试等同于全环境验收。未提交、推送、发布或操作正式 Agent。

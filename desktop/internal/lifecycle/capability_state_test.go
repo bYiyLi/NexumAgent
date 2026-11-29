@@ -39,3 +39,23 @@ func TestCapabilityStateUsesOnlyCurrentTargetAndRejectsOldNative(t *testing.T) {
 		t.Fatal("unsupported native guessed state")
 	}
 }
+
+func TestCapabilityStateRegisteredMCP(t *testing.T) {
+	disabled, enabled := false, true
+	fact := capabilitywatch.Fact{ID: "res_" + strings.Repeat("a", 64), Name: "registered", Type: "mcp", Revision: strings.Repeat("b", 64), State: "disabled", SourceEnabled: &disabled}
+	value := capabilityStateWire{Protocol: Protocol, Profile: "development", AgentID: "agent", BootID: "boot", State: "available", Items: []capabilitywatch.Fact{fact}}
+	if !validCapabilityState(value, "development", "agent", "boot") {
+		t.Fatal("registered MCP rejected")
+	}
+	for _, bad := range []capabilitywatch.Fact{{ID: fact.ID, Name: fact.Name, Type: "mcp", State: "disabled", SourceEnabled: &enabled}, {ID: fact.ID, Name: fact.Name, Type: "mcp", State: "disabled"}, {ID: fact.ID, Name: fact.Name, Type: "openapi", State: "disabled", SourceEnabled: &disabled}, {ID: fact.ID, Name: fact.Name, Type: "mcp", State: "active", SourceEnabled: &disabled}} {
+		value.Items[0] = bad
+		if validCapabilityState(value, "development", "agent", "boot") {
+			t.Fatal("contradictory registration fact accepted")
+		}
+	}
+	value.Items[0] = fact
+	value.Items[0].State = "unknown"
+	if !validCapabilityState(value, "development", "agent", "boot") {
+		t.Fatal("unknown state rejected")
+	}
+}

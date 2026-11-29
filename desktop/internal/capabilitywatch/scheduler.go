@@ -23,6 +23,7 @@ type Fact struct {
 	Revision             string `json:"revision,omitempty"`
 	State                string `json:"state"`
 	Reason               string `json:"reason,omitempty"`
+	SourceEnabled        *bool  `json:"sourceEnabled,omitempty"`
 	PendingConfig        bool   `json:"pendingConfig,omitempty"`
 	ObservedAt           string `json:"observedAt,omitempty"`
 	InstalledVersion     string `json:"installedVersion,omitempty"`
@@ -217,7 +218,30 @@ func (s *Scheduler) run() {
 
 var extensionRevisionPattern = regexp.MustCompile("^[a-f0-9]{64}$")
 
+// ToggleRevision binds the operation to the appropriate approved revision.
+func (f Fact) ToggleRevision(action string) string {
+	if action != "enable" && action != "disable" {
+		return f.Revision
+	}
+	if f.Type == "mcp" {
+		if f.SourceEnabled == nil || f.PendingConfig || !extensionRevisionPattern.MatchString(f.Revision) {
+			return ""
+		}
+		if action == "enable" && !*f.SourceEnabled && f.State == "disabled" || action == "disable" && *f.SourceEnabled {
+			return f.Revision
+		}
+		return ""
+	}
+	if f.Type == "npm" && extensionRevisionPattern.MatchString(f.ExtensionRevision) && (action == "enable" && f.ExtensionState == "disabled" || action == "disable" && (f.ExtensionState == "enabled" || f.ExtensionState == "pending")) {
+		return f.ExtensionRevision
+	}
+	return ""
+}
+
 func (f Fact) ValidExtensionObservation() bool {
+	if f.Type != "mcp" && f.SourceEnabled != nil {
+		return false
+	}
 	if f.ExtensionRevision == "" {
 		return f.ExtensionState == "" && f.ExtensionNamespace == "" && f.ExtensionPermissions == ""
 	}

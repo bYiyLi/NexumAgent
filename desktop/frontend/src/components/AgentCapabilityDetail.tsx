@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowUpCircle, Globe, Package, Plug, RotateCw, Trash2, ChevronRight } from "lucide-react";
 import type { Messages } from "../i18n";
-import { capabilityAlertText, type AgentCapability, type AgentCapabilityDetail, type CapabilityAlert } from "../agent-capabilities";
+import { capabilityAlertText, capabilityToggleAction, type AgentCapability, type AgentCapabilityDetail, type CapabilityAlert } from "../agent-capabilities";
 import { Button } from "./ui/button";
 
 export const capabilityIcons = { mcp: Plug, api: Globe, npm: Package };
@@ -15,7 +15,7 @@ export function CapabilityActions({ t, item, compact = false, transport, onRecon
   const reconnect = transport === "stdio" ? t.agentCapabilityRestart : t.agentCapabilityReconnect;
   const enabled = !!onReconnect && !!item.revision && !reconnectBlocked;
   return <div className={compact ? "cap-maintenance-actions cap-list-actions" : "cap-maintenance-actions"}>
-    {item.kind === "mcp" && <span title={enabled ? reconnect : t.agentCapabilityReconnectUnavailable}>
+    {item.kind === "mcp" && item.sourceEnabled !== false && <span title={enabled ? reconnect : t.agentCapabilityReconnectUnavailable}>
       <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} className="cap-action-button" disabled={!enabled} onClick={onReconnect}
         aria-label={`${reconnecting ? t.agentCapabilityReconnecting : reconnect} ${item.name}${enabled ? "" : ` · ${t.agentCapabilityReconnectUnavailable}`}`}>
         <RotateCw size={16} aria-hidden="true"/>{!compact && (reconnecting ? t.agentCapabilityReconnecting : reconnect)}
@@ -27,7 +27,7 @@ export function CapabilityActions({ t, item, compact = false, transport, onRecon
         <ArrowUpCircle size={16} aria-hidden="true"/>{!compact && t.agentCapabilityUpdate}
       </Button>
     </span>}
-    {!compact && onToggle && item.extensionRevision && <Button type="button" variant="ghost" size="sm" className="cap-action-button" disabled={maintenanceBlocked} onClick={onToggle}>{item.extensionState==="disabled"?t.agentCapabilityEnable:t.agentCapabilityDisable}</Button>}
+    {!compact && onToggle && capabilityToggleAction(item) && <Button type="button" variant="ghost" size="sm" className="cap-action-button" disabled={maintenanceBlocked} onClick={onToggle}>{capabilityToggleAction(item)==="enable"?t.agentCapabilityEnable:t.agentCapabilityDisable}</Button>}
     <span title={onRemove && item.revision ? remove : t.agentCapabilityRemoveUnavailable}>
       <Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} className="cap-action-button cap-action-remove" disabled={!onRemove || !item.revision || maintenanceBlocked} onClick={onRemove}
         aria-label={`${remove} ${item.name}${onRemove && item.revision ? "" : ` · ${t.agentCapabilityRemoveUnavailable}`}`}>
@@ -37,7 +37,7 @@ export function CapabilityActions({ t, item, compact = false, transport, onRecon
   </div>;
 }
 
-export function AgentCapabilityDetail({ t, detail, alerts = [], reconnectAvailable = false, maintenanceAvailable = false }: { t: Messages; detail: AgentCapabilityDetail; alerts?: readonly CapabilityAlert[]; reconnectAvailable?: boolean; maintenanceAvailable?: boolean }) {
+export function AgentCapabilityDetail({ t, detail, alerts = [], reconnectAvailable = false, maintenanceAvailable = false, sourceEnabled }: { t: Messages; detail: AgentCapabilityDetail; alerts?: readonly CapabilityAlert[]; reconnectAvailable?: boolean; maintenanceAvailable?: boolean; sourceEnabled?: boolean }) {
   const [mode, setMode] = useState<"visual" | "json">("visual");
   const Icon = capabilityIcons[detail.kind];
   const labels: Record<string, string> = {
@@ -61,8 +61,8 @@ export function AgentCapabilityDetail({ t, detail, alerts = [], reconnectAvailab
       <small>{t.agentCapabilityObservedAt} · {new Date(alert.observedAt).toLocaleString()}</small>
     </div>)}
     {detail.kind === "api" && <p className="cap-detail-note">{t.agentCapabilityConnectivityUnknown}</p>}
-    {(detail.kind === "mcp" && !reconnectAvailable || !maintenanceAvailable) && <p className="cap-action-unavailable" role="status">
-      {detail.kind === "mcp" && !reconnectAvailable && <>{t.agentCapabilityReconnectUnavailable}{!maintenanceAvailable ? " · " : ""}</>}
+    {(detail.kind === "mcp" && sourceEnabled !== false && !reconnectAvailable || !maintenanceAvailable) && <p className="cap-action-unavailable" role="status">
+      {detail.kind === "mcp" && sourceEnabled !== false && !reconnectAvailable && <>{t.agentCapabilityReconnectUnavailable}{!maintenanceAvailable ? " · " : ""}</>}
       {!maintenanceAvailable && t.agentCapabilityRemoveUnavailable}
     </p>}
     <section className="cap-detail-section" aria-labelledby="cap-config-heading">
@@ -80,8 +80,8 @@ export function AgentCapabilityDetail({ t, detail, alerts = [], reconnectAvailab
       <p className="cap-detail-note">{detail.kind === "npm" ? t.agentCapabilityPackageExcerpt : t.agentCapabilityRedacted}</p>
     </section>
     <section className="cap-detail-section" aria-labelledby="cap-methods-heading">
-      <div className="cap-detail-section-head"><h2 id="cap-methods-heading">{methodsTitle}</h2><span className="cap-detail-count">{detail.methods.length}</span></div>
-      {detail.methods.map(method => <details className="cap-detail-method" key={`${method.method ?? ""}:${method.name}`}>
+      <div className="cap-detail-section-head"><h2 id="cap-methods-heading">{methodsTitle}</h2><span className="cap-detail-count">{detail.kind === "mcp" && sourceEnabled === false ? "—" : detail.methods.length}</span></div>
+      {(detail.kind === "mcp" && sourceEnabled === false ? [] : detail.methods).map(method => <details className="cap-detail-method" key={`${method.method ?? ""}:${method.name}`}>
         <summary><span className="cap-detail-method-main"><span className="cap-detail-method-name">{method.method && <b>{method.method}</b>}{method.path || method.name}</span>
           {method.description && <span className="cap-detail-method-description">{method.description}</span>}</span><ChevronRight size={15} aria-hidden="true"/></summary>
         {method.parameters.length === 0 ? <p className="cap-detail-param-heading">{t.agentCapabilityNoParameters}</p> : <>
@@ -91,8 +91,7 @@ export function AgentCapabilityDetail({ t, detail, alerts = [], reconnectAvailab
           </div>)}</dl>
         </>}
       </details>)}
-      {!detail.methodsComplete && <p className="cap-detail-note" role="status">{t.agentCapabilityMethodsUnavailable}</p>}
-      {detail.methodsComplete && detail.methods.length === 0 && <p className="cap-detail-note">{t.agentCapabilityMethodsEmpty}</p>}
+      {detail.kind === "mcp" && sourceEnabled === false ? <p className="cap-detail-note" role="status">{t.agentCapabilityMCPDiscoverAfterEnable}</p> : !detail.methodsComplete ? <p className="cap-detail-note" role="status">{t.agentCapabilityMethodsUnavailable}</p> : detail.methods.length === 0 && <p className="cap-detail-note">{t.agentCapabilityMethodsEmpty}</p>}
     </section>
   </div>;
 }

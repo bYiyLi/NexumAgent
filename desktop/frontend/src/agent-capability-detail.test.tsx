@@ -42,3 +42,17 @@ describe("capability detail", () => {
     }
   });
 });
+
+it("never shows stale published MCP methods after disable", () => {
+  for (const locale of ["zh-CN", "en-US"] as const) {
+    const t = messages(locale);
+    const parsed = parseAgentCapabilityDetail(detail(), scope, item);
+    const html = renderToStaticMarkup(<AgentCapabilityDetail t={t} detail={parsed} sourceEnabled={false}/>);
+    expect(html).not.toContain("search");
+    expect(html).toContain(t.agentCapabilityRedacted);
+    const disabled: AgentCapability = {...item, revision:"b".repeat(64), sourceEnabled:false, sourceState:"disabled"};
+    const actions = renderToStaticMarkup(<CapabilityActions t={t} item={disabled} onToggle={()=>{}}/>);
+    expect(actions).toContain(t.agentCapabilityEnable);
+    expect(actions).not.toContain(t.agentCapabilityReconnectUnavailable);
+  }
+});
