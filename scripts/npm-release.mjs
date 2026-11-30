@@ -14,6 +14,12 @@ const packages = [
 const defaultVersion = "0.0.1";
 const stableTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
+export function packagesForTag(tag) {
+  if (tag === "latest") return packages.filter((item) => item.key === "sdk");
+  if (tag === "next") return [...packages];
+  throw new Error(`Unsupported npm dist-tag: ${tag}`);
+}
+
 export function parseTag(tag) {
   const match = stableTag.exec(tag);
   if (!match) throw new Error(`Only stable vX.Y.Z tags are accepted: ${tag}`);
@@ -123,7 +129,7 @@ function prepare() {
     if (result.status !== 0)
       throw new Error("Official release tags must point to a commit on main.");
   }
-  for (const item of packages) {
+  for (const item of packagesForTag(plan.tag)) {
     const relative = path.join(item.dir, "package.json");
     const manifest = json(relative);
     assert.equal(manifest.name, item.name);
@@ -133,16 +139,18 @@ function prepare() {
       manifest.peerDependencies["@nexum-hub/sdk"] = plan.version;
     save(relative, manifest);
   }
-  const ledger = json("packages/browser/implementation.json");
-  ledger.packageVersion = plan.version;
-  save("packages/browser/implementation.json", ledger);
-  const extension = json(
-    "packages/browser/browser-extension/release-info.json",
-  );
-  extension.packageVersion = plan.version;
-  // Chrome MV3 manifest versions must contain only numeric components.
-  extension.extensionVersion = plan.version.split("-")[0];
-  save("packages/browser/browser-extension/release-info.json", extension);
+  if (plan.tag === "next") {
+    const ledger = json("packages/browser/implementation.json");
+    ledger.packageVersion = plan.version;
+    save("packages/browser/implementation.json", ledger);
+    const extension = json(
+      "packages/browser/browser-extension/release-info.json",
+    );
+    extension.packageVersion = plan.version;
+    // Chrome MV3 manifest versions must contain only numeric components.
+    extension.extensionVersion = plan.version.split("-")[0];
+    save("packages/browser/browser-extension/release-info.json", extension);
+  }
   writeEnv("RELEASE_VERSION", plan.version);
   writeEnv("RELEASE_TAG", plan.tag);
   console.log(
@@ -156,7 +164,8 @@ function inspectRelease() {
   if (!version || !["next", "latest"].includes(tag))
     throw new Error("Run the release preparation step first.");
   const packageEntries = [];
-  for (const item of packages) {
+  const selectedPackages = packagesForTag(tag);
+  for (const item of selectedPackages) {
     const dir = path.join(root, item.dir);
     const manifest = json(path.join(item.dir, "package.json"));
     assert.equal(manifest.name, item.name);
@@ -196,15 +205,17 @@ function inspectRelease() {
     packageEntries.push({ ...item, dir, manifest, pack });
     console.log(`Verified ${item.name}@${version}: ${pack.files.length} files`);
   }
-  const browser = json("packages/browser/package.json");
-  const ledger = json("packages/browser/implementation.json");
-  const extension = json(
-    "packages/browser/browser-extension/release-info.json",
-  );
-  assert.equal(browser.peerDependencies["@nexum-hub/sdk"], version);
-  assert.equal(ledger.packageVersion, version);
-  assert.equal(extension.packageVersion, version);
-  assert.equal(extension.extensionVersion, version.split("-")[0]);
+  if (selectedPackages.some((item) => item.key === "browser")) {
+    const browser = json("packages/browser/package.json");
+    const ledger = json("packages/browser/implementation.json");
+    const extension = json(
+      "packages/browser/browser-extension/release-info.json",
+    );
+    assert.equal(browser.peerDependencies["@nexum-hub/sdk"], version);
+    assert.equal(ledger.packageVersion, version);
+    assert.equal(extension.packageVersion, version);
+    assert.equal(extension.extensionVersion, version.split("-")[0]);
+  }
   return packageEntries;
 }
 

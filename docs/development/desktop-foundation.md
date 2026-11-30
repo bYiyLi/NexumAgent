@@ -249,3 +249,10 @@ Desktop `pnpm check` 通过，包含 19 个前端测试文件、78 项测试、E
 
 - Windows 默认及最大窗口调整为 440 × 740 DIP；macOS 固定 400 × 680 不变。沿用当前 Wails DPI/工作区适配、恢复默认尺寸、共享 13 CSS px 字号与隐藏滚动条规则。未改变 Agent 业务流程。
 - 本轮本地完整 pnpm check 退出 0（Run run_372548b77bba35d415ab237881395714），21 个前端文件、97 项测试通过，含 192 组真实 Chromium 控制中心布局组合、36 组初始化页面视口/语言/阶段组合；Go 三组标签测试通过。Windows amd64/arm64 测试二进制交叉编译通过（Run run_e0401f37194572d9853ef435d503888c）。保留既有 Vite chunk 与 macOS 重复链接库警告。Windows 真机原生 DPI/窗口视觉验收待完成，不将交叉编译或 Chromium 模拟视为真机证据。未提交推送或发行。
+
+## Production 客户端系统签名策略调整（2026-11-30）
+
+- 用户明确决定 Nexum Production Desktop 不购买或配置 Apple Developer ID、Apple Notarization 或 Windows Authenticode；这些不再是正式制品构建或发布门禁。
+- macOS App 保留本地 ad-hoc bundle signature 以满足应用包完整性检查；DMG 不做 Developer ID 签名/公证。Windows 安装包不做 Authenticode。系统可能显示 Gatekeeper/SmartScreen 警告，客户端不关闭或绕过操作系统安全机制。
+- 自动更新安全链保持不变：Cloud 提供的 update.json 必须通过当前 Profile 内置 Ed25519 公钥验签；安装包和安装后可执行文件必须分别匹配签名清单中的 SHA-256。更新器不再要求 Developer ID Team/Gatekeeper 评估或 Authenticode Publisher，但继续校验 App ID、Profile、版本、安装事务和安装后程序哈希。
+- 本节记录发行策略与实现范围，不代表 Production Desktop 已构建或发布；真实四平台 CI、安装及自动更新回归仍以实际发行 Run 和制品回读为准。

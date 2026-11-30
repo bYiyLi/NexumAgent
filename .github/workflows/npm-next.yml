@@ -41,12 +41,14 @@ jobs:
         run: node scripts/npm-release.mjs prepare
       - name: Check Agent runtime and SDK contract
         run: pnpm check
+      - name: Build SDK
+        run: node scripts/build-extension-api.mjs
       - name: Build optional Browser and check its package
+        if: env.RELEASE_TAG == 'next'
         run: |
-          node scripts/build-extension-api.mjs
           pnpm --dir packages/browser install --ignore-workspace --frozen-lockfile
           pnpm --dir packages/browser check
-      - name: Verify SDK and Browser npm archives
+      - name: Verify selected npm release archives
         run: node scripts/npm-release.mjs verify
       - name: Verify no npm token is provided for OIDC
         run: |
@@ -54,5 +56,5 @@ jobs:
             echo "OIDC publishing must not use NODE_AUTH_TOKEN"
             exit 1
           fi
-      - name: Publish SDK and Browser with npm OIDC
+      - name: Publish selected npm packages with npm OIDC
         run: node scripts/npm-release.mjs publish

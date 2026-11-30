@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   assertNoSourceMaps,
   parseTag,
+  packagesForTag,
   releasePlan,
   waitUntilIndexed,
 } from "../scripts/npm-release.mjs";
@@ -25,6 +26,12 @@ test("stable release versions come from the pushed vX.Y.Z tag", () => {
   );
   for (const tag of ["v1.2", "v1.2.3-rc.1", "v01.2.3", "other-1.2.3"])
     assert.throws(() => parseTag(tag), /stable vX.Y.Z/);
+});
+
+test("stable latest releases publish only the SDK while next keeps the optional Browser package", () => {
+  assert.deepEqual(packagesForTag("latest").map((item) => item.key), ["sdk"]);
+  assert.deepEqual(packagesForTag("next").map((item) => item.key), ["sdk", "browser"]);
+  assert.throws(() => packagesForTag("beta"), /Unsupported npm dist-tag/);
 });
 
 test("manual release without tags starts from 0.0.1 and uses a unique preview", () => {

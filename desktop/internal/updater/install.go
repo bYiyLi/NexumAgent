@@ -133,7 +133,7 @@ func (c Config) Reconcile(s *State) (*State, error) {
 			s.Phase = "installFailed"
 			s.Error = "installation outcome unknown"
 		} else {
-			// macOS uses an atomic exchange. If the old signed binary is still in
+			// macOS uses an atomic exchange. If the old source binary is still in
 			// place, no exchange occurred (or it was restored).
 			s.Phase = "interrupted"
 			s.Error = "installation interrupted"
@@ -145,7 +145,7 @@ func (c Config) Reconcile(s *State) (*State, error) {
 	return s, nil
 }
 
-// StartHelper is called only after signed package verification. The caller
+// StartHelper is called only after signed-manifest and package-hash verification. The caller
 // must have released the reconciliation lock and still own the Wails single
 // instance. It may quit only after the helper holds the OS lock and is
 // waiting on the exact parent process.

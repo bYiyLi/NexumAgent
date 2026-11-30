@@ -3,25 +3,16 @@
 package updater
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/sys/windows"
 )
 
-func windowsTool(name string) (string, error) {
-	root, e := windows.GetSystemDirectory()
-	if e != nil {
-		return "", e
-	}
-	return filepath.Join(root, name), nil
-}
 func validateInstallTarget(c Config, binary string) error {
 	name, _, exe, _ := appIdentity(c.Profile)
 	// Existing installer is deliberately per-user and profile-specific.
@@ -39,39 +30,10 @@ func validateInstallTarget(c Config, binary string) error {
 	}
 	return nil
 }
-func signatureSubject(path string) (string, error) {
-	// Get-AuthenticodeSignature uses Windows trust verification. A constant
-	// script receives the path via an environment variable, never interpolation.
-	ps, e := windowsTool(filepath.Join("WindowsPowerShell", "v1.0", "powershell.exe"))
-	if e != nil {
-		return "", e
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$s=Get-AuthenticodeSignature -LiteralPath $env:NEXUM_VERIFY_FILE; if ($s.Status -ne 'Valid' -or -not $s.SignerCertificate) { exit 12 }; [Console]::Write($s.SignerCertificate.Subject)")
-	cmd.Env = append(os.Environ(), "NEXUM_VERIFY_FILE="+path)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	out, e := cmd.CombinedOutput()
-	if e != nil || strings.TrimSpace(string(out)) == "" {
-		return "", fmt.Errorf("%w: Authenticode validation: %v", ErrTrust, e)
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-func verifyPackage(c Config, source, path string, a Artifact) error {
-	if e := verifyFile(path, a); e != nil {
-		return e
-	}
-	if c.Profile == "production" {
-		expected, e := signatureSubject(source)
-		if e != nil {
-			return e
-		}
-		actual, e := signatureSubject(path)
-		if e != nil || actual != expected {
-			return fmt.Errorf("%w: installer publisher mismatch", ErrTrust)
-		}
-	}
-	return nil
+func verifyPackage(_ Config, _ string, path string, a Artifact) error {
+	// The Ed25519 update manifest authenticates this exact installer byte
+	// sequence; Authenticode publisher identity is intentionally not required.
+	return verifyFile(path, a)
 }
 func installPackage(c Config, s State, a Artifact, path string) error {
 	if e := validateInstallTarget(c, s.SourceBinary); e != nil {
@@ -88,7 +50,7 @@ func installPackage(c Config, s State, a Artifact, path string) error {
 	if e := verifyPackage(c, s.SourceBinary, path, a); e != nil {
 		return e
 	}
-	// The signed installer owns the per-user install path. Do not use /D or
+	// The fixed NSIS installer owns the per-user install path. Do not use /D or
 	// allow a path from an external response. Never kill it mid-install.
 	cmd := exec.Command(path, "/S")
 	cmd.Dir = c.jobDir(s)
@@ -100,16 +62,6 @@ func installPackage(c Config, s State, a Artifact, path string) error {
 	hash, _, e = fileDigest(s.SourceBinary)
 	if e != nil || hash != a.BinarySHA256 {
 		return fmt.Errorf("%w: installed binary mismatch", ErrRecovery)
-	}
-	if c.Profile == "production" {
-		before, e := signatureSubject(backup)
-		if e != nil {
-			return e
-		}
-		after, e := signatureSubject(s.SourceBinary)
-		if e != nil || before != after {
-			return fmt.Errorf("%w: installed publisher mismatch", ErrTrust)
-		}
 	}
 	return nil
 }

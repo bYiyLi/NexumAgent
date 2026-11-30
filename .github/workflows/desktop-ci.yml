@@ -54,7 +54,7 @@ jobs:
     env:
       NEXUM_DESKTOP_VERSION: ${{ inputs.version || '' }}
       NEXUM_DESKTOP_PROFILE: ${{ inputs.profile || 'both' }}
-      NEXUM_DESKTOP_SIGNING: ${{ inputs.sign && 'required' || 'candidate' }}
+      NEXUM_DESKTOP_SIGNING: ${{ inputs.sign && 'required' || (inputs.version != '' && inputs.profile == 'production' && 'unsigned') || 'candidate' }}
       NEXUM_DESKTOP_RELEASE_BUILD: ${{ inputs.version != '' && 'true' || 'false' }}
       NEXUM_DESKTOP_UPDATE_PUBLIC_KEY_PRODUCTION: ${{ vars.NEXUM_DESKTOP_UPDATE_PUBLIC_KEY_PRODUCTION }}
       NEXUM_DESKTOP_UPDATE_PUBLIC_KEY_DEVELOPMENT: ${{ vars.NEXUM_DESKTOP_UPDATE_PUBLIC_KEY_DEVELOPMENT }}

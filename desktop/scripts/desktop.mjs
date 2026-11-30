@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyBrandIcons } from "./brand-icons.mjs";
+import { resolveDistributionSigningPolicy } from "./signing-policy.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const frontend = path.join(root, "frontend");
@@ -177,12 +178,12 @@ function build(profile, hot = false) {
   return info;
 }
 
-function signingRequired(profile) {
-  const requested = process.env.NEXUM_DESKTOP_SIGNING ?? "candidate";
-  if (requested !== "candidate" && requested !== "required") throw new Error("Unknown signing policy");
-  if (requested === "required" && (profile !== "production" || !releaseBuild)) throw new Error("Distribution signing requires a trusted production release build");
-  if (releaseBuild && profile === "production" && requested !== "required") throw new Error("Production release requires platform signing");
-  return requested === "required";
+function signingPolicy(profile) {
+  return resolveDistributionSigningPolicy({
+    profile,
+    releaseBuild,
+    requested: process.env.NEXUM_DESKTOP_SIGNING ?? "candidate",
+  });
 }
 
 function requireEnv(key) {
@@ -201,7 +202,8 @@ function windowsSign(file) {
 }
 
 function packageApp(profile) {
-  const sign = signingRequired(profile);
+  const policy = signingPolicy(profile);
+  const sign = policy === "required";
   if (sign && mac) { requireEnv("NEXUM_MAC_SIGN_IDENTITY"); requireEnv("NEXUM_MAC_NOTARY_PROFILE"); }
   if (sign && win) { requireEnv("NEXUM_WINDOWS_SIGN_THUMBPRINT"); requireEnv("NEXUM_WINDOWS_SIGNTOOL"); }
   const info = build(profile);
@@ -255,13 +257,13 @@ function packageApp(profile) {
   }
   const digest = createHash("sha256").update(fs.readFileSync(artifact)).digest("hex");
   fs.writeFileSync(artifact + ".sha256", digest + "  " + path.basename(artifact) + "\n");
-  // Internal build evidence: the signed manifest binds both package bytes and
-  // the actual post-install executable (after platform signing).
+  // The Ed25519 update manifest binds package bytes and the actual
+  // post-install executable hash independently of OS publisher signing.
   const metadata = {os: mac ? "darwin" : "windows", arch, name: path.basename(artifact),
     size: fs.statSync(artifact).size, sha256: digest,
     binarySha256: createHash("sha256").update(fs.readFileSync(info.binary)).digest("hex")};
   fs.writeFileSync(artifact + ".metadata.json", JSON.stringify(metadata) + "\n");
-  console.log("Package: " + artifact + "\nSHA-256: " + digest + "\nSigning policy: " + (sign ? "required" : "candidate"));
+  console.log("Package: " + artifact + "\nSHA-256: " + digest + "\nDistribution signing policy: " + policy);
 }
 
 switch (action) {

@@ -88,7 +88,7 @@ jobs:
           if [[ "$version" == *-* ]]; then
             printf 'profile=development\nsign=false\n' >> "$GITHUB_OUTPUT"
           else
-            printf 'profile=production\nsign=true\n' >> "$GITHUB_OUTPUT"
+            printf 'profile=production\nsign=false\n' >> "$GITHUB_OUTPUT"
           fi
   build:
     needs: plan
@@ -113,7 +113,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
-      - run: node --test desktop/scripts/prepare-release.test.mjs
+      - run: node --test desktop/scripts/*.test.mjs
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
@@ -158,6 +158,6 @@ jobs:
           assets+=("update.json" "update.json.sig")
           # Creating a draft first ensures failed uploads do not become a public release.
           # Never overwrite an existing release or its assets.
-          gh release create "$TAG" "${assets[@]}" --verify-tag --draft --latest=false "${flags[@]}" --title "Nexum Desktop $VERSION" --notes "Profile: $PROFILE. Prereleases are development builds; stable releases require verified signing."
+          gh release create "$TAG" "${assets[@]}" --verify-tag --draft --latest=false "${flags[@]}" --title "Nexum Desktop $VERSION" --notes "Profile: $PROFILE. Production packages are intentionally unsigned at OS level (no Apple Developer ID/Notarization or Windows Authenticode). macOS may require approval in Privacy & Security and Windows may show SmartScreen warnings. The update manifest remains Ed25519-signed and package hashes are verified."
           gh release edit "$TAG" --draft=false --latest=false
           gh release view "$TAG" --json tagName,isDraft,isPrerelease,assets

@@ -99,9 +99,9 @@ pnpm preview:startup
 [Desktop CI](../.github/workflows/desktop-ci.yml) 使用 macOS/Windows 原生 x64/ARM64 Runner；普通变更构建两个 Profile 的候选包并上传 Actions artifacts。[Desktop Release](../.github/workflows/desktop-release.yml) 处理 `desktop/vX.Y.Z` 与 `desktop/vX.Y.Z-...` 标签，要求提交属于 main；不触发现有 npm 发布。开发版若四个原生构建全部通过但最终 publish 失败，且对应制品未过期，可在 main 手动运行该工作流并填写原发行 Run ID（`recovery_run_id`）。恢复严格核验原 Tag、提交、四个构建任务及制品身份，不重建或覆盖原包，不允许恢复 Production 发行。
 
 - 带预发行后缀的标签生成 Development 包并作为 GitHub Pre-release 发布；正式标签生成 Production 包。
-- 正式发布强制签名：macOS Developer ID 和 Apple 公证，Windows Authenticode。配置仓库受保护的发布 Secrets：`APPLE_CERTIFICATE_P12_BASE64`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_APP_PASSWORD`、`APPLE_TEAM_ID`、`WINDOWS_CERTIFICATE_PFX_BASE64`、`WINDOWS_CERTIFICATE_PASSWORD`。缺少签名材料时正式发行失败关闭，不将未签名候选当作已正式发行。
-- 本地和普通 CI 默认是候选构建（macOS ad-hoc，Windows 未签名），并非对外受信任正式安装包。
-- 发行前汇总四个平台的安装包、SHA-256 与原生构建元数据，生成 Ed25519 签名的 update.json / update.json.sig（包含安装包和安装后程序的哈希）；先创建 draft，再发布，拒绝覆盖已有发行。两个通道各自配置仓库 Variables：NEXUM_DESKTOP_UPDATE_PUBLIC_KEY_PRODUCTION / NEXUM_DESKTOP_UPDATE_PUBLIC_KEY_DEVELOPMENT（32-byte Ed25519 原始公钥 Base64），Secrets：NEXUM_DESKTOP_UPDATE_PRIVATE_KEY_PRODUCTION / NEXUM_DESKTOP_UPDATE_PRIVATE_KEY_DEVELOPMENT（PKCS#8 DER Ed25519 私钥 Base64）。发行构建强制内置当前通道公钥，签名时匹配公私钥；缺失或不匹配即失败，不自动创建正式密钥。私钥从不进入构建制品。
+- Production 制品有意不使用 Apple Developer ID/Notarization 或 Windows Authenticode。macOS App 保留 ad-hoc bundle signature（codesign --sign -，不代表 Developer ID 可信签名），DMG 不做 Developer ID 签名/公证；Windows 安装包未签名。首次安装或更新时操作系统可能显示安全警告，用户需按系统提示自行确认；不得关闭或绕过 Gatekeeper/SmartScreen。
+- 本地和普通 CI 候选同样不使用受信任的系统发行证书；macOS bundle 使用 ad-hoc signature，Windows 未签名。
+- 发行前汇总四个平台的安装包、SHA-256 与原生构建元数据，生成 Ed25519 签名的 update.json / update.json.sig（包含安装包和安装后程序的哈希）；客户端自动更新只信任当前 Profile 内置公钥验证通过的清单，并逐项核对包和安装后程序 SHA-256。两个通道各自配置仓库 Variables：NEXUM_DESKTOP_UPDATE_PUBLIC_KEY_PRODUCTION / NEXUM_DESKTOP_UPDATE_PUBLIC_KEY_DEVELOPMENT（32-byte Ed25519 原始公钥 Base64），Secrets：NEXUM_DESKTOP_UPDATE_PRIVATE_KEY_PRODUCTION / NEXUM_DESKTOP_UPDATE_PRIVATE_KEY_DEVELOPMENT（PKCS#8 DER Ed25519 私钥 Base64）。发行构建强制内置当前通道公钥，签名时匹配公私钥；缺失或不匹配即失败，不自动创建正式密钥。私钥从不进入构建制品。
 - Desktop 版本、SDK/Browser npm 版本、Cloud Native 版本独立；`desktop/v*` 不改变 npm dist-tag 或 Cloud 镜像。
 
-GitHub Actions 文件存在不等于 CI 通过，签名配置存在不等于签名实际完成。查看对应提交的运行和制品。
+GitHub Actions 文件存在不等于 CI 通过，更新清单密钥配置存在不等于清单已成功签名。查看对应提交的运行和制品。

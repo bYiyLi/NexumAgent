@@ -76,22 +76,7 @@ func validateInstallTarget(c Config, binary string) error {
 	}
 	return nil
 }
-func codeTeam(bundle string) (string, error) {
-	out, e := tool(25*time.Second, "/usr/bin/codesign", "-dv", "--verbose=4", bundle)
-	if e != nil {
-		return "", e
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "TeamIdentifier=") {
-			v := strings.TrimPrefix(line, "TeamIdentifier=")
-			if v != "" && v != "not set" {
-				return v, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("%w: missing Developer ID team", ErrTrust)
-}
-func verifyBundle(c Config, bundle, source string, a Artifact) error {
+func verifyBundle(c Config, bundle, _ string, a Artifact) error {
 	binary, e := checkBundle(c, bundle)
 	if e != nil {
 		return e
@@ -103,42 +88,13 @@ func verifyBundle(c Config, bundle, source string, a Artifact) error {
 	if _, e = tool(60*time.Second, "/usr/bin/codesign", "--verify", "--deep", "--strict", bundle); e != nil {
 		return fmt.Errorf("%w: %v", ErrTrust, e)
 	}
-	if c.Profile == "production" {
-		oldTeam, e := codeTeam(bundleOf(source))
-		if e != nil {
-			return e
-		}
-		newTeam, e := codeTeam(bundle)
-		if e != nil || oldTeam != newTeam {
-			return fmt.Errorf("%w: different Developer ID team", ErrTrust)
-		}
-		if _, e = tool(60*time.Second, "/usr/sbin/spctl", "--assess", "--type", "execute", bundle); e != nil {
-			return fmt.Errorf("%w: %v", ErrTrust, e)
-		}
-	}
 	return nil
 }
-func verifyPackage(c Config, source, path string, a Artifact) error {
-	if e := verifyFile(path, a); e != nil {
-		return e
-	}
-	if c.Profile == "production" {
-		if _, e := tool(60*time.Second, "/usr/bin/codesign", "--verify", "--strict", path); e != nil {
-			return fmt.Errorf("%w: %v", ErrTrust, e)
-		}
-		oldTeam, e := codeTeam(bundleOf(source))
-		if e != nil {
-			return e
-		}
-		team, e := codeTeam(path)
-		if e != nil || oldTeam != team {
-			return fmt.Errorf("%w: disk image publisher mismatch", ErrTrust)
-		}
-		if _, e = tool(60*time.Second, "/usr/sbin/spctl", "--assess", "--type", "open", "--context", "context:primary-signature", path); e != nil {
-			return fmt.Errorf("%w: notarization: %v", ErrTrust, e)
-		}
-	}
-	return nil
+func verifyPackage(_ Config, _ string, path string, a Artifact) error {
+	// The Ed25519 update manifest authenticates this exact DMG byte sequence.
+	// The mounted App bundle is independently checked for identity, hash and
+	// its local ad-hoc signature; Developer ID and notarization are not gates.
+	return verifyFile(path, a)
 }
 func installPackage(c Config, s State, a Artifact, path string) error {
 	// Mount only the verified DMG, read-only, at a unique private mountpoint.

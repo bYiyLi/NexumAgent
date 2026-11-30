@@ -73,11 +73,11 @@ Bootstrap UI 展示阶段：初始化（目录准备、本地数据检查、配�
 
 发行构建在启动 Bootstrap 阶段检查更新，运行期间每 5 分钟只发现并持久化可信新版本。发现新版显示「重启并更新」，不突然退出；Go 后端保护已受理的生命周期、环境连接及包维护操作并关闭新的写入准入后，复用原下载与安装事务。已知要求在下次启动强制执行；不因断网、旧目标或同版本异内容而清除。
 
-更新工作目录为 Profile 数据根的 updates/（state.json、downloads/、staging/、install.lock）。state.json 使用原子替换与签名清单保存最高已确认要求及安装事务；未发现可信更新且网络不可用时允许离线；已知要求持久化后断网、退出、重启仍必须满足该版本。签名/协议异常停止，不用未验证的清单解除门禁。完整包流式下载，按实际字节数更新状态；下载失败清理本次临时文件，只复用大小和哈希都验证通过的缓存。
+更新工作目录为 Profile 数据根的 updates/（state.json、downloads/、staging/、install.lock）。state.json 使用原子替换与签名清单保存最高已确认要求及安装事务；未发现可信更新且网络不可用时允许离线；已知要求持久化后断网、退出、重启仍必须满足该版本。更新清单验签/协议异常停止，不用未验证的清单解除门禁。完整包流式下载，按实际字节数更新状态；下载失败清理本次临时文件，只复用大小和哈希都验证通过的缓存。
 
-安装辅助进程从隔离事务目录运行同版本可执行文件，在核对事务、已安装源程序、清单、平台制品和签名后取得跨进程安装锁并确认等待旧进程；旧客户端只在收到交接回执后正常退出。macOS 只读挂载 DMG、验证应用 ID、程序哈希、codesign；生产另验证原 Developer ID Team 及 Gatekeeper 策略。将新版 app 暂存在同文件系统，用原子 RENAME_SWAP 交换，旧 app 保留为备份。Windows 仅支持现有固定 per-user Profile 安装路径；生产核对 Authenticode 受信状态和同发行者，运行 /S NSIS 安装器，等待实际退出并核对新程序哈希，保留旧程序备份。不绕过系统权限、不覆盖其他 Profile、不碰 Agent。下载/签名/安装失败保留更新要求，日志记录真实原因；安装权限不足或 Windows 安装结果未知时显示手动安装入口，定位已验证的包，不自动重放未知副作用。
+安装辅助进程从隔离事务目录运行同版本可执行文件，在核对事务、已安装源程序、Ed25519 签名清单、平台制品和 SHA-256 后取得跨进程安装锁并确认等待旧进程；旧客户端只在收到交接回执后正常退出。macOS 只读挂载 DMG、验证应用 ID、程序哈希和 App bundle 的 ad-hoc codesign 完整性；不要求 Developer ID Team、DMG 代码签名或 Gatekeeper 放行。将新版 app 暂存在同一文件系统，用原子 RENAME_SWAP 交换，旧 app 保留为备份。Windows 仅支持现有固定 per-user Profile 安装路径；以签名清单中的安装包 SHA-256 验证未签名 NSIS 安装器，运行 /S 安装，等待实际退出并核对新程序哈希，保留旧程序备份。不绕过系统权限、不覆盖其他 Profile、不碰 Agent。操作系统仍可能显示 Gatekeeper/SmartScreen 警告，不尝试关闭或规避。下载/清单验签/哈希/安装失败保留更新要求，日志记录真实原因；安装权限不足或 Windows 安装结果未知时显示手动安装入口，定位已验证的包，不自动重放未知副作用。
 
-辅助进程记录安装状态后释放锁并重新启动客户端。新版重新读取事务，核对真实安装程序及本地数据；前端绑定确认及本地初始化成功后确认该次安装，之后仍按版本策略决定准入。已确认事务清理下载、辅助进程与该次程序备份，保留安装日志及签名版本下限。若新程序未能完成启动，保留更新事务和原程序/迁移前一致备份；能证明原程序未替换的中断可重试，不能证明安全恢复条件的安装/迁移异常停止并保留现场，当前不自动覆盖不确定状态下的数据库或回退已安装新版。迁移事务失败自动回滚数据。手动回到旧程序也不能解除签名更新要求。macOS 既往原生验收用隔离应用、临时签名和合成 Schema 2 验证真实升级链路；当前脚本已改为真实 Schema 1→2；Windows 原生与正式签名发行仍需验收。
+辅助进程记录安装状态后释放锁并重新启动客户端。新版重新读取事务，核对真实安装程序及本地数据；前端绑定确认及本地初始化成功后确认该次安装，之后仍按版本策略决定准入。已确认事务清理下载、辅助进程与该次程序备份，保留安装日志及签名版本下限。若新程序未能完成启动，保留更新事务和原程序/迁移前一致备份；能证明原程序未替换的中断可重试，不能证明安全恢复条件的安装/迁移异常停止并保留现场，当前不自动覆盖不确定状态下的数据库或回退已安装新版。迁移事务失败自动回滚数据。手动回到旧程序也不能解除签名清单版本下限。macOS 既往原生验收用隔离应用、临时 ad-hoc 签名和合成 Schema 2 验证真实升级链路；当前脚本已改为真实 Schema 1→2；Windows 原生仍需验收。Production 发行不要求 Developer ID、Notarization 或 Authenticode。
 
 ## 管理环境切换与远程连接
 
@@ -389,7 +389,7 @@ Go 绑定提供 GetBootstrapState、RetryBootstrap、QuitDesktop、OpenManualUpd
 
 ## 构建与发行
 
-同一仓库、独立发行：Desktop 本地构建与 GitHub Actions 采用原生 macOS/Windows x64/ARM64。CI 构建两个 Profile 候选、检查源码和依赖锁；tag 触发发行工作流按后缀选择 Profile，汇总四平台制品、校验 SHA-256 与原生构建元数据、生成双通道 Ed25519 签名清单、签名门禁、创建和公开 GitHub Release。稳定发行须 Developer ID/Apple 公证与 Windows Authenticode；本地候选签名不代表正式发行。禁止通过 Desktop 工作流改变现有 npm 发布和 Cloud 制品。此仓库当前未确定开源许可证，本次不变更许可。
+同一仓库、独立发行：Desktop 本地构建与 GitHub Actions 采用原生 macOS/Windows x64/ARM64。CI 构建两个 Profile 候选、检查源码和依赖锁；tag 触发发行工作流按后缀选择 Profile，汇总四平台制品、校验 SHA-256 与原生构建元数据、生成双通道 Ed25519 签名清单并创建 GitHub Release。Production 制品不要求 Apple Developer ID/Notarization 或 Windows Authenticode；macOS bundle 使用 ad-hoc signature，DMG 和 Windows 安装包不做系统发行签名。客户端更新仍强制验证 Ed25519 清单、安装包 SHA-256 和安装后程序 SHA-256，不绕过 Gatekeeper/SmartScreen。禁止通过 Desktop 工作流改变现有 npm 发布和 Cloud 制品。此仓库当前未确定开源许可证，本次不变更许可。
 
 参考：Wails [安装](https://v3.wails.io/getting-started/installation/)、[构建](https://v3.wails.io/guides/build/building/)、[Windows 打包](https://v3.wails.io/guides/build/windows/)；GitHub [Runner 规格](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)（本次选型核对于 2026-11-27）。实际验证见开发记录，不以设计代替验收。
 
