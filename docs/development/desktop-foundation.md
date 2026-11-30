@@ -255,4 +255,7 @@ Desktop `pnpm check` 通过，包含 19 个前端测试文件、78 项测试、E
 - 用户明确决定 Nexum Production Desktop 不购买或配置 Apple Developer ID、Apple Notarization 或 Windows Authenticode；这些不再是正式制品构建或发布门禁。
 - macOS App 保留本地 ad-hoc bundle signature 以满足应用包完整性检查；DMG 不做 Developer ID 签名/公证。Windows 安装包不做 Authenticode。系统可能显示 Gatekeeper/SmartScreen 警告，客户端不关闭或绕过操作系统安全机制。
 - 自动更新安全链保持不变：Cloud 提供的 update.json 必须通过当前 Profile 内置 Ed25519 公钥验签；安装包和安装后可执行文件必须分别匹配签名清单中的 SHA-256。更新器不再要求 Developer ID Team/Gatekeeper 评估或 Authenticode Publisher，但继续校验 App ID、Profile、版本、安装事务和安装后程序哈希。
-- 本节记录发行策略与实现范围，不代表 Production Desktop 已构建或发布；真实四平台 CI、安装及自动更新回归仍以实际发行 Run 和制品回读为准。
+- 已从 Desktop CI/Release 工作流删除证书输入、Apple/Windows 证书导入、Notarization、Authenticode 签名分支及 Secrets 继承；打包脚本不再提供可选的系统发行签名开关。发布工作流只读取 Desktop 更新清单 Ed25519 私钥，不读取 Apple 或 Windows 发行证书。
+- 本地隔离副本真实执行 NEXUM_DESKTOP_VERSION=0.1.1 pnpm package，未提供任何 Apple/Windows 证书或签名变量。macOS ARM64 Production DMG 构建成功，hdiutil verify 通过，DMG codesign -dv 明确返回 code object is not signed at all；App bundle codesign --verify --deep --strict 通过，详情为 Signature=adhoc、TeamIdentifier=not set。测试制品位于 /tmp/nexum-desktop-unsigned-acceptance-20261130-1457/，不是正式发行资产。
+- 验证：Desktop pnpm check 退出 0（前端 94 项通过、5 项跳过；Go 三组构建标签测试均通过）；Desktop Release 脚本 8 项通过；npm Release 脚本 7 项通过；Windows updater amd64 测试包交叉编译通过；Desktop CI/Release YAML 解析通过。对应本轮 Run：run_005836573b12f2b28a2a28e952778683、run_a5c14cec9be6a355ddac124bc9e5ed42、run_8c0e6877698c2889e316829e65fe9729、run_29bd8e9973e69ad3c74713e633a8d4da、run_4ff0bf58c007cfd9910ccdcfe7146585、run_24fa55f3d00276cd2c740d6e9813c876。
+- 尚未执行 Windows 原生安装包构建、Windows 真机安装/自动更新、四平台 GitHub Actions、正式 Release 发布或部署；代码尚未推送，不能把本地 Mac 构建视为四平台正式发行完成。

@@ -4,7 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyBrandIcons } from "./brand-icons.mjs";
-import { resolveDistributionSigningPolicy } from "./signing-policy.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const frontend = path.join(root, "frontend");
@@ -170,6 +169,8 @@ function build(profile, hot = false) {
     if (generated) fs.rmSync(syso, { force: true });
   }
   if (mac) {
+    // Ad-hoc bundle integrity only; this is not Developer ID signing and
+    // does not require an Apple Developer certificate or notarization.
     run("codesign", ["--force", "--sign", "-", info.bundle]);
     run("codesign", ["--verify", "--deep", "--strict", info.bundle]);
     run("plutil", ["-lint", path.join(info.bundle, "Contents", "Info.plist")]);
@@ -178,42 +179,11 @@ function build(profile, hot = false) {
   return info;
 }
 
-function signingPolicy(profile) {
-  return resolveDistributionSigningPolicy({
-    profile,
-    releaseBuild,
-    requested: process.env.NEXUM_DESKTOP_SIGNING ?? "candidate",
-  });
-}
-
-function requireEnv(key) {
-  const value = process.env[key];
-  if (!value) throw new Error("Missing signing setting: " + key);
-  return value;
-}
-
-function windowsSign(file) {
-  // Certificate is installed in the signing account's certificate store by CI.
-  const thumbprint = requireEnv("NEXUM_WINDOWS_SIGN_THUMBPRINT");
-  if (!/^[0-9a-fA-F]{40}$/.test(thumbprint)) throw new Error("Invalid certificate thumbprint");
-  const signer = requireEnv("NEXUM_WINDOWS_SIGNTOOL");
-  run(signer, ["sign", "/sha1", thumbprint, "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256", file]);
-  run(signer, ["verify", "/pa", "/all", file]);
-}
-
 function packageApp(profile) {
-  const policy = signingPolicy(profile);
-  const sign = policy === "required";
-  if (sign && mac) { requireEnv("NEXUM_MAC_SIGN_IDENTITY"); requireEnv("NEXUM_MAC_NOTARY_PROFILE"); }
-  if (sign && win) { requireEnv("NEXUM_WINDOWS_SIGN_THUMBPRINT"); requireEnv("NEXUM_WINDOWS_SIGNTOOL"); }
   const info = build(profile);
   fs.mkdirSync(info.release, { recursive: true });
   let artifact;
   if (mac) {
-    if (sign) {
-      run("codesign", ["--force", "--options", "runtime", "--timestamp", "--sign", requireEnv("NEXUM_MAC_SIGN_IDENTITY"), info.bundle]);
-      run("codesign", ["--verify", "--deep", "--strict", info.bundle]);
-    }
     artifact = path.join(info.release, info.asset + "-" + profileVersion(profile) + "-darwin-" + arch + ".dmg");
     const staging = path.join(info.out, "dmg-staging");
     fs.rmSync(staging, { recursive: true, force: true });
@@ -223,15 +193,8 @@ function packageApp(profile) {
     try {
       run("hdiutil", ["create", "-volname", info.name, "-srcfolder", staging, "-format", "UDZO", "-ov", artifact]);
     } finally { fs.rmSync(staging, { recursive: true, force: true }); }
-    if (sign) {
-      run("codesign", ["--force", "--timestamp", "--sign", requireEnv("NEXUM_MAC_SIGN_IDENTITY"), artifact]);
-      run("xcrun", ["notarytool", "submit", artifact, "--keychain-profile", requireEnv("NEXUM_MAC_NOTARY_PROFILE"), "--wait"]);
-      run("xcrun", ["stapler", "staple", artifact]);
-      run("xcrun", ["stapler", "validate", artifact]);
-    }
     run("hdiutil", ["verify", artifact]);
   } else {
-    if (sign) windowsSign(info.binary);
     artifact = path.join(info.release, info.asset + "-" + profileVersion(profile) + "-windows-" + arch + "-installer.exe");
     // Work in an isolated staging tree. The Wails NSIS macro includes the
     // WebView2 bootstrapper; unique product and uninstall names keep profiles separate.
@@ -253,7 +216,6 @@ function packageApp(profile) {
       "/DARG_WAILS_" + arch.toUpperCase() + "_BINARY=" + info.binary,
       "project.nsi",
     ], { cwd: stage });
-    if (sign) windowsSign(artifact);
   }
   const digest = createHash("sha256").update(fs.readFileSync(artifact)).digest("hex");
   fs.writeFileSync(artifact + ".sha256", digest + "  " + path.basename(artifact) + "\n");
@@ -263,7 +225,7 @@ function packageApp(profile) {
     size: fs.statSync(artifact).size, sha256: digest,
     binarySha256: createHash("sha256").update(fs.readFileSync(info.binary)).digest("hex")};
   fs.writeFileSync(artifact + ".metadata.json", JSON.stringify(metadata) + "\n");
-  console.log("Package: " + artifact + "\nSHA-256: " + digest + "\nDistribution signing policy: " + policy);
+  console.log("Package: " + artifact + "\nSHA-256: " + digest + "\nOS publisher signing: disabled" + (mac ? " (ad-hoc App bundle integrity only)" : " (unsigned Windows installer)"));
 }
 
 switch (action) {

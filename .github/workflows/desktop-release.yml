@@ -28,7 +28,6 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       profile: ${{ steps.plan.outputs.profile }}
-      sign: ${{ steps.plan.outputs.sign }}
       tag: ${{ steps.plan.outputs.tag }}
       source_run_id: ${{ steps.plan.outputs.source_run_id }}
       recovery: ${{ steps.plan.outputs.recovery }}
@@ -86,9 +85,9 @@ jobs:
           fi
           printf 'version=%s\ntag=%s\nsource_run_id=%s\nrecovery=%s\n' "$version" "$tag" "$source_run_id" "$recovery" >> "$GITHUB_OUTPUT"
           if [[ "$version" == *-* ]]; then
-            printf 'profile=development\nsign=false\n' >> "$GITHUB_OUTPUT"
+            printf 'profile=development\n' >> "$GITHUB_OUTPUT"
           else
-            printf 'profile=production\nsign=false\n' >> "$GITHUB_OUTPUT"
+            printf 'profile=production\n' >> "$GITHUB_OUTPUT"
           fi
   build:
     needs: plan
@@ -97,8 +96,6 @@ jobs:
     with:
       profile: ${{ needs.plan.outputs.profile }}
       version: ${{ needs.plan.outputs.version }}
-      sign: ${{ needs.plan.outputs.sign == 'true' }}
-    secrets: inherit
   publish:
     needs: [plan, build]
     if: "!cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || (needs.plan.outputs.recovery == 'true' && needs.build.result == 'skipped'))"
