@@ -246,6 +246,10 @@ func stageVerifiedNativeRelease(ctx context.Context, rt environment.Runtime, ori
 	if err = checkInstallSpace(ctx, rt, artifact.Size); err != nil {
 		return "", "", nil, err
 	}
+	if path, cleanup, ok := restoreTargetArtifactCache(ctx, rt, profile, artifact); ok {
+		notify(mode + "_verify")
+		return version, path, cleanup, nil
+	}
 	notify(mode + "_download")
 	path, cleanup, err := stageTargetDownload(ctx, rt, origin, profile, "/agent/native/"+artifact.Name, artifact.Name, artifact.Size, func(done, total int64) {
 		notify(mode + "_download:" + strconv.FormatInt(done, 10) + ":" + strconv.FormatInt(total, 10))
@@ -258,6 +262,7 @@ func stageVerifiedNativeRelease(ctx context.Context, rt environment.Runtime, ori
 		cleanup()
 		return "", "", nil, err
 	}
+	runTargetArtifactCache(ctx, rt, "publish", profile, path, artifact)
 	return version, path, cleanup, nil
 }
 

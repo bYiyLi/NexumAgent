@@ -259,3 +259,8 @@ Desktop `pnpm check` 通过，包含 19 个前端测试文件、78 项测试、E
 - 本地隔离副本真实执行 NEXUM_DESKTOP_VERSION=0.1.1 pnpm package，未提供任何 Apple/Windows 证书或签名变量。macOS ARM64 Production DMG 构建成功，hdiutil verify 通过，DMG codesign -dv 明确返回 code object is not signed at all；App bundle codesign --verify --deep --strict 通过，详情为 Signature=adhoc、TeamIdentifier=not set。测试制品位于 /tmp/nexum-desktop-unsigned-acceptance-20261130-1457/，不是正式发行资产。
 - 验证：Desktop pnpm check 退出 0（前端 94 项通过、5 项跳过；Go 三组构建标签测试均通过）；Desktop Release 脚本 8 项通过；npm Release 脚本 7 项通过；Windows updater amd64 测试包交叉编译通过；Desktop CI/Release YAML 解析通过。对应本轮 Run：run_005836573b12f2b28a2a28e952778683、run_a5c14cec9be6a355ddac124bc9e5ed42、run_8c0e6877698c2889e316829e65fe9729、run_29bd8e9973e69ad3c74713e633a8d4da、run_4ff0bf58c007cfd9910ccdcfe7146585、run_24fa55f3d00276cd2c740d6e9813c876。
 - 尚未执行 Windows 原生安装包构建、Windows 真机安装/自动更新、四平台 GitHub Actions、正式 Release 发布或部署；代码尚未推送，不能把本地 Mac 构建视为四平台正式发行完成。
+
+## 跨平台制品缓存（2026-12-02）
+
+- Desktop 在实际安装目标缓存 Native 安装包，Local 和真实回环 SSH 的隔离请求计数均通过。首次完整 GET 为 1，同包再次暂存为 0，损坏后重拉，传输中断保留完整旧缓存。SSH 夹具使用独立目标临时目录，通过目标端执行和 SFTP 元数据验证，制品字节未由 Desktop 读回。
+- 独立 macOS 应用按签名清单完成真实 DMG 更新，更新提交及清理后读回固定缓存 SHA-256。更新器回归覆盖原有事务制品入缓存、原子发布、中断和损坏。Desktop `pnpm check` 退出 0，Windows 测试程序交叉编译通过。Windows PowerShell、目标侧缓存以及 Desktop 自更新原生验收仍待执行，未提交、推送或发布。

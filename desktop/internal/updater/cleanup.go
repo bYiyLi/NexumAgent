@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -94,6 +95,13 @@ func (c Config) CleanupCompleted(s State) error {
 	}
 	path := c.ArtifactPath(a)
 	if e = verifyFile(path, a); e == nil {
+		// The updater that downloaded this package may predate the fixed cache.
+		if cache := openArtifactCache(c.Profile, a); cache != nil {
+			if _, err := cache.dir.Lstat(cache.name); errors.Is(err, os.ErrNotExist) {
+				cache.store(context.Background(), path, a)
+			}
+			cache.dir.Close()
+		}
 		return os.Remove(path)
 	}
 	if _, e = os.Lstat(path); !errors.Is(e, os.ErrNotExist) {

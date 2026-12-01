@@ -22,42 +22,9 @@ func stageTargetDownload(ctx context.Context, rt environment.Runtime, origin, pr
 	if id.Platform != "darwin" && id.Platform != "linux" && id.Platform != "windows" {
 		return "", nil, errors.New("target_download_failed")
 	}
-	nonce, err := newOperation()
+	path, cleanup, err := newTargetStage(ctx, rt, name)
 	if err != nil {
-		return "", nil, errors.New("installer_staging_unavailable")
-	}
-	dir, err := rt.Join(id.Home, ".nexum-desktop-install-"+nonce)
-	if err != nil {
-		return "", nil, errors.New("installer_staging_unavailable")
-	}
-	if _, err = rt.Lstat(ctx, dir); !errors.Is(err, fs.ErrNotExist) {
-		return "", nil, errors.New("installer_staging_unavailable")
-	}
-	if err = rt.MkdirAll(ctx, dir, 0700); err != nil {
-		return "", nil, errors.New("installer_staging_unavailable")
-	}
-	path, err := rt.Join(dir, name)
-	if err != nil {
-		return "", nil, errors.New("installer_staging_unavailable")
-	}
-	cleanup := func() {
-		if !rt.Alive() {
-			return
-		}
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if id.Platform == "windows" {
-			cmd := "Remove-Item -LiteralPath " + psLiteral(path) + " -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath " + psLiteral(dir) + " -ErrorAction SilentlyContinue"
-			_, _ = rt.Run(cleanupCtx, environment.Command{Program: "powershell.exe", Args: []string{"-NoProfile", "-NonInteractive", "-Command", cmd}})
-		} else {
-			_, _ = rt.Run(cleanupCtx, environment.Command{Program: "/bin/rm", Args: []string{"-f", "--", path}})
-			_, _ = rt.Run(cleanupCtx, environment.Command{Program: "/bin/rmdir", Args: []string{dir}})
-		}
-	}
-	info, err := rt.Lstat(ctx, dir)
-	if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 || id.Platform != "windows" && info.Mode().Perm()&0077 != 0 {
-		cleanup()
-		return "", nil, errors.New("installer_staging_unavailable")
+		return "", nil, err
 	}
 	downloadSeconds := 60
 	if limit > 1<<20 {
@@ -178,13 +145,55 @@ try {
 		cleanup()
 		return "", nil, errors.New("target_download_failed")
 	}
-	info, err = rt.Lstat(ctx, path)
+	info, err := rt.Lstat(ctx, path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > limit {
 		cleanup()
 		return "", nil, errors.New("target_download_failed")
 	}
 	if report != nil {
 		report(info.Size(), limit)
+	}
+	return path, cleanup, nil
+}
+
+func newTargetStage(ctx context.Context, rt environment.Runtime, name string) (string, func(), error) {
+	id := rt.Identity()
+	nonce, err := newOperation()
+	if err != nil {
+		return "", nil, errors.New("installer_staging_unavailable")
+	}
+	dir, err := rt.Join(id.Home, ".nexum-desktop-install-"+nonce)
+	if err != nil {
+		return "", nil, errors.New("installer_staging_unavailable")
+	}
+	if _, err = rt.Lstat(ctx, dir); !errors.Is(err, fs.ErrNotExist) {
+		return "", nil, errors.New("installer_staging_unavailable")
+	}
+	if err = rt.MkdirAll(ctx, dir, 0700); err != nil {
+		return "", nil, errors.New("installer_staging_unavailable")
+	}
+	path, err := rt.Join(dir, name)
+	if err != nil {
+		return "", nil, errors.New("installer_staging_unavailable")
+	}
+	cleanup := func() {
+		if !rt.Alive() {
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if id.Platform == "windows" {
+			cmd := "Remove-Item -LiteralPath " + psLiteral(path) + " -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath " + psLiteral(dir) + " -ErrorAction SilentlyContinue"
+			_, _ = rt.Run(cleanupCtx, environment.Command{Program: "powershell.exe", Args: []string{"-NoProfile", "-NonInteractive", "-Command", cmd}})
+		} else {
+			_, _ = rt.Run(cleanupCtx, environment.Command{Program: "/bin/rm", Args: []string{"-f", "--", path}})
+			_, _ = rt.Run(cleanupCtx, environment.Command{Program: "/bin/rmdir", Args: []string{dir}})
+		}
+	}
+	info, err := rt.Lstat(ctx, dir)
+	if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 || id.Platform != "windows" && info.Mode().Perm()&0077 != 0 {
+		cleanup()
+		return "", nil, errors.New("installer_staging_unavailable")
 	}
 	return path, cleanup, nil
 }

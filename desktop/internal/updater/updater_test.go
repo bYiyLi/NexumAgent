@@ -154,6 +154,7 @@ func TestDiscoveryUsesProfileCloudAndSignedManifest(t *testing.T) {
 	}
 }
 func TestDownloadExactBytesAndRejectTampering(t *testing.T) {
+	isolateUpdateTemp(t)
 	c, priv := testConfig(t, "production", "1.0.0")
 	payload := []byte("a complete package")
 	signed := signedFixture(t, c, priv, "1.1.0", payload)
@@ -173,6 +174,20 @@ func TestDownloadExactBytesAndRejectTampering(t *testing.T) {
 	if e = os.WriteFile(path, []byte("bad"), 0600); e != nil {
 		t.Fatal(e)
 	}
+	if _, e = source.Download(context.Background(), c, m, a, nil); e != nil || requests != 1 || verifyFile(path, a) != nil {
+		t.Fatal("verified fixed cache did not repair the transaction copy", e, requests)
+	}
+	cache := openArtifactCache(c.Profile, a)
+	if cache == nil {
+		t.Fatal("cache unavailable in isolated temp directory")
+	}
+	defer cache.dir.Close()
+	if e = cache.dir.Remove(cache.name); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(path, []byte("bad"), 0600); e != nil {
+		t.Fatal(e)
+	}
 	source.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		return response(r, 200, bytes.Repeat([]byte("x"), len(payload))), nil
 	})
@@ -181,6 +196,16 @@ func TestDownloadExactBytesAndRejectTampering(t *testing.T) {
 	}
 	if verifyFile(path, a) == nil {
 		t.Fatal("tampered package became installable")
+	}
+	body := bytes.NewReader(bytes.Repeat([]byte("z"), len(payload)+64))
+	source.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		res := response(r, http.StatusOK, nil)
+		res.ContentLength = -1
+		res.Body = io.NopCloser(body)
+		return res, nil
+	})
+	if _, e = source.Download(context.Background(), c, m, a, nil); !errors.Is(e, ErrTrust) || body.Len() != 63 {
+		t.Fatal("unknown-length body exceeded manifest byte cap", e, body.Len())
 	}
 }
 func TestUpdateLockAndForeignState(t *testing.T) {

@@ -23,6 +23,7 @@ func verifyFile(path string, a Artifact) error {
 }
 
 type Progress func(done, total int64)
+
 type progressWriter struct {
 	n      int64
 	total  int64
@@ -39,9 +40,36 @@ func (w *progressWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+type artifactReader struct {
+	context.Context
+	io.Reader
+}
+
+func (r artifactReader) Read(p []byte) (int, error) {
+	if err := r.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
+func copyVerifiedArtifact(ctx context.Context, dst io.Writer, src io.Reader, a Artifact) error {
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dst, h), io.LimitReader(artifactReader{ctx, src}, a.Size+1))
+	if err != nil {
+		return fmt.Errorf("download: %w", err)
+	}
+	if n != a.Size || hex.EncodeToString(h.Sum(nil)) != a.SHA256 {
+		return fmt.Errorf("%w: download digest or size mismatch", ErrTrust)
+	}
+	return ctx.Err()
+}
+
 // Download full artifacts only. A partial file is never an install candidate;
 // retries reuse only an already fully verified package.
 func (s *Source) Download(ctx context.Context, c Config, m Manifest, a Artifact, progress Progress) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if err := c.Prepare(); err != nil {
 		return "", err
 	}
@@ -51,6 +79,19 @@ func (s *Source) Download(ctx context.Context, c Config, m Manifest, a Artifact,
 			progress(a.Size, a.Size)
 		}
 		return path, nil
+	}
+	cache := openArtifactCache(c.Profile, a)
+	if cache != nil {
+		defer cache.dir.Close()
+		if cache.restore(ctx, path, a) {
+			if progress != nil {
+				progress(a.Size, a.Size)
+			}
+			return path, nil
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
@@ -68,17 +109,12 @@ func (s *Source) Download(ctx context.Context, c Config, m Manifest, a Artifact,
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	h := sha256.New()
 	pw := &progressWriter{total: a.Size, report: progress}
 	if progress != nil {
 		progress(0, a.Size)
 	}
-	n, e := io.Copy(io.MultiWriter(f, h, pw), io.LimitReader(res.Body, a.Size+1))
-	if e != nil {
-		return "", fmt.Errorf("download: %w", e)
-	}
-	if n != a.Size || hex.EncodeToString(h.Sum(nil)) != a.SHA256 {
-		return "", fmt.Errorf("%w: download digest or size mismatch", ErrTrust)
+	if e = copyVerifiedArtifact(ctx, io.MultiWriter(f, pw), res.Body, a); e != nil {
+		return "", e
 	}
 	if e = f.Sync(); e != nil {
 		return "", e
@@ -87,6 +123,12 @@ func (s *Source) Download(ctx context.Context, c Config, m Manifest, a Artifact,
 		return "", e
 	}
 	if e = replaceFile(f.Name(), path); e != nil {
+		return "", e
+	}
+	if cache != nil {
+		cache.store(ctx, path, a)
+	}
+	if e = ctx.Err(); e != nil {
 		return "", e
 	}
 	return path, nil
