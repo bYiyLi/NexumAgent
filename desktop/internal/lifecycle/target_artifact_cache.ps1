@@ -74,15 +74,25 @@ function Assert-PrivateCachePath([string]$Path, [bool]$Directory) {
     if ($item.PSIsContainer -ne $Directory -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'invalid artifact cache entry'
     }
-    $acl = Get-Acl -LiteralPath $Path
+    # Read the owner and DACL without loading a PowerShell security module.
+    $sections = [Security.AccessControl.AccessControlSections]'Owner, Access'
+    if ($Directory) {
+        $acl = [IO.Directory]::GetAccessControl($Path, $sections)
+    } else {
+        $acl = [IO.File]::GetAccessControl($Path, $sections)
+    }
     if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value) {
         throw 'invalid artifact cache owner'
     }
+    $ownerAllowed = $false
     foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trusted) {
+        if ($rule.AccessControlType -ne 'Allow') { continue }
+        if ($rule.IdentityReference.Value -notin $trusted) {
             throw 'artifact cache entry is shared'
         }
+        if ($rule.IdentityReference.Value -eq $sid.Value) { $ownerAllowed = $true }
     }
+    if (!$ownerAllowed) { throw 'artifact cache owner lacks an access rule' }
 }
 
 $pins = [Collections.Generic.List[IDisposable]]::new()
