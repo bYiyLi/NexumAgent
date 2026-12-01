@@ -12,7 +12,13 @@
 
 只根据实际返回的错误码和诊断描述判断。不能确定内层根因时写“尚未确认”，不编造更具体的错误码、重试保证或异常来源。
 
-常见具体原因：`element_not_found` / `element_not_unique` 需要重新定位；`element_blocked` / `element_not_actionable` 需要观察当前可交互状态；`download_identity_unconfirmed` / `download_record_missing` / `download_interrupted` 等需要核对原下载事实；`source_file_missing` 需要重新核对实际文件；`path_not_allowed` 保持权限拒绝。
+当返回值给出具体原因时，按当前 Browser 操作处理：
+
+- 定位或输入失败时，`element_not_found` / `element_not_unique` 要求重新定位；`element_blocked` / `element_not_actionable` 要求观察当前元素。`dialog_already_open` 或 `dialog_opened_after_input` 时先核对已打开的对话框及原动作结果。`invalid_key` 按[表单与键盘](forms.md)核对键名。
+- `TAB_ALREADY_CLAIMED` 表明其他 Run 持有目标控制。核对原目标并等待其释放，用户接管后须按[用户接管](takeover.md)交还控制。
+- 下载失败或来源不可读时，按[下载与文件](downloads.md)核对原下载记录、文件身份和路径授权。`download_identity_unconfirmed`、`download_record_missing`、`download_interrupted` 都不能证明已交付。`path_not_allowed` 表示当前路径授权不足。
+
+原始 SDK 调用有时只返回公共错误码与派发状态。缺少具体原因时，结合失败方法核对原目标；连接问题可运行已登记的 `browser/discover.js`，按其实际资产检查结果恢复。
 
 ## AI 恢复路径
 

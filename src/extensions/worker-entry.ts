@@ -77,131 +77,46 @@ function safeComponentCode(cause: unknown): string {
   return "extension_worker_failed";
 }
 
-// Extension errors are untrusted. Preserve a bounded semantic diagnosis
-// without forwarding arbitrary messages, paths, target data or stack traces.
-const componentMessages: Readonly<Record<string, string>> = Object.freeze({
-  TAB_ALREADY_CLAIMED: "Another run already controls the requested browser target.",
-  INVALID_TARGET: "The requested target is unavailable or no longer current.",
+// Only classify source-independent errors here. Package-owned diagnostics
+// interpret their own public codes; arbitrary exception text stays private.
+const componentMessages: Readonly<Record<string, string>> = {
   INVALID_ARGUMENT: "The requested operation has invalid arguments.",
   CAPABILITY_NOT_ALLOWED: "The requested capability is unavailable or not allowed.",
-  EXTENSION_OFFLINE: "The extension connection is offline. Check the target connection; offline alone does not establish a version or installation problem.",
-  USER_TAKEOVER: "The user has taken control of the target.",
+  CANCELLED: "The operation was cancelled.",
   TIMEOUT: "The operation exceeded its deadline.",
   DEADLINE_EXCEEDED: "The operation exceeded its deadline.",
-  CANCELLED: "The operation was cancelled.",
   UNKNOWN_RESULT: "The operation result could not be confirmed.",
-  PROTOCOL_MISMATCH: "The extension returned an incompatible protocol result. Inspect the actual failure; this alone does not establish a package version mismatch.",
-  FILE_CHANGED: "The source or staging file changed during preparation.",
-  FILE_SIZE_MISMATCH: "The received file size did not match the declared size.",
   OUTPUT_TOO_LARGE: "The result exceeded its size budget.",
-  PERMISSION_DENIED: "The native operation was denied.",
+  PERMISSION_DENIED: "The operation was denied.",
   permission_denied: "The current source, run or target is not authorized.",
   forbidden: "Current access was revoked or denied.",
   path_not_allowed: "The requested path is outside the authorized scope.",
-  AMBIGUOUS_TARGET: "More than one current element matches the target.",
-  ARTIFACT_PREPARATION_FAILED: "The artifact could not be fixed for delivery.",
-  CDP_DISCONNECTED: "The native debugger connection is unavailable.",
-  EXPECTATION_UNCONFIRMED: "The requested page condition was not confirmed after input.",
-  FILE_CLEANUP_FAILED: "Cleanup of the original file operation is not confirmed.",
-  FILE_CLOSE_FAILED: "Closure of the original file handle is not confirmed.",
-  FILE_IO_FAILED: "The authorized file operation could not be completed.",
-  FILE_UNAVAILABLE: "The original file or download is unavailable.",
-  INPUT_UNCONFIRMED: "The browser did not confirm the requested input.",
-  INVALID_CONTEXT: "The current execution context cannot support the operation.",
-  NATIVE_OPERATION_FAILED: "The native operation failed; its specific cause is not confirmed.",
-  NAVIGATION_FAILED: "The browser did not confirm successful navigation.",
-  PORT_IN_USE: "No allowed local listener port is available. Check the current extension listener; do not seize another listener.",
-  PROFILE_CONFLICT: "Another active connection owns this browser profile. Check the conflict without taking over the other connection.",
-  PROFILE_MISMATCH: "The endpoint belongs to a different profile or extension identity. Check the matching profile and extension; do not switch environments to bypass the mismatch.",
-  PLUGIN_VERSION_MISMATCH: "Plugin build mismatch, even if display versions match. Check current Profile installation assets; if verified ready, reload the affected matching extension and rediscover. Do not reload stale or unverified assets.",
-  QUEUE_FULL: "The current operation capacity is exhausted.",
-  STALE_REF: "The observed reference belongs to an earlier target or document.",
-  STALE_REGISTRATION: "The observed tool registration is no longer current.",
-  TARGET_GONE: "The original native target no longer exists.",
-  VISUAL_CANCELLED: "The browser visual action was cancelled.",
-  VISUAL_GROUP_UNAVAILABLE: "The browser visual group is unavailable.",
-  VISUAL_TARGET_RELEASED: "The visual target has already been released.",
-  VISUAL_TIMEOUT: "The browser visual action exceeded its deadline.",
-  VISUAL_UNAVAILABLE: "The browser visual capability is unavailable.",
-  WAITER_GONE: "The original event waiter no longer exists.",
-});
-const componentReasons: Readonly<Record<string, readonly [string, string]>> = Object.freeze({
-  element_not_found: ["INVALID_TARGET", "The locator did not match any current element."],
-  element_not_unique: ["AMBIGUOUS_TARGET", "The locator matched multiple current elements."],
-  invalid_key: ["INVALID_ARGUMENT", "Use a single character or a supported case-sensitive native key name, such as Backspace, Enter, ArrowLeft, or ControlOrMeta."],
-  element_not_actionable: ["INVALID_TARGET", "The current element is not visible and enabled."],
-  element_blocked: ["INVALID_TARGET", "Another element blocks the action target."],
-  download_not_owned: ["FILE_UNAVAILABLE", "The original download is not owned by this run target."],
-  download_identity_unconfirmed: ["CAPABILITY_NOT_ALLOWED", "The original download does not have a proven native file identity."],
-  download_identity_ambiguous: ["FILE_UNAVAILABLE", "The browser reported an ambiguous download identity."],
-  download_cancelled: ["FILE_UNAVAILABLE", "The browser download was cancelled."],
-  download_record_missing: ["FILE_UNAVAILABLE", "The original native download record is unavailable."],
-  download_interrupted: ["FILE_UNAVAILABLE", "The browser download was interrupted."],
-  download_path_invalid: ["FILE_UNAVAILABLE", "The completed browser download has no valid local filename."],
-  download_source_authorization_denied: ["permission_denied", "The owned browser download source was denied by the Agent. Check its current authorization before delivery."],
-  source_file_missing: ["FILE_UNAVAILABLE", "The authorized source file is no longer present."],
-  tab_closed: ["TARGET_GONE", "The original native browser tab is closed."],
-  protected_page: ["PERMISSION_DENIED", "The native browser page is protected or not accessible."],
-  dialog_already_open: ["INVALID_TARGET", "Handle the current native dialog before clicking."],
-  dialog_opened_after_input: ["INPUT_UNCONFIRMED", "Input opened a native dialog; handle it before further actions."],
-});
-// Recovery is a bounded semantic category, not arbitrary extension-supplied advice.
-function componentRecovery(code: string, reason: unknown): string | undefined {
-  if (typeof reason === "string" && reason.startsWith("download_")) return "inspect_download";
-  switch (code) {
-    case "INVALID_ARGUMENT": return "correct_input";
-    case "INVALID_CONTEXT": return "observe_target";
-    case "INVALID_TARGET": case "AMBIGUOUS_TARGET": case "STALE_REF":
-    case "TARGET_GONE": case "STALE_REGISTRATION": case "NAVIGATION_FAILED": case "WAITER_GONE":
-      return "observe_target";
-    case "TAB_ALREADY_CLAIMED": case "QUEUE_FULL":
-      return "wait_for_capacity";
-    case "CAPABILITY_NOT_ALLOWED": case "PERMISSION_DENIED":
-    case "permission_denied": case "forbidden": case "path_not_allowed":
-      return "check_authorization";
-    case "EXTENSION_OFFLINE": case "CDP_DISCONNECTED": case "PROFILE_MISMATCH":
-    case "PLUGIN_VERSION_MISMATCH": case "PROTOCOL_MISMATCH": case "PORT_IN_USE": case "PROFILE_CONFLICT":
-      return "check_connection";
-    case "USER_TAKEOVER": return "stop_control";
-    case "FILE_UNAVAILABLE": case "FILE_CHANGED": case "FILE_SIZE_MISMATCH":
-    case "FILE_IO_FAILED": case "FILE_CLOSE_FAILED": case "FILE_CLEANUP_FAILED":
-    case "ARTIFACT_PREPARATION_FAILED": return "inspect_file";
-    case "OUTPUT_TOO_LARGE": return "reduce_scope";
-    case "UNKNOWN_RESULT": case "INPUT_UNCONFIRMED": case "EXPECTATION_UNCONFIRMED":
-    case "TIMEOUT": case "DEADLINE_EXCEEDED": case "NATIVE_OPERATION_FAILED":
-      return "verify_effect";
-    default: return undefined;
-  }
-}
+};
+
 function componentError(cause: unknown): JsonObject {
   const code = safeComponentCode(cause);
-  const fallback = {
+  const result = safeErrorData(cause, {
     code,
     message: Object.hasOwn(componentMessages, code)
       ? componentMessages[code]!
-      : "The extension Worker failed to complete its operation.",
-  };
-  const result = safeErrorData(cause, fallback);
-  if (isAgentError(cause) || !cause || typeof cause !== "object" || types.isProxy(cause))
-    return result;
-  const own = (key: string): unknown => {
-    const field = Object.getOwnPropertyDescriptor(cause, key);
-    return field && "value" in field ? field.value : undefined;
-  };
-  const reason = own("reason");
-  if (typeof reason === "string" && Object.hasOwn(componentReasons, reason) &&
-      (componentReasons[reason]![0] === code ||
-       (reason === "dialog_opened_after_input" && code === "EXPECTATION_UNCONFIRMED"))) {
-    result.message = componentReasons[reason]![1];
-    result.details = { reason };
-  }
-  const facts = failureFacts(cause);
-  if (Object.keys(facts).length)
-    result.details = boundErrorDetails({...(isPlainRecord(result.details) ? result.details : {}),...facts})!;
+      : "The extension operation failed.",
+  });
+  if (isAgentError(cause)) return result;
 
-  const details = isPlainRecord(result.details) ? result.details : {};
-  const recovery = details.effect === "unknown" || details.effect === "confirmed" || details.dispatched === true ? "verify_effect" : componentRecovery(code, details.reason);
-  if (recovery) result.details = { ...details, recovery };
+  // Only these normalized dispatch facts cross the untrusted package boundary.
+  const facts = failureFacts(cause);
+  if (facts.dispatched === true || facts.admitted === true || facts.effect === "unknown" ||
+      facts.effect === "confirmed" || facts.outcome === "unknown") {
+    facts.recovery = "verify_effect";
+  } else if (code === "OUTPUT_TOO_LARGE") {
+    facts.recovery = "reduce_scope";
+  } else if (code === "INVALID_ARGUMENT") {
+    facts.recovery = "correct_input";
+  } else if (code === "CAPABILITY_NOT_ALLOWED" || code === "PERMISSION_DENIED" ||
+      code === "permission_denied" || code === "forbidden" || code === "path_not_allowed") {
+    facts.recovery = "check_authorization";
+  }
+  if (Object.keys(facts).length) result.details = facts;
   return result;
 }
 

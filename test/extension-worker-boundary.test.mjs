@@ -249,68 +249,47 @@ test("crashing an extension method does not exit the Core process", {
 });
 
 
-test("extension effect diagnostics cross the worker without exposing arbitrary error text", async (t) => {
+test("ordinary extensions retain their public codes without inheriting another package's guidance", async (t) => {
   const f = await fixture(t, `export default () => ({methods:{fail:{
-    description:"Failure",permissions:[],schemaDialect:"draft7",inputSchema:{type:"object"},
-    handle(){throw Object.assign(new Error("private path and secret"),{
-      code:"TAB_ALREADY_CLAIMED",dispatched:false,effect:"none",retryable:false,
-      target:{secret:"private target"}
-    })}}}})`);
-  const instance = await f.factory(f.host);
-  try {
-    await assert.rejects(instance.methods.fail.handle({__nexumWorkerArgs:[{}]},invocation()),
-      error => {
-        assert.equal(error.code,"TAB_ALREADY_CLAIMED");
-        assert.match(error.message,/Another run/);
-        assert.deepEqual(error.details,{dispatched:false,effect:"none",retryable:false,recovery:"wait_for_capacity"});
-        assert.doesNotMatch(JSON.stringify(error),/private|secret/);
-        return true;
+    description:"Fail", permissions:[], inputSchema:{type:"object"}, schemaDialect:"draft7",
+    handle(input) {
+      throw Object.assign(new Error("private endpoint advice"), {
+        code:input.code, reason:"private_token", target:{secret:"private target"},
+        dispatched:false, effect:"none", retryable:false, recovery:"check_connection"
       });
-  } finally { await instance.dispose(); }
-});
-
-test("Browser connection recovery survives the public Worker error boundary without unconditional reload or replay", async (t) => {
-  const f=await fixture(t,`export default () => ({methods:{fail:{
-    description:"Failure",permissions:[],schemaDialect:"draft7",inputSchema:{type:"object"},
-    handle(input){throw Object.assign(new Error("private endpoint advice"),{
-      code:input.code,dispatched:false,effect:"none",retryable:false
-    })}}}})`);
-  const instance=await f.factory(f.host);
-  try {
-    for (const [code, message] of [
-      ["PLUGIN_VERSION_MISMATCH", /if verified ready, reload the affected matching extension/],
-      ["EXTENSION_OFFLINE", /offline alone does not establish a version or installation problem/],
-      ["PROTOCOL_MISMATCH", /does not establish a package version mismatch/],
-      ["PROFILE_MISMATCH", /do not switch environments/],
-      ["PROFILE_CONFLICT", /without taking over the other connection/],
-      ["PORT_IN_USE", /do not seize another listener/],
-    ]) {
-      await assert.rejects(instance.methods.fail.handle({__nexumWorkerArgs:[{code}]},invocation()),
-        error=>{
-          assert.equal(error.code,code);
-          assert.match(error.message,message);
-          assert.deepEqual(error.details,{dispatched:false,effect:"none",retryable:false,recovery:"check_connection"});
-          assert.doesNotMatch(JSON.stringify(error),/private endpoint advice/);
-          return true;
-        });
     }
-  } finally {await instance.dispose();}
+  }}})`);
+  const instance = await f.factory(f.host);
+  t.after(() => instance.dispose());
+  for (const code of ["PLUGIN_VERSION_MISMATCH", "TAB_ALREADY_CLAIMED", "EXTENSION_OFFLINE"]) {
+    await assert.rejects(instance.methods.fail.handle({__nexumWorkerArgs:[{code}]}, invocation()), error => {
+      assert.equal(error.code, code);
+      assert.equal(error.message, "The extension operation failed.");
+      assert.deepEqual(error.details, {dispatched:false, effect:"none", retryable:false});
+      assert.doesNotMatch(JSON.stringify(error), /reload|browser|private|secret|token/i);
+      return true;
+    });
+  }
 });
 
-test("known reasons refine errors without passing untrusted diagnostic text or unsafe retry advice", async (t) => {
-  const f=await fixture(t,`export default () => ({methods:{fail:{
-    description:"Failure",permissions:[],schemaDialect:"draft7",inputSchema:{type:"object"},
-    handle(input){throw Object.assign(new Error("private URL token"),{
-      code:"INVALID_TARGET",reason:input.reason,dispatched:true,effect:"unknown",retryable:true
-    })}}}})`);
-  const instance=await f.factory(f.host);
-  try {
-    await assert.rejects(instance.methods.fail.handle({__nexumWorkerArgs:[{reason:"element_not_found"}]},invocation()),
-      error => {assert.match(error.message,/did not match/);assert.deepEqual(error.details,
-        {reason:"element_not_found",dispatched:true,effect:"unknown",retryable:false,recovery:"verify_effect"});return true;});
-    await assert.rejects(instance.methods.fail.handle({__nexumWorkerArgs:[{reason:"private URL token"}]},invocation()),
-      error => {assert.equal(error.details.reason,undefined);assert.doesNotMatch(JSON.stringify(error),/private|token/);return true;});
-  } finally {await instance.dispose();}
+test("package errors preserve uncertain effects and discard untrusted reasons and retry advice", async (t) => {
+  const f = await fixture(t, `export default () => ({methods:{fail:{
+    description:"Fail", permissions:[], inputSchema:{type:"object"}, schemaDialect:"draft7",
+    handle(input) {
+      throw Object.assign(new Error("private URL token"), {code:"INVALID_ARGUMENT",
+        ...input, reason:"element_not_found", retryable:true, recovery:"correct_input"});
+    }
+  }}})`);
+  const instance = await f.factory(f.host);
+  t.after(() => instance.dispose());
+  for (const facts of [{dispatched:true, effect:"unknown"}, {admitted:true}, {outcome:"unknown"}]) {
+    await assert.rejects(instance.methods.fail.handle({__nexumWorkerArgs:[facts]}, invocation()), error => {
+      assert.equal(error.code, "INVALID_ARGUMENT");
+      assert.deepEqual(error.details, {...facts, retryable:false, recovery:"verify_effect"});
+      assert.doesNotMatch(JSON.stringify(error), /private|token|element_not_found/i);
+      return true;
+    });
+  }
 });
 
 test("large synchronous extension SDK results preserve their original return contract", {timeout:15000}, async(t)=>{

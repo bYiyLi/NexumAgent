@@ -77,6 +77,27 @@ async function until(predicate) {
   }
 }
 
+test("Browser connection guidance requires a confirmed undispatched call and preserves the original error", async () => {
+  for (const [details, suggestsReload] of [
+    [{dispatched:false, effect:"none", retryable:false}, true],
+    [{dispatched:true, effect:"unknown", retryable:false}, false],
+    [{dispatched:false, effect:"none", retryable:false, outcome:"unknown"}, false],
+    [{admitted:true}, false],
+    [{}, false],
+  ]) {
+    const error = Object.assign(new Error("The extension operation failed."), {
+      code: "PLUGIN_VERSION_MISMATCH", details,
+    });
+    const client = createBrowserClient({browsers: {list: async () => { throw error; }}});
+    await assert.rejects(client.browsers.list(), caught => {
+      assert.equal(caught, error);
+      assert.equal(caught.message.includes("if verified ready, reload"), suggestsReload);
+      assert.equal(caught.details, details);
+      return true;
+    });
+  }
+});
+
 test("construction is inert and public discovery fixes immutable connection targets without a dispatch escape", async () => {
   const f = fixture();
   assert.deepEqual(f.calls, []);

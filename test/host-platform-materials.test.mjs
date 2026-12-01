@@ -45,31 +45,63 @@ test("platform Skill uses the actual Registry methods and replaces a single stab
     { code: "invalid_platform_source" });
 });
 
-test("large method sets route through bounded groups and preserve named-object contracts", async () => {
-  const { methodSkill } = await import("../dist/work/method-skills.js");
-  const methods = Array.from({ length: 40 }, (_, i) => ({
-    path: [i < 20 ? "tabs" : "frames", "method" + i],
-    description: "Observed operation " + i,
-    callStyle: "input-object",
-    normalizes: true,
-    inputSchema: { type: "object" },
-    outputSchema: { type: "string" },
-  }));
-  const options = {
-    name: "browser-operations",
-    description: "Browser operations",
-    origin: { type: "extension", owner: "browser", namespace: "browser", version: "1", revision: "1" },
-    bindingPath: ["browser"],
-    methods,
-  };
-  const { files } = methodSkill(options);
-  const root = files.get("SKILL.md");
-  assert.ok(root.includes("tabs") && root.includes("frames"));
-  assert.ok(!root.includes("Observed operation 39"));
-  const groups = [...files.keys()].filter((f) => f.startsWith("references/groups/"));
-  assert.equal(groups.length, 2);
-  const reference = [...files.values()].find((value) => value.includes('Observed operation 39') && value.includes('outputSchema'));
-  assert.ok(reference.includes("显式命名字段对象"));
-  assert.ok(reference.includes('"outputSchema":{"type":"string"}'));
-  assert.ok(methodSkill({ ...options, methods: methods.slice(0, 2) }).files.get("SKILL.md").includes("Observed operation 1"));
-});
+for (const count of [32, 33, 250]) {
+  test(`${count} registered methods resolve from their visible routes to the exact contract`, async (t) => {
+    const { methodSkill, writeMethodSkill } = await import("../dist/work/method-skills.js");
+    const methods = Array.from({ length: count }, (_, i) => {
+      let parts = [i === 0 ? "operations-index" : `method${i}`];
+      if (count === 250 && i > 0) {
+        if (i === 1) parts = ["single", "operation"];
+        else if (i % 3 === 0) parts = ["tabs", ...parts];
+        else if (i % 3 === 1) parts = ["frames", ...parts];
+      }
+      return {
+        path: parts,
+        description: `Observed operation ${i}`,
+        callStyle: "input-object",
+        normalizes: true,
+        inputSchema: { type: "object" },
+        outputSchema: { type: "string" },
+      };
+    });
+    const { files } = methodSkill({
+      name: "browser-operations", description: "Browser operations",
+      origin: { type: "extension", owner: "browser", namespace: "browser", version: "1", revision: "1" },
+      bindingPath: ["browser"], methods,
+    });
+    const work = realpathSync.native(mkdtempSync(path.join(tmpdir(), "nexum-sdk-routes-")));
+    t.after(() => rmSync(work, { recursive: true, force: true }));
+    const directory = path.join(work, "browser-operations");
+    await writeMethodSkill(work, directory, files);
+    const entry = path.join(directory, "SKILL.md");
+    const read = (file) => readFileSync(file, "utf8");
+    let indexFile = entry;
+    if (count > 32) {
+      assert.doesNotMatch(read(entry), /Observed operation/);
+      const link = read(entry).match(/\[操作索引\]\(([^)]+)\)/)[1];
+      indexFile = path.resolve(path.dirname(entry), link);
+    }
+    const index = read(indexFile);
+    const sections = [...index.matchAll(/^## "(.+)"$/gm)].map((match) => match[1]);
+    assert.deepEqual(sections, count === 250 ? ["frames", "tabs"] : []);
+    const routes = [...index.matchAll(/^- \[(.+)\]\(([^)]+)\) — (.+)$/gm)];
+    assert.equal(routes.length, count);
+    const registered = new Map(methods.map((method) => [method.description, method]));
+    for (const [, call, target, quotedPurpose] of routes) {
+      const purpose = JSON.parse(quotedPurpose);
+      const expected = registered.get(purpose);
+      assert.ok(expected, purpose);
+      assert.equal(call, "browser" + expected.path.map((part) => `[${JSON.stringify(part)}]`).join(""));
+      const methodFile = path.resolve(path.dirname(indexFile), target);
+      assert.ok(methodFile.startsWith(directory + path.sep));
+      const content = read(methodFile);
+      assert.match(content, /显式命名字段对象/);
+      assert.deepEqual(JSON.parse(content.match(/```json\n([\s\S]*?)\n```/)[1]), expected);
+      const errors = content.match(/\[调用边界\]\(([^)]+)\)/)[1];
+      assert.match(read(path.resolve(path.dirname(methodFile), errors)), /调用边界与错误/);
+      registered.delete(purpose);
+    }
+    assert.equal(registered.size, 0);
+    assert.equal(files.size, count + (count > 32 ? 3 : 2));
+  });
+}

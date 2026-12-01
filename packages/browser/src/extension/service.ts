@@ -15,6 +15,7 @@ import {
   setTimeout as delay,
 } from "node:timers/promises";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
+import { browserConnectionGuidance } from "../client/connection-diagnostics.js";
 import type { BrowserInfo } from "../client/types.js";
 import {
   BinaryInbox,
@@ -126,7 +127,6 @@ interface LeaseWait {
   opened: boolean;
   onClosed?: (evidence?: LeaseEvidence) => void;
 }
-const versionMismatchMessage = "Plugin build mismatch, even if display versions match. Check current Profile installation assets; if verified ready, reload the affected matching extension and rediscover. Do not reload stale or unverified assets.";
 const versionMismatchTTL = 120000;
 /** Cold, package-owned native listener. Only explicit start performs filesystem/network I/O. */
 export class BrowserService extends EventEmitter {
@@ -420,7 +420,7 @@ export class BrowserService extends EventEmitter {
                 ? (cause as { code: string }).code
                 : "PROTOCOL_MISMATCH",
               message: (cause as { code?: unknown })?.code === "PLUGIN_VERSION_MISMATCH"
-                ? versionMismatchMessage
+                ? browserConnectionGuidance.PLUGIN_VERSION_MISMATCH
                 : "The browser connection could not accept this message.",
             }),
             () => socket.close(1008, "Invalid browser protocol"),
@@ -477,7 +477,7 @@ export class BrowserService extends EventEmitter {
           this.#versionMismatches.delete(this.#versionMismatches.keys().next().value!);
         this.#versionMismatches.set(profileId, Date.now());
       }
-      throw failure("PLUGIN_VERSION_MISMATCH", versionMismatchMessage, { reason: "plugin_version_or_build_mismatch" });
+      throw failure("PLUGIN_VERSION_MISMATCH", browserConnectionGuidance.PLUGIN_VERSION_MISMATCH, { reason: "plugin_version_or_build_mismatch" });
     }
     let old = this.#profiles.get(profileId);
     if (old && Date.now() - old.lastSeen > 60000) {
@@ -1027,12 +1027,12 @@ export class BrowserService extends EventEmitter {
   }
   requireCurrentAssets(): void {
     if (!this.#peers.size && this.#hasVersionMismatch())
-      throw failure("PLUGIN_VERSION_MISMATCH", versionMismatchMessage, { reason: "plugin_version_or_build_mismatch" });
+      throw failure("PLUGIN_VERSION_MISMATCH", browserConnectionGuidance.PLUGIN_VERSION_MISMATCH, { reason: "plugin_version_or_build_mismatch" });
   }
   get(id: string): BrowserPeer {
     const peer = this.#peers.get(id);
     if (!peer && this.#hasVersionMismatch(id))
-      throw failure("PLUGIN_VERSION_MISMATCH", versionMismatchMessage, { reason: "plugin_version_or_build_mismatch" });
+      throw failure("PLUGIN_VERSION_MISMATCH", browserConnectionGuidance.PLUGIN_VERSION_MISMATCH, { reason: "plugin_version_or_build_mismatch" });
     check(
       peer && !this.#stopping,
       "EXTENSION_OFFLINE",

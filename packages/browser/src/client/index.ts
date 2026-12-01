@@ -1,5 +1,6 @@
 import type * as t from "./types.js";
 import { types } from "node:util";
+import { browserConnectionGuidance } from "./connection-diagnostics.js";
 import { browserRoutes } from "./routes.js";
 import {
   clientError,
@@ -18,6 +19,7 @@ import {
 } from "./serialize.js";
 export type * from "./types.js";
 export { browserRoutes } from "./routes.js";
+export { browserConnectionGuidance };
 export { formatSemanticObservation } from "./semantic-observation.js";
 export {
   normalizeBrowserValue,
@@ -142,6 +144,15 @@ class Router {
               (dispatched || effect === "none")) {
             const code = Object.getOwnPropertyDescriptor(cause, "code")?.value;
             if (typeof code === "string" && Object.isExtensible(cause)) {
+              const message = Object.getOwnPropertyDescriptor(cause, "message");
+              if (!dispatched && effect === "none" && message?.writable &&
+                  Object.getOwnPropertyDescriptor(details, "outcome")?.value !== "unknown" &&
+                  Object.getOwnPropertyDescriptor(details, "admitted")?.value !== true &&
+                  Object.hasOwn(browserConnectionGuidance, code)) {
+                Object.defineProperty(cause, "message", {
+                  value: browserConnectionGuidance[code as keyof typeof browserConnectionGuidance],
+                });
+              }
               // Keep the original Core error brand/provenance for unhandled Run errors.
               const fields = { dispatched, effect, retryable: retryable && effect === "none" && !dispatched,
                 method: path, ...(target ? { target } : {}) };

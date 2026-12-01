@@ -89,7 +89,7 @@ export function methodReferenceNames(methods: readonly JsonObject[]): readonly s
     if (
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(stem) || stem.endsWith(".") ||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem.split(".")[0]!) ||
-      ["calling", "errors", "types"].includes(lower) || counts.get(lower)! > 1
+      ["calling", "errors", "operations-index", "types"].includes(lower) || counts.get(lower)! > 1
     ) {
       const digest = createHash("sha256").update(JSON.stringify(methods[index]!.path)).digest("hex").slice(0, 16);
       stem = "method-" + stem.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[._-]+|[._-]+$/g, "").slice(0, 80) + "-" + digest;
@@ -110,6 +110,7 @@ export function methodSkill(input: MethodSkillInput) {
     ),
     input.name,
   );
+  const indexed = input.methods.length > 32;
   const routes: string[] = [];
   const groups = new Map<string, string[]>();
   const filenames = methodReferenceNames(input.methods);
@@ -134,11 +135,16 @@ export function methodSkill(input: MethodSkillInput) {
     const signature = input.calling?.[(method.path as string[]).join(".")];
     const summary = Array.from(method.description.split(/\r?\n/, 1)[0]!.trim());
     const route = summary.slice(0, 160).join("") + (summary.length > 160 ? "…" : "");
-    routes.push(`- 需要 ${JSON.stringify(route)} 时，读取 [${call}](${filename})。`);
-    const group = (method.path as string[])[0]!;
-    const groupRoutes = groups.get(group) ?? [];
-    groupRoutes.push(`- 需要 ${JSON.stringify(route)} 时，读取 [${call}](../${filename.slice("references/".length)})。`);
-    groups.set(group, groupRoutes);
+    const target = indexed ? path.posix.basename(filename) : filename;
+    const link = `- [${call}](${target}) — ${JSON.stringify(route)}`;
+    if (indexed && method.path.length > 1) {
+      const namespace = (method.path as string[])[0]!;
+      const subset = groups.get(namespace) ?? [];
+      subset.push(link);
+      groups.set(namespace, subset);
+    } else {
+      routes.push(link);
+    }
     files.set(
       filename,
       `# ${call}\n\n${String(method.description)}\n\n` +
@@ -167,6 +173,20 @@ export function methodSkill(input: MethodSkillInput) {
       "- 权限拒绝遵从实际错误和用户授权边界；Skill 不授予额外权限。来源还可能返回业务错误、MCP isError 或 HTTP 状态；不得把工具传输成功当业务完成。\n" +
       "- 超时、断连或取消后，先查原 Run 及真实业务状态。只有确认未执行且仍获授权时才重试，不能盲目重放写入。\n" + (input.errors ?? ""),
   );
+  let routeIndex: string;
+  if (indexed) {
+    const sections: string[] = [];
+    for (const group of [...groups.keys()].sort()) {
+      const links = groups.get(group)!;
+      if (links.length === 1) routes.push(links[0]!);
+      else sections.push(`## ${JSON.stringify(group)}\n\n${links.sort().join("\n")}`);
+    }
+    const index = [routes.sort().join("\n"), ...sections].filter(Boolean).join("\n\n");
+    files.set("references/operations-index.md", `# 操作索引\n\n${index}\n`);
+    routeIndex = "按任务用途或方法名查找 [操作索引](references/operations-index.md)，只读取所选方法的参考。";
+  } else {
+    routeIndex = routes.join("\n");
+  }
   for (const [name, content] of Object.entries(input.references ?? {})) {
     requireCondition(
       /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) &&
@@ -175,18 +195,6 @@ export function methodSkill(input: MethodSkillInput) {
       "A Skill reference must have a unique literal filename.",
     );
     files.set(`references/${name}`, content);
-  }
-  // Small SDKs stay direct. Large registered method sets are routed by
-  // actual namespaces without requiring the whole method list in SKILL.md.
-  let routeIndex = routes;
-  if (routes.length > 32 && groups.size > 1) {
-    routeIndex = [];
-    for (const [group, links] of groups) {
-      const stem = "group-" + createHash("sha256").update(group).digest("hex").slice(0, 16);
-      const file = `references/groups/${stem}.md`;
-      files.set(file, `# ${JSON.stringify(group)}\n\n${links.join("\n")}\n`);
-      routeIndex.push(`- ${JSON.stringify(group)}（${links.length} 个方法）：[查看当前操作](${file})。`);
-    }
   }
   const body =
     `---\nname: ${JSON.stringify(metadata.name)}\ndescription: ${JSON.stringify(metadata.description)}\n---\n\n# ${metadata.name}\n\n` +
@@ -200,7 +208,7 @@ export function methodSkill(input: MethodSkillInput) {
       )
       .join("") +
     "\n## 按操作读取\n\n" +
-    routeIndex.join("\n") +
+    routeIndex +
     "\n\n调用失败或结果未知时，按 [调用边界与恢复](references/errors.md) 处理。\n";
   files.set("SKILL.md", body);
   const hash = createHash("sha256");

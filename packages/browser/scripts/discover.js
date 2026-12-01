@@ -14,21 +14,12 @@
   }
 }
 */
-const { createBrowserClient } = await import("@nexum-hub/browser");
+const { createBrowserClient, browserConnectionGuidance: connectionGuidance } = await import("@nexum-hub/browser");
 const client = createBrowserClient(browser);
 const label = value => /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(value)
   ? JSON.stringify(value).replace(/[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"))
   : value;
 
-// Only classify actual SDK connection errors, not guessed installation states.
-const connectionGuidance = {
-  PLUGIN_VERSION_MISMATCH: "An incompatible plugin handshake was confirmed. The running extension does not match this package's build, even if its display version is unchanged. Check current installation assets before choosing a reload.",
-  EXTENSION_OFFLINE: "The requested connection is offline. Check whether Chrome/Edge is running and the matching extension is enabled on this Agent, then rediscover. Offline alone does not prove that an update is needed.",
-  PROFILE_MISMATCH: "The connection does not match this Agent profile or extension identity. Use the matching development/production extension; do not switch to another Agent.",
-  PROTOCOL_MISMATCH: "The connection protocol is incompatible. Check the matching package and extension build; use the selected release channel if a package update is actually needed.",
-  PROFILE_CONFLICT: "Another connection owns the profile identity. Resolve the conflict with the user without taking over another browser.",
-  PORT_IN_USE: "The matching listener could not bind. Check the Agent Browser initialization; do not seize another listener.",
-};
 const tabGuidance = {
   ...connectionGuidance,
   TIMEOUT: "The complete tab snapshot was not obtained. Rediscover the original browser; do not treat this as an empty list.",

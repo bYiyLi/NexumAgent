@@ -10,9 +10,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { isolatedExtensionFactory } from "../dist/extensions/worker-bridge.js";
 import {
   buildExtensionApi,
   agentRoot,
@@ -100,11 +101,15 @@ test("public extension tarball is generated from source, standalone, type-only a
     path.join(consumer, "consumer.ts"),
     `import type {ExtensionFactory, Invocation, TransferService, HostRequestServices} from '@nexum-hub/sdk';\nconst factory: ExtensionFactory = host => ({methods:{hello:{description:'hello',permissions:[],schemaDialect:'2020-12',inputSchema:{type:'object'},handle:(_input,call:Invocation)=>{const transfer:TransferService=call.transfer;return {ready:!!transfer,context:host.context};}}}});\nexport default factory;\n`,
   );
+  const installed = path.join(consumer, "node_modules/@nexum-hub/sdk");
+  const readme = await readFile(path.join(installed, "README.md"), "utf8");
+  const example = readme.match(/^```ts\r?\n([\s\S]*?)^```\s*$/m);
+  assert.ok(example, "The installed SDK README must contain the TypeScript extension example.");
+  await writeFile(path.join(consumer, "example.ts"), example[1]);
   command(
     [
       path.join(agentRoot, "node_modules/typescript/bin/tsc"),
       "--ignoreConfig",
-      "--noEmit",
       "--strict",
       "--skipLibCheck",
       "--target",
@@ -116,17 +121,35 @@ test("public extension tarball is generated from source, standalone, type-only a
       "--typeRoots",
       path.join(agentRoot, "node_modules/@types"),
       path.join(consumer, "consumer.ts"),
+      path.join(consumer, "example.ts"),
     ],
     consumer,
   );
-  const installed = path.join(consumer, "node_modules/@nexum-hub/sdk");
+  const signal = new AbortController().signal;
+  const host = { signal, config: {}, context: { agentId: "fixture" } };
+  const load = isolatedExtensionFactory(pathToFileURL(path.join(consumer, "example.js")).href);
+  const instance = await load(host);
+  try {
+    const result = await instance.methods.hello.handle({ __nexumWorkerArgs: [] }, {
+      signal, context: { runId: "sdk_example" }, operationId: "hello", deadline: Date.now() + 10000,
+    });
+    assert.equal(result, "hello");
+  } finally {
+    await instance.dispose();
+  }
+  const namedEntry = path.join(consumer, "named-only.js");
+  await writeFile(namedEntry, 'export { default as createExtension } from "./example.js";\n');
+  await assert.rejects(isolatedExtensionFactory(pathToFileURL(namedEntry).href)(host), {
+    code: "extension_worker_factory_missing",
+  });
+
   const before = (await readdir(consumer)).sort();
   assert.equal(
     command(
       [
         "--input-type=module",
         "-e",
-        `await import(${JSON.stringify(new URL("./dist/index.js", new URL("file://" + installed + "/")).href)}); console.log('ready')`,
+        `await import(${JSON.stringify(pathToFileURL(path.join(installed, "dist/index.js")).href)}); console.log('ready')`,
       ],
       consumer,
     ).trim(),
