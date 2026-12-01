@@ -27,6 +27,7 @@ import { ExtensionMaterials } from "../dist/extensions/materials.js";
 import { inspectExtensionPackage } from "../dist/extensions/packages.js";
 import { ModuleLoader } from "../dist/runtime/modules.js";
 import { ScriptCatalog } from "../dist/runtime/scripts.js";
+import { parseSkillFrontmatter } from "../dist/work/discovery.js";
 import { WorkService } from "./helpers/work-reference.mjs";
 import { FixtureStore } from "./helpers/runtime-fixture.mjs";
 
@@ -69,9 +70,9 @@ async function fixture(t, options = {}) {
       namespace,
       permissions: [],
 
-      instructions: "./rules/main.md",
+      instructions: options.authored === false ? undefined : "./rules/main.md",
       scripts: "./flows",
-      skills: "./skills-source",
+      skills: options.authored === false ? undefined : "./skills-source",
     },
   });
   write(
@@ -256,6 +257,48 @@ test("preparation keeps authored trees, fixed source hashes and complete referen
   });
   assert.deepEqual(catalog.scriptSources(), []);
   assert.equal(existsSync(skill.skillFile), false);
+});
+
+test("the selection description distinguishes npm extensions by their registered work", async (t) => {
+  const cases = [
+    {
+      authored: false,
+      purpose: "核对仓位库存",
+      otherPurpose: "查询航班余票",
+      detail: "。逐个返回库存记录".repeat(150) + "\r\n---\r\n盘点记录。",
+    },
+    {
+      authored: true,
+      purpose: "查询航班余票",
+      otherPurpose: "核对仓位库存",
+      detail: "及候补状态。",
+    },
+  ];
+  for (const { authored, purpose, otherPurpose, detail } of cases) {
+    await t.test(purpose, async (t) => {
+      const namespace = "lookupSDK";
+      const f = await fixture(t, { namespace, authored });
+      const handle = f.handle();
+      handle.methods[0].description = purpose + detail;
+      const catalog = new ExtensionMaterials(f.work);
+      catalog.publish(await catalog.prepare(f.descriptor, handle));
+
+      const skills = catalog.published().skills;
+      const generated = skills.find((skill) => skill.name !== "audit");
+      assert.ok(generated);
+      const body = readFileSync(generated.skillFile);
+      const metadata = parseSkillFrontmatter(body, generated.name);
+      assert.equal(metadata.description, generated.description);
+      assert.ok(metadata.description.includes(namespace));
+      assert.ok(metadata.description.includes(purpose));
+      assert.ok(!metadata.description.includes(otherPurpose));
+      assert.ok(Array.from(metadata.description).length <= 1024);
+      assert.equal(skills.some((skill) => skill.name === "audit"), authored);
+      if (!authored) {
+        assert.doesNotMatch(body.toString("utf8"), /(?:人工|手写|authored|handwritten)\s*Skill/i);
+      }
+    });
+  }
 });
 
 test("one stable directory is replaced only with a complete current extension", async (t) => {

@@ -66,6 +66,30 @@ const segment = (value: string) =>
 const relative = (root: string, filename: string) =>
   path.relative(root, filename).split(path.sep).join("/");
 const label = (value: string) => value.replace(/[\r\n\[\]`]/g, " ");
+
+function extensionSkillDescription(
+  namespace: string,
+  methods: ExtensionHandle["methods"],
+  hasAuthoredSkills: boolean,
+): string {
+  // Quote excerpts as package metadata. Keep schemas and full descriptions on the method pages.
+  const examples = new Set<string>();
+  for (const method of methods) {
+    if (typeof method.description !== "string") continue;
+    const firstLine = method.description.trim().split(/[\r\n\u2028\u2029]/u, 1)[0]!
+      .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ").trim().toWellFormed();
+    if (!firstLine) continue;
+    const chars = Array.from(firstLine);
+    const excerpt = chars.length > 120 ? chars.slice(0, 119).join("") + "…" : firstLine;
+    examples.add(JSON.stringify(excerpt));
+    if (examples.size === 3) break;
+  }
+  const purpose = examples.size
+    ? `处理与 ${namespace} SDK 匹配的任务时使用。已登记方法的用途示例为 ${[...examples].join("、")}。也可查阅其调用参数、返回值和错误。`
+    : `查阅 ${namespace} SDK 的调用参数、返回值或错误时使用。`;
+  return hasAuthoredSkills ? purpose + " 同来源人工 Skill 匹配具体任务时优先使用。" : purpose;
+}
+
 function freeze<T>(value: T): T {
   if (value && typeof value === "object") {
     for (const child of Object.values(value)) freeze(child);
@@ -266,7 +290,9 @@ export class ExtensionMaterials {
     );
     const generated = methodSkill({
       name,
-      description: `编写或核对 ${origin.namespace} SDK 的调用代码、参数及返回合同，或诊断该扩展的方法错误时使用。按当前操作选择真实方法参考。具体任务优先选择同来源匹配的人工 Skill。`.slice(0, 1024),
+      description: extensionSkillDescription(
+        origin.namespace!, handle.methods, Boolean(descriptor.materials.skills?.entries.length),
+      ),
       origin, bindingPath: [origin.namespace!], methods: handle.methods,
       // An entry declaration commonly describes only the extension factory.
       // Raw methods with an explicit call style already have the real contract.
