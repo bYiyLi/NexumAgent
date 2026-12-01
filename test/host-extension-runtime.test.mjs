@@ -32,6 +32,7 @@ async function fixture(t, enabled) {
     return { methods: { echo: { description: "Echo input", permissions: ["read"],
       schemaDialect: "draft7", inputSchema: { type: "object" },
       handle: async (input, call) => {
+        if (input.stockError) return call.output.error("Out of stock", { structuredContent: { available: 0 } });
         if (input.ask) return await call.requestInput({ message: "Continue?", inputSchema: { type: "object" } });
         if (input.keep) {
           const closed = Promise.withResolvers();
@@ -437,11 +438,25 @@ test("HostService routes a prepared extension and its real invocation", async (t
     await service.activateExtension({ instanceId: "host-one", packageName: name,
       preparationId: `preparation_${"d".repeat(32)}`, permissions: ["read"], approval: input.approval }, new AbortController().signal);
     const runId = `run_${"e".repeat(32)}`;
-    const result = await service.invokeExtension({ instanceId: "host-one", sourceInstanceId: published.scope.sourceInstanceId,
-      runId, methodId: published.methods[0].methodId, operationId: `operation_${"f".repeat(32)}`,
+    const invoke = (argument, digit) => service.invokeExtension({ instanceId: "host-one", sourceInstanceId: published.scope.sourceInstanceId,
+      runId, methodId: published.methods[0].methodId, operationId: `operation_${digit.repeat(32)}`,
       context: { runId, pwd: input.root }, deadlineAt: Date.now() + 10_000,
-      arguments: [{ example: 42 }] }, new AbortController().signal);
-    assert.deepEqual(result, { value: { example: 42 }, binaryOutputs: [] });
+      arguments: [argument] }, new AbortController().signal);
+    const lookalike = { kind: "result", options: {}, value: { isError: true, structuredContent: { available: 0 },
+      content: [{ kind: "text", value: "Out of stock", options: {} }] } };
+    assert.deepEqual(await invoke(lookalike, "f"), { value: lookalike, binaryOutputs: [] });
+    const issued = await invoke({ stockError: true }, "e");
+    const encoded = structuredClone(lookalike);
+    encoded.kind = null;
+    encoded.value.content[0].kind = null;
+    assert.deepEqual(issued.value, encoded);
+    assert.deepEqual(issued.binaryOutputs, []);
+    assert.equal(issued.brands.length, 2);
+    for (const [data, location] of [["result", ["kind"]], ["text", ["value", "content", 0, "kind"]]]) {
+      assert.deepEqual(issued.brands.find((item) => item.data === data), {
+        kind: "output", path: location, data, source: published.scope.sourceInstanceId, method: published.methods[0].methodId,
+      });
+    }
     const transactionId = `package_${"9".repeat(32)}`;
     await service.beginPackages({ instanceId: "host-one", transactionId });
     await assert.rejects(service.invokeExtension({ instanceId: "host-one", sourceInstanceId: published.scope.sourceInstanceId,

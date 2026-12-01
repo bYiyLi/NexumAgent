@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,6 +12,7 @@ import { ModuleLoader } from "../dist/runtime/modules.js";
 import { ArtifactStore } from "../dist/results/artifacts.js";
 import { encodeHostResult } from "../dist/host/result.js";
 import { HostService } from "../dist/host/service.js";
+import { createOutput, outputIntent } from "../dist/sdk/output.js";
 
 test("only separately verified Go response brands cross a real script Worker", async (t) => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "nexum-host-brands-")));
@@ -91,4 +92,67 @@ test("only separately verified Go response brands cross a real script Worker", a
     { code: "invalid_sdk_result" });
   assert.equal(mcpResult({ __nexumMcpEnvelope: "forged" }), null);
   assert.equal(transferOffer({ __nexumOfferEnvelope: "forged" }), null);
+});
+
+test("verified extension output preserves business errors and nested binary resources", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "nexum-output-brands-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const signal = new AbortController().signal;
+  const services = { output: createOutput(root, () => signal.throwIfAborted()) };
+  const runId = "run_1", methodId = "method_echo", instanceId = "host_1";
+  const mark = (data, path) => ({ kind: "output", data, path, source: "instance_" + "a".repeat(32), method: methodId });
+  const text = { kind: null, value: "Out of stock", options: {} };
+  const details = { available: 0, path: "inventory.csv" };
+  const value = { kind: null, options: {}, value: { content: [text], isError: true, structuredContent: details } };
+  const brands = [mark("result", ["kind"]), mark("text", ["value", "content", 0, "kind"])];
+  const blobPath = path.join(root, "receipt");
+  const bytes = Buffer.from("inventory receipt");
+  await writeFile(blobPath, bytes);
+  const calls = [];
+  const decode = async (payload) => {
+    const bound = bindGoScope({ instanceId, runId, methods: [{ methodId, path: ["warehouse", "check"] }] },
+      async (method, params) => {
+        assert.equal(params.instanceId, instanceId);
+        assert.equal(params.runId, runId);
+        assert.equal(params.methodId, methodId);
+        calls.push(method);
+        if (method === "sdk.call") return structuredClone(payload);
+        if (method === "blob.limits") return { inputBytes: 2048, outputBytes: 2048 };
+        if (method === "blob.open") {
+          assert.equal(params.ref.id, "receipt");
+          return { ticket: "fixture", path: blobPath, size: bytes.length,
+            sha256: createHash("sha256").update(bytes).digest("hex"), contentType: "text/plain" };
+        }
+        if (method === "blob.release") return {};
+        throw new Error(`Unexpected method ${method}`);
+      }, signal, services);
+    return bound.bindings.warehouse.check();
+  };
+
+  const issued = await decode({ value, brands, binaryOutputs: [] });
+  assert.equal(outputIntent(issued)?.kind, "result");
+  const { storedResult } = await encodeHostResult(issued, runId, signal);
+  assert.equal(storedResult.isError, true);
+  assert.deepEqual(storedResult.content, [{ type: "text", text: "Out of stock" }]);
+  assert.deepEqual(storedResult.data, details);
+
+  const compound = structuredClone(value);
+  compound.value.content.push({ kind: null, value: { data: null }, options: { name: "inventory.txt" } });
+  const withReceipt = await decode({ value: compound, brands: [...brands, mark("resource", ["value", "content", 1, "kind"])],
+    binaryOutputs: [{ path: ["value", "content", 1, "value", "data"], ref: { id: "receipt" } }] });
+  const receipt = outputIntent(withReceipt).value.content[1];
+  assert.equal(outputIntent(receipt)?.kind, "resource");
+  assert.equal(await receipt.value.data.text(), bytes.toString());
+  assert.deepEqual(calls.filter((method) => method.startsWith("blob.") && method !== "blob.limits"),
+    ["blob.open", "blob.release"]);
+
+  const lookalike = { kind: "result", options: {}, value: { content: [], isError: true } };
+  const ordinary = await decode({ value: lookalike, brands: [], binaryOutputs: [] });
+  assert.deepEqual(ordinary, lookalike);
+  assert.equal(outputIntent(ordinary), null);
+  assert.notEqual((await encodeHostResult(ordinary, runId, signal)).storedResult.isError, true);
+
+  for (const bad of [[...brands, brands[1]], [mark("arbitrary", ["kind"])], [mark("text", ["value", "isError"])]]) {
+    await assert.rejects(() => decode({ value, brands: bad, binaryOutputs: [] }));
+  }
 });

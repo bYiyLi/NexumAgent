@@ -5,6 +5,7 @@ import { open } from "node:fs/promises";
 import { types } from "node:util";
 import { canonicalJson, isPlainRecord } from "../contracts/json.js";
 import { requireCondition } from "../contracts/errors.js";
+import { outputIntent, type OutputIntent } from "../sdk/output.js";
 import { snapshotBlob } from "../results/artifacts.js";
 
 const maximumLimit = 2_147_483_647;
@@ -149,7 +150,9 @@ async function upload(snapshot: BinarySnapshot,
 }
 
 export async function encodeGoArguments(args: readonly unknown[], scope: Scope,
-  call: Call, signal: AbortSignal): Promise<{ arguments: unknown; binaryInputs: BinaryItem[] }> {
+  call: Call, signal: AbortSignal,
+  recordOutput?: (path: Path, kind: OutputIntent["kind"]) => void,
+): Promise<{ arguments: unknown; binaryInputs: BinaryItem[] }> {
   const binaryInputs: BinaryItem[] = [];
   const snapshots: { path: (string | number)[]; source: NonNullable<ReturnType<typeof nativeBlob>> }[] = [];
   const active = new Set<object>();
@@ -180,10 +183,18 @@ export async function encodeGoArguments(args: readonly unknown[], scope: Scope,
         return output;
       }
       const output: Record<string, unknown> = Object.create(null);
+      const issued = recordOutput && outputIntent(value);
       for (const key of Object.keys(value)) {
         const descriptor = Object.getOwnPropertyDescriptor(value, key);
         requireCondition(descriptor && "value" in descriptor, "invalid_json", "SDK argument accessors are not supported.");
-        output[key] = visit(descriptor.value, [...path, key], depth + 1);
+        if (issued && key === "kind") {
+          // Only the trusted Registry can identify an issued intent. Keep its
+          // payload in Value so every nested binary follows the usual blob path.
+          recordOutput!([...path, key], issued.kind);
+          output[key] = null;
+        } else {
+          output[key] = visit(descriptor.value, [...path, key], depth + 1);
+        }
       }
       return output;
     } finally { active.delete(value); }

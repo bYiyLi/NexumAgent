@@ -253,11 +253,17 @@ async function start(): Promise<void> {
             }
             requireCondition(typeof target === "function", "extension_unavailable", "The extension method is unavailable.");
             const result = await Reflect.apply(target, undefined, args);
-            const encoded = await encodeGoArguments([result ?? null], binaryScope, call, runSignal);
+            const brands: { path: readonly (string | number)[]; kind: "output"; data: string; source: string; method: string }[] = [];
+            const source = owner.scope().sourceInstanceId;
+            const encoded = await encodeGoArguments([result ?? null], binaryScope, call, runSignal, (path, kind) => {
+              requireCondition(brands.length < 128 && path.length <= 33, "data_too_large", "The extension output exceeds its brand budget.");
+              brands.push({ path: path.slice(1), kind: "output", data: kind, source, method: method.methodId });
+            });
             requireCondition(Array.isArray(encoded.arguments) && encoded.arguments.length === 1,
               "invalid_sdk_result", "The extension result could not be encoded.");
             parent.postMessage({ type: "invoked", id, result: { value: encoded.arguments[0],
-              binaryOutputs: encoded.binaryInputs.map((item) => ({ ...item, path: item.path.slice(1) })) } });
+              binaryOutputs: encoded.binaryInputs.map((item) => ({ ...item, path: item.path.slice(1) })),
+              ...(brands.length ? { brands } : {}) } });
           } catch (cause) {
             parent.postMessage({ type: "invoked", id, error: retainErrorData(root,"extension",cause,safeErrorData(cause,
               { code: "extension_invocation_failed", message: "The extension operation failed." })) });

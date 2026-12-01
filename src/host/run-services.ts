@@ -1,3 +1,4 @@
+import { createOutput } from "../sdk/output.js";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
@@ -64,7 +65,7 @@ export function createRunServices(root: string, agentId: string, instanceId: str
       "transfer_not_authorized", "The transfer result belongs to another Run."); } });
   return { bindings: {},
     readResource: (plan, methodId) => resolveResourceRead(plan, { ...scope, methodId }, call, signal, context.pwd as string),
-    brands: { offers, transferScope, authorizeMcp: (source) => source.agentId === agentId && source.profileRoot === root && !signal.aborted },
+    brands: { output: createOutput(context.pwd, assertCurrent), offers, transferScope, authorizeMcp: (source) => source.agentId === agentId && source.profileRoot === root && !signal.aborted },
     result: { artifacts, offers, async stageResult(bytes) {
       const prepared = await rpc("blob.prepare", { methodId, size: bytes.length, kind: "buffer" });
       requireCondition(isPlainRecord(prepared) && typeof prepared.ticket === "string" &&
