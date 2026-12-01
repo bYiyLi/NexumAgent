@@ -50,6 +50,14 @@ func checkTargetArtifactCache(t *testing.T, target *isolatedLocalRuntime, temp s
 	name := "nexum-agent-" + target.identity.Platform + "-" + target.identity.Arch
 	if runtime.GOOS == "windows" {
 		name += ".exe"
+		target.onRun = func(command environment.Command, result environment.Result, err error) {
+			if command.Program == "powershell.exe" && len(command.Args) > 0 {
+				last := command.Args[len(command.Args)-1]
+				if strings.Contains(last, "ComputeHash") || strings.Contains(last, "ScriptBlock]::Create") {
+					t.Logf("Windows artifact helper: exit=%d known=%t truncated=%t stdout=%q stderr=%q error=%v", result.ExitCode, result.OutcomeKnown, result.Truncated, result.Stdout, result.Stderr, err)
+				}
+			}
+		}
 	}
 	target.denyRead = name
 	var mu sync.Mutex
@@ -90,14 +98,15 @@ func checkTargetArtifactCache(t *testing.T, target *isolatedLocalRuntime, temp s
 			t.Fatalf("artifact GETs = %d, want %d", gets, want)
 		}
 	}
-	acquire := func(mode string) string {
+	acquire := func(phase, mode string) string {
 		t.Helper()
 		gotVersion, path, cleanup, err := stageVerifiedNativeRelease(ctx, target, server.URL, "development", mode, nil)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", phase, err)
 		}
 		defer cleanup()
-		if gotVersion != version || !strings.HasPrefix(path, target.identity.Home+string(os.PathSeparator)) {
+		relative, relativeErr := filepath.Rel(target.identity.Home, filepath.FromSlash(path))
+		if gotVersion != version || relativeErr != nil || !strings.HasPrefix(relative, ".nexum-desktop-install-") {
 			t.Fatalf("unexpected staging: version = %q, path = %q", gotVersion, path)
 		}
 		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, body) {
@@ -106,7 +115,7 @@ func checkTargetArtifactCache(t *testing.T, target *isolatedLocalRuntime, temp s
 		return path
 	}
 
-	first := acquire("repair")
+	first := acquire("cold", "repair")
 	assertGETs(1)
 	if _, err := os.Stat(first); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stage was not cleaned up: %v", err)
@@ -116,7 +125,7 @@ func checkTargetArtifactCache(t *testing.T, target *isolatedLocalRuntime, temp s
 		t.Fatalf("expected one persistent slot, got %v, %v", slots, err)
 	}
 	slot := slots[0]
-	second := acquire("install")
+	second := acquire("warm", "install")
 	assertGETs(1)
 	if first == second {
 		t.Fatal("cache hit reused the prior installation stage")
@@ -140,14 +149,14 @@ func checkTargetArtifactCache(t *testing.T, target *isolatedLocalRuntime, temp s
 	mu.Lock()
 	interrupted = false
 	mu.Unlock()
-	acquire("repair")
+	acquire("new-version", "repair")
 	assertGETs(3)
 	if err := os.WriteFile(slot, bytes.Repeat([]byte{'z'}, len(body)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	acquire("repair")
+	acquire("corrupt-cache", "repair")
 	assertGETs(4)
-	acquire("repair")
+	acquire("recovered-cache", "repair")
 	assertGETs(4)
 }
 

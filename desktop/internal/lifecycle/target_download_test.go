@@ -26,6 +26,7 @@ type isolatedLocalRuntime struct {
 	identity  environment.Identity
 	interrupt bool
 	denyRead  string
+	onRun     func(environment.Command, environment.Result, error)
 }
 
 func (r *isolatedLocalRuntime) Identity() environment.Identity { return r.identity }
@@ -41,7 +42,11 @@ func (r *isolatedLocalRuntime) Run(ctx context.Context, command environment.Comm
 	if r.interrupt && command.Program == "curl" {
 		return environment.Result{Started: true}, environment.ErrUnknownOutcome
 	}
-	return r.Runtime.Run(ctx, command)
+	result, err := r.Runtime.Run(ctx, command)
+	if r.onRun != nil {
+		r.onRun(command, result, err)
+	}
+	return result, err
 }
 
 func localTarget(t *testing.T) *isolatedLocalRuntime {

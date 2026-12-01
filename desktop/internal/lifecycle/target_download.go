@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -214,7 +215,20 @@ func verifyTargetArtifact(ctx context.Context, rt environment.Runtime, path stri
 	case "linux":
 		command = environment.Command{Program: "sha256sum", Args: []string{"--", path}}
 	case "windows":
-		command = environment.Command{Program: "powershell.exe", Args: []string{"-NoProfile", "-NonInteractive", "-Command", "(Get-FileHash -Algorithm SHA256 -LiteralPath " + psLiteral(path) + ").Hash"}}
+		// Keep the target filename out of the Windows command line and write
+		// the digest directly to stdout as ASCII, independent of PS formatting.
+		command = environment.Command{
+			Program: "powershell.exe",
+			Args: []string{"-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop';
+$path=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()));
+$sha=[Security.Cryptography.SHA256]::Create();
+try {
+  $inputFile=[IO.File]::OpenRead($path);
+  try { [Console]::WriteLine(([BitConverter]::ToString($sha.ComputeHash($inputFile))).Replace('-','')) }
+  finally { $inputFile.Dispose() }
+} finally { $sha.Dispose() }`},
+			Stdin: strings.NewReader(base64.StdEncoding.EncodeToString([]byte(path))),
+		}
 	default:
 		return errors.New("repair_artifact_unverified")
 	}
