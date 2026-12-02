@@ -69,6 +69,7 @@ export function createAndroidExtension(
     methods[name] = {
       description,
       callStyle: "input-object",
+      path: name.split("."),
       permissions,
       inputSchema: schema,
       schemaDialect: "draft7",

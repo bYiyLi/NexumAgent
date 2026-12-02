@@ -147,6 +147,9 @@ test("actual Android factory prepares, publishes and disables through Registry w
     assert.ok(
       handle.methods.some((method) => method.name === "events.subscribe"),
     );
+    for (const method of handle.methods)
+      assert.deepEqual(method.path, method.name.split("."),
+        `The published SDK path must expose nested android.${method.name}`);
     assert.equal(Object.keys(handle.eventTypes).length, 19);
     assert.equal(
       store.resources.size,
