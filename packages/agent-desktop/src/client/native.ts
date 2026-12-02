@@ -37,7 +37,7 @@ export function createNativeSDK(command: (input: { command: "native"; native: Na
     }
     if (!result.envelope.ok) throw new DesktopNativeError(result.envelope.error ?? {});
     const value = result.envelope.data?.value;
-    if ((method === "screenshot" || method === "screenshotWindowExact") && wrapped.content && value && typeof value === "object") {
+    if ((method === "screenshot" || method === "screenshotWindowExact" || method === "traceExport") && wrapped.content && value && typeof value === "object") {
       return { ...value, content: wrapped.content } as SDKResults[K];
     }
     return value as SDKResults[K];

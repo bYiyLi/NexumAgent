@@ -152,3 +152,15 @@ test("Native Host Output wrappers retain upstream business errors", async () => 
   }, options: {} }));
   await assert.rejects(native.screenshots.capture({}), cause => cause instanceof DesktopNativeError && cause.error === error);
 });
+
+test("Native Trace export retains file Output together with its original envelope", async () => {
+  const content = [{ kind: "resource_link", value: { data: new Uint8Array([60, 104, 116, 109, 108, 62]), mimeType: "text/html", name: "trace.html" }, options: {} }];
+  const trace = { version: "2.7", command: "trace", ok: true, data: { exported: true } };
+  const native = createNativeSDK(async () => ({ kind: "result", value: {
+    content, structuredContent: { kind: "envelope", envelope: { command: "native", ok: true, data: { value: trace } } },
+  }, options: {} }));
+  const exported = await native.trace.export({ outPath: "/tmp/trace.html" });
+  assert.deepEqual(exported, { ...trace, content });
+  assert.strictEqual(exported.content, content);
+  assert.equal(Object.hasOwn(trace, "content"), false);
+});
