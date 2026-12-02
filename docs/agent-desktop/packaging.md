@@ -53,3 +53,13 @@ Agent Desktop 的发布选择只发布本包 next 候选。`npm-release.mjs` 和
 保留上游 Apache-2.0 LICENSE/NOTICE、Koffi MIT 与运行依赖的第三方声明。生成清单按真实目标的依赖闭包汇总，记录来源和 License 文本 Hash。
 
 Library/Helper 做文件格式、架构、依赖、大小和 SHA-256 校验。生产制品不包含 panic-injection 测试符号。平台签名以实际证据声明，发行记录保留准确源提交、Patch 与制品身份。
+
+
+## 6. 当前构建与发布结果
+
+提交 `d89657aa155387701e5614f6181bfa9e06ca1f3f` 的四目标 CI Run 46844904892 已全部成功。Windows x64/arm64 的包检查各 23/23 passed，Mac x64/arm64 各 22 passed、1 项 Windows ACL 条件跳过，各目标真实 Native runner 均 5/5 passed，Native API 纯逻辑测试为 8 项。[四目标 CI](https://github.com/bYiyLi/NexumAgent/actions/runs/46844904892)
+
+四目标 CI 资产已下载、merge/verify 成功，本地 `@nexum-hub/agent-desktop@0.0.1` 真实候选 tarball 校验通过，共 60 个文件，状态为 prepared。npm next 发布/Registry 回读、Dev 安装更新移除及 ChatGPT 联验尚待完成。Windows 真机验收继续 deferred。
+
+
+候选包校验日志为 `nexum-phase57-four-target-pack-verify.log`，SHA-256 为 `f956aba2b0ae7bcec79b86b8f53e9fb18e32eb468661d7ec2a5466f47403d65b`。该本地候选尚未发布。默认 cursor 的后续源码变更尚待新提交，四目标 CI 的已通过身份仍是 d89657aa，不能据此声明新默认源码已经过四目标 CI。

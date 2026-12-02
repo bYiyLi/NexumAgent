@@ -1,6 +1,6 @@
 # Nexum Agent Desktop
 
-状态为**实施和验收中**。当前先完成 Mac 实测，Windows 代码与 CI 构建继续，真机测试因暂无设备按用户决定延期。当前代码包含共享 Rust Runtime、平台 Helper、Node Worker 与可选扩展。逐项结果由 [Phase 57 开发计划](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md) 记录。
+状态为**实施和验收中**。当前先完成 Mac 实测，Windows 代码与 CI 构建继续，真机测试因暂无设备按用户决定延期。四目标构建与原生 CI 已通过，真实用户桌面和交付验收仍按逐项状态推进。当前代码包含共享 Rust Runtime、平台 Helper、Node Worker 与可选扩展。逐项结果由 [Phase 57 开发计划](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md) 记录。
 
 Nexum Agent Desktop 将上游 Rust 桌面控制引擎通过 Koffi 接入现有 Node Host。AI 在受管 Run 中观察用户真实设备的桌面、定位控件、执行动作、等待并核对结果，使用现有 Output/Transfer 交付截图、Trace 和文件。
 
@@ -57,4 +57,7 @@ Extension Worker 的 JS `process.env` 修改不能替代父进程环境。macOS 
 
 ## 4. AI 可视光标
 
-Mac/Windows 复用上游 Session Cursor Overlay 显示 AI 动作目标、label、点击 ripple 和目标 highlight。Headless 默认通过平台可访问性语义执行，保留用户系统指针与前台应用。展示配置使用现有显式入口，显示、动作效果、不干扰性和 Helper 回收分别验收。当前 Mac 后台控件动作、系统指针/前台稳定性、显示器/窗口 PNG、Overlay 配置颜色像素和对应 Helper 启动/退出检查通过。最新 Headless 场景为 68 passed、30 blocked，物理模式和完整参数范围继续逐项验收。
+Mac/Windows 复用上游 Session Cursor Overlay 显示 AI 动作目标、label、点击 ripple 和目标 highlight。Headless 默认通过平台可访问性语义执行，保留用户系统指针与前台应用。默认受管 Session 开启展示，沿现有 disable 可关闭，显示、动作效果、不干扰性和 Helper 回收分别验收。当前 Mac 后台控件动作、系统指针/前台稳定性、显示器/窗口 PNG、Overlay 配置颜色像素和对应 Helper 启动/退出检查通过。最新 Headless 场景为 68 passed、30 blocked，物理模式和完整参数范围继续逐项验收。
+
+
+当前四目标 CI 对提交 `d89657aa155387701e5614f6181bfa9e06ca1f3f` 全通过，Windows 真机验收仍 deferred。四目标本地 0.0.1 候选包已汇总校验，60 个文件，处于 prepared。npm next、Dev 与 ChatGPT 联验尚待交付，Phase 保持 in_progress。[四目标 CI](https://github.com/bYiyLi/NexumAgent/actions/runs/46844904892)

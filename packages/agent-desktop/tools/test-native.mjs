@@ -10,7 +10,7 @@ const state = join(home, "state");
 try {
   await protectWindowsPath(home, true);
   await mkdir(state, { mode: 0o700 });
-  const result = spawnSync(process.execPath, ["--test", fileURLToPath(new URL("../test/native.acceptance.mjs", import.meta.url)), fileURLToPath(new URL("../test/native-api.acceptance.mjs", import.meta.url))], {
+  const result = spawnSync(process.execPath, ["--test", "--test-concurrency=1", fileURLToPath(new URL("../test/native.acceptance.mjs", import.meta.url)), fileURLToPath(new URL("../test/native-api.acceptance.mjs", import.meta.url))], {
     env: { ...process.env, AGENT_DESKTOP_HOME: join(state, "desktop") }, stdio: "inherit", timeout: 120_000,
   });
   if (result.error) throw result.error;

@@ -8585,7 +8585,13 @@
       "abi": "Mach-O dylib",
       "nativeHelper": [
         "agent-desktop helper: permission prompt/guide and cursor overlay"
-      ]
+      ],
+      "ciVerification": {
+        "runId": 46844904892,
+        "jobId": 143334595317,
+        "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+        "conclusion": "success"
+      }
     },
     {
       "target": "darwin-x64",
@@ -8595,7 +8601,13 @@
       "abi": "Mach-O dylib",
       "nativeHelper": [
         "agent-desktop helper: permission prompt/guide and cursor overlay"
-      ]
+      ],
+      "ciVerification": {
+        "runId": 46844904892,
+        "jobId": 143334594819,
+        "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+        "conclusion": "success"
+      }
     },
     {
       "target": "win32-arm64",
@@ -8605,7 +8617,13 @@
       "abi": "PE DLL",
       "nativeHelper": [
         "agent-desktop.exe helper: cursor overlay"
-      ]
+      ],
+      "ciVerification": {
+        "runId": 46844904892,
+        "jobId": 143334595243,
+        "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+        "conclusion": "success"
+      }
     },
     {
       "target": "win32-x64",
@@ -8615,7 +8633,13 @@
       "abi": "PE DLL",
       "nativeHelper": [
         "agent-desktop.exe helper: cursor overlay"
-      ]
+      ],
+      "ciVerification": {
+        "runId": 46844904892,
+        "jobId": 143334595166,
+        "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+        "conclusion": "success"
+      }
     }
   ],
   "scope": {
@@ -8640,7 +8664,7 @@
       }
     ],
     "acceptance": "纳入范围的每项上游能力、子命令、行为参数与模式分别在四目标真实验证，平台限制保留固定源码或实际上游结果证据",
-    "cursorPresentation": "复用上游 Session Overlay；显式启用 label/ripple/highlight，默认 Headless 保持用户系统指针与前台，物理输入沿上游显式 Headed 合同"
+    "cursorPresentation": "默认 Extension-owned Session 使用 cursor=true/no-trace，复用上游 Overlay 显示 label/ripple/highlight，保持 Headless；现有 disable 可关闭，显式 Session 沿上游参数"
   },
   "acceptanceContract": {
     "schemaSource": "packages/agent-desktop/src/client/commands.generated.json",
@@ -9408,5 +9432,135 @@
         "caseId": "native.fixture-lifecycle"
       }
     }
-  ]
+  ],
+  "ciVerification": {
+    "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+    "runId": 46844904892,
+    "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46844904892",
+    "status": "completed",
+    "conclusion": "success",
+    "nativeApiUnitTests": 8,
+    "targets": {
+      "darwin-x64": {
+        "jobId": 143334594819,
+        "status": "completed",
+        "conclusion": "success",
+        "package": {
+          "total": 23,
+          "passed": 22,
+          "failed": 0,
+          "skipped": 1
+        },
+        "nativeRunner": {
+          "total": 5,
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "win32-x64": {
+        "jobId": 143334595166,
+        "status": "completed",
+        "conclusion": "success",
+        "package": {
+          "total": 23,
+          "passed": 23,
+          "failed": 0,
+          "skipped": 0
+        },
+        "nativeRunner": {
+          "total": 5,
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "win32-arm64": {
+        "jobId": 143334595243,
+        "status": "completed",
+        "conclusion": "success",
+        "package": {
+          "total": 23,
+          "passed": 23,
+          "failed": 0,
+          "skipped": 0
+        },
+        "nativeRunner": {
+          "total": 5,
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "darwin-arm64": {
+        "jobId": 143334595317,
+        "status": "completed",
+        "conclusion": "success",
+        "package": {
+          "total": 23,
+          "passed": 22,
+          "failed": 0,
+          "skipped": 1
+        },
+        "nativeRunner": {
+          "total": 5,
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        }
+      }
+    },
+    "scope": "构建、符号/布局与真实原生生命周期等 runner 检查，真实用户桌面保持逐命令 acceptance 状态"
+  },
+  "deliveryStatus": {
+    "phase": "in_progress",
+    "macDesktop": "partial",
+    "windowsDesktop": "deferred",
+    "fourTargetCi": "passed",
+    "npmNext": "pending",
+    "devLifecycle": "pending",
+    "chatgptAcceptance": "pending",
+    "fourTargetPack": "prepared"
+  },
+  "defaultSession": {
+    "cursor": true,
+    "no_trace": true,
+    "inputPolicy": "headless",
+    "regression": "passed",
+    "note": "真实 Native runner 5/5 passed、0 skipped，约2160ms；单并发核对默认cursor/no-trace、显式disable保持、end后重建默认及dispose结束",
+    "proof": {
+      "sourceCommit": null,
+      "sourceIdentityNote": "默认 cursor 后续源码变更尚待新提交，四目标 CI 仍绑定 d89657aa",
+      "runner": "tools/test-native.mjs --test-concurrency=1",
+      "test": "Extension default Session enables the presentation cursor, preserves explicit disable, and closes",
+      "total": 5,
+      "passed": 5,
+      "skipped": 0,
+      "durationMsApprox": 2160,
+      "checks": [
+        "session.json trace off",
+        "session.json cursor_overlay.enabled true",
+        "explicit disable survives status",
+        "end then status recreates default cursor Session",
+        "dispose writes replacement Session ended_at"
+      ]
+    }
+  },
+  "packVerification": {
+    "state": "prepared",
+    "package": "@nexum-hub/agent-desktop",
+    "version": "0.0.1",
+    "fileCount": 60,
+    "assetMerge": "passed",
+    "assetVerify": "passed",
+    "tarballVerify": "passed",
+    "published": false,
+    "sourceCommit": null,
+    "nativeAssetsCiRunId": 46844904892,
+    "nativeAssetsSourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+    "proof": {
+      "log": "nexum-phase57-four-target-pack-verify.log",
+      "logSha256": "f956aba2b0ae7bcec79b86b8f53e9fb18e32eb468661d7ec2a5466f47403d65b"
+    }
+  }
 }

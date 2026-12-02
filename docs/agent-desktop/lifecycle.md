@@ -11,7 +11,7 @@
 | AdAdapter | 单个 Native Worker + Session | 选定 Session 后 | Session 结束、Worker/Extension 退出 |
 | Native Handle | 创建它的 Native Worker | findExact/resolve | 同 Worker 释放或 Adapter 销毁 |
 | Session | Agent Desktop State Root | 默认 Session 启动或用户显式 start | 显式 end / GC |
-| Cursor Overlay Helper | 上游 Platform Adapter | 用户显式启用 Overlay | Overlay disable、Session end、Helper 故障 |
+| Cursor Overlay Helper | 上游 Platform Adapter | 默认受管 Session 开启 cursor 后首个需要显示的动作，或显式启用 Overlay | Overlay disable、Session end、Helper 故障 |
 | macOS Permission Helper | 上游 Platform Adapter | 用户显式 request/guide | 请求完成或超时 |
 | Native Library/Helper 文件 | npm 包 | package install | package remove/update（按通用维护流程） |
 
@@ -27,7 +27,7 @@ Worker 和 Helper 都不属于新的独立 Daemon。Native Worker 是 Node Host 
 6. 调用 `ad_set_helper_directory` 配置 Helper-only binaries 目录；设置必须发生在创建 Adapter 之前，且进程内不可切换。
 7. 通过 `host.resources.register` 先登记冷 Runtime ManagedResource，使初始化失败也沿公共资源流程回收。
 8. 启动初始 2 个 Native Worker。每个 Worker 在线程内加载 Koffi 与 Native Library，检查 `ad_abi_version() == 7`，执行幂等 ABI 检查 `ad_init(7)`，并验证所有被使用 struct 的 Size Getter。
-9. 每个 Worker 先创建 stateless Adapter，启动默认 no-trace Session 后按需创建 Session-bound Adapter，绑定可信 Agent ID。
+9. 每个 Worker 先创建 stateless Adapter，启动默认 cursor=true/no-trace Session 后按需创建 Session-bound Adapter，绑定可信 Agent ID。
 10. Worker 向 Runtime 回报 ready；所有必需 Worker、Adapter 和 Helper 配置均就绪后，才注册/发布 Extension 方法表。
 11. Resource 的 `closed` 只在 Native Worker、Adapter、Session 资源和本包 Helper 确实关闭后完成。
 
@@ -35,7 +35,7 @@ Worker 和 Helper 都不属于新的独立 Daemon。Native Worker 是 Node Host 
 
 ## 3. Session 与 Agent 身份
 
-- 默认创建一个 Extension-owned Session，供该 Agent Profile 的后续 Run 复用。
+- 默认创建 cursor=true、no-trace 的 Extension-owned Session，供该 Agent Profile 的后续 Run 复用。用户可通过现有 Overlay disable 关闭显示。
 - Session ID 是 Snapshot Refmap/Trace 的命名空间；不跨 Agent Profile 共享。
 - Extension 可通过 `session start/list/end/gc` 管理其他 Session；显式 sessionId 只能访问当前 `AGENT_DESKTOP_HOME` 下的 Session。
 - `agentId` 从可信 `host.context.agentId` 读取；AI 输入不允许覆盖。

@@ -105,7 +105,7 @@ test("cancellation distinguishes queued work and real native dispatch", async t 
   assert.equal(data(await run(pool, "version")).version, "1.4.0");
 });
 
-test("Extension factory binds trusted context and closes its actual Session", async () => {
+test("Extension default Session enables the presentation cursor, preserves explicit disable, and closes", async () => {
   const controller = new AbortController();
   let resource;
   const extension = await createExtension({
@@ -123,10 +123,29 @@ test("Extension factory binds trusted context and closes its actual Session", as
     const sessions = data(await extension.methods.command.handle({ command: "session", args: { action: "list" } }, call)).sessions;
     const running = sessions.filter(item => item.ended_at === null);
     assert.equal(running.length, 1);
+    const initialId = running[0].session_id;
+    const manifest = id => readFile(stateRoot + "/sessions/" + id + "/session.json", "utf8").then(JSON.parse);
+    const initial = await manifest(initialId);
+    assert.equal(initial.trace, "off");
+    assert.equal(initial.cursor_overlay.enabled, true);
+
+    data(await extension.methods.command.handle({ command: "cursor-overlay", args: { action: "disable" } }, call));
+    data(await extension.methods.command.handle({ command: "status" }, call));
+    assert.notEqual((await manifest(initialId)).cursor_overlay?.enabled, true);
+
+    data(await extension.methods.command.handle({ command: "session", args: { action: "end", id: initialId } }, call));
+    data(await extension.methods.command.handle({ command: "status" }, call));
+    const recreated = data(await extension.methods.command.handle({ command: "session", args: { action: "list" } }, call)).sessions
+      .filter(item => item.ended_at === null);
+    assert.equal(recreated.length, 1);
+    assert.notEqual(recreated[0].session_id, initialId);
+    const replacement = await manifest(recreated[0].session_id);
+    assert.equal(replacement.trace, "off");
+    assert.equal(replacement.cursor_overlay.enabled, true);
+
     await extension.dispose();
     await resource.closed;
-    const manifest = JSON.parse(await readFile(stateRoot + "/sessions/" + running[0].session_id + "/session.json", "utf8"));
-    assert.equal(typeof manifest.ended_at, "number");
+    assert.equal(typeof (await manifest(recreated[0].session_id)).ended_at, "number");
   } finally {
     await extension.dispose();
   }

@@ -22,3 +22,6 @@ Nexum 提供除 Sandbox 虚拟桌面外的 60 个上游命令入口。低层 com
 4. 在隔离 Development Profile 完成逐项真实桌面、生命周期与 ChatGPT 联验，再回填能力矩阵。
 
 [控制技能](skills/desktop-control/SKILL.md) · [能力与验收设计](../../docs/agent-desktop/README.md)
+
+
+当前四目标原生 CI 已通过，四目标本地 0.0.1 候选 tarball 的 60 文件检查通过。npm next、Dev 生命周期和 ChatGPT 联验尚待交付。默认受管 Session 开启 AI 可视光标并保持 no-trace/Headless，用户可沿现有 Overlay disable 关闭显示。显式 Session 配置继续按上游参数执行。

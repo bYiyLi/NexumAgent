@@ -52,7 +52,7 @@ export class DesktopRuntime implements ManagedResource {
       return id;
     };
     try {
-      const result = await this.#pool!.execute({ command: "session", args: { action: "start", no_trace: true } },
+      const result = await this.#pool!.execute({ command: "session", args: { action: "start", no_trace: true, cursor: true } },
         null, deadline, signal);
       const id = record(result);
       if (!id) throw new Error("Could not establish the Agent Desktop default Session");

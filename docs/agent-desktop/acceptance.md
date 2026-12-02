@@ -79,3 +79,10 @@ Mac/Windows 复用上游 Overlay，分别验证 label、动作目标位置、rip
 当前 Mac arm64 最新完整 Headless 报告 `nexum-phase57-mac-headless-final.json` 中，后台点击不干扰、显示器/窗口 PNG、Overlay 颜色像素、实际 Helper 启动/退出均通过。目标区域配置颜色像素从基线 0 增至 446，动作后控件状态发生预期变化，物理指针与前台 PID 保持相同。全部 label/ripple/highlight 外观参数与不同遮挡条件仍需逐项验收。Windows 真机专项依用户决定延期。
 
 该报告共 98 项场景，68 passed、30 blocked、0 failed。60 个命令的已执行场景汇总为 33 passed、27 blocked。参数/模式完整门槛继续保持 pending，blocked 包括当前用户正在使用桌面的物理输入与前台操作、剪贴板、系统界面与通知正向场景。
+
+
+## 8. 当前门禁与剩余交付
+
+提交 `d89657aa155387701e5614f6181bfa9e06ca1f3f` 的 CI Run 46844904892 四目标全部 completed/success。Windows 包检查各 23/23 passed，Mac 各 22 passed、1 项 Windows ACL 条件跳过，各目标真实 Native runner 5/5 passed，Native API 纯逻辑测试 8 项。[四目标 CI](https://github.com/bYiyLi/NexumAgent/actions/runs/46844904892)
+
+Mac Headless 实际场景为 33 个命令 passed、27 blocked，Windows 真机 deferred。默认开启变更已通过真实 Native runner 回归，5/5 passed、0 skipped，约 2160ms。session.json 证实 trace=off、cursor_overlay.enabled=true，显式 disable 后 status 保持关闭，end 后 status 重建开启 cursor 的默认 Session，dispose 后新 Session 已有 ended_at。此前真实 Overlay 报告使用显式 cursor，默认初始化回归单独记录。四目标本地 0.0.1 候选 tarball 已通过 merge/verify 与 60 文件检查，处于 prepared。npm next、Dev 维护生命周期和 Chrome ChatGPT 联验尚待交付。整体 Phase 仍为 in_progress。

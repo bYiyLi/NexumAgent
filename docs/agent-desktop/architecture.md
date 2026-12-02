@@ -46,7 +46,7 @@ Koffi 3.3.8 是扩展直接依赖。每个 Native Worker 同步调用本线程�
 
 ## 4. Session 与 Run 输入
 
-Extension 默认 Session 使用 no-trace，显式要求 Trace 才启用。Agent ID 由可信 Host 提供，Multi-Agent 配置来自 Session manifest。切换/结束 Session 先等待相关在途调用，释放该 Session 的句柄和输入。
+Extension 默认 Session 使用 cursor=true 与 no-trace，显式要求 Trace 才启用。Agent ID 由可信 Host 提供，Multi-Agent 配置来自 Session manifest。切换/结束 Session 先等待相关在途调用，释放该 Session 的句柄和输入。
 
 固定上游四个 held-input 命令目前始终拒绝独立边沿。Nexum 集成目标通过 Run 级 HeldInputScope 管理输入归属、配对释放、取消/异常释放与 Session 互斥。实际状态由能力矩阵记录，不能把 Session 存在视为按住输入已可用。
 
@@ -70,7 +70,7 @@ Snapshot/Find/Get/Is 返回结构化数据，截图交付标准 image，Trace �
 
 用户要求 Mac/Windows 桌面控制有可见的 AI 光标，同时保留自己使用系统鼠标和前台应用的空间。复用上游 Session Cursor Overlay，显示 label、位置、点击 ripple 和目标 outline。Overlay 表示已核验动作的目标，渲染到达后才继续动作派发，并遵循上游有界等待。
 
-展示与输入策略分别由已有机制负责。Headless 路径使用平台可访问性语义动作，维持用户系统指针与前台应用。Overlay 的启用使用现有 `session start` 的 cursor 参数或 `cursor-overlay enable`，本轮研究不改变现有可选配置默认值。Headed 保留上游显式物理输入合同，上游 Windows renderer 在 Headed 输入期间抑制显示。
+展示与输入策略分别由已有机制负责。Headless 路径使用平台可访问性语义动作，维持用户系统指针与前台应用。默认受管 Session 开启 cursor 并保持 no-trace，沿现有 Overlay disable 可以关闭显示。显式创建 Session 仍由请求中的 cursor 参数决定。Headed 保留上游显式物理输入合同，上游 Windows renderer 在 Headed 输入期间抑制显示。
 
 用户要求不争用系统鼠标时，保持 Headless。平台缺少对应语义动作时保留准确策略错误。虚拟光标的存在不提供另一套物理输入通道，物理动作仍受上游 Interaction Policy 与交互锁控制。
 

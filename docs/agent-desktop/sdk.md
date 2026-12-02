@@ -44,7 +44,7 @@ desktop.command({
 
 具体参数与子命令由生成 Schema 和 [能力矩阵](capability-matrix.json) 逐项登记。每个会改变行为的字段、子命令和输入模式都属于验收范围。
 
-Session 默认 no-trace。显式 `trace: true` 创建启用 Trace 的 Session，screenshots 依赖 Trace，multiAgent 依赖 cursor。`skills.path()` 无 name 参数。Overlay 需要活动 Session，Trace show/export 需要启用且已有记录的 Trace。
+默认受管 Session 使用 cursor=true 与 no-trace。显式 `trace: true` 创建启用 Trace 的 Session，screenshots 依赖 Trace，multiAgent 依赖 cursor。`skills.path()` 无 name 参数。Overlay 需要活动 Session，Trace show/export 需要启用且已有记录的 Trace。
 
 固定上游四个 held-input 命令拒绝独立边沿，Nexum 的目标是通过 Run 级资源管理其配对、归属和清理。Schema 中有入口不证明当前版本已通过真实输入验收。
 
@@ -78,7 +78,7 @@ Skill 说明真实设备观察、定位、动作、等待与验证，保留权�
 
 ## 6. AI 虚拟光标
 
-现有 `desktop.sessions.start({ cursor: true })` 和 `desktop.cursorOverlay.enable(...)` 控制上游展示光标，参数沿用 label、外观、ripple/highlight 与移动时序。配置仍为显式可选。默认 Headless 操作使用平台支持的语义通道，用户系统指针和前台应用的稳定性在真实测试中核对。
+现有 `desktop.sessions.start({ cursor: true })` 和 `desktop.cursorOverlay.enable(...)` 控制上游展示光标，参数沿用 label、外观、ripple/highlight 与移动时序。默认受管 Session 开启 cursor 并保持 no-trace，用户可用现有 Overlay disable 关闭显示。显式创建 Session 的参数继续按上游。默认 Headless 操作使用平台支持的语义通道，用户系统指针和前台应用的稳定性在真实测试中核对。
 
 用户要求保留真实鼠标操作时，继续使用 Headless，按平台返回的策略/能力结果决定下一步。Headed 的真实物理输入沿用上游行为，Overlay 不增加独立物理指针能力。
 
