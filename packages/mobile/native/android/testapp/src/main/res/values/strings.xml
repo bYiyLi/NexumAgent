@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nexum Mobile Test</string>
+    <string name="increment">Increment</string>
+    <string name="reset">Reset counter</string>
+    <string name="counter">Count: %1$d</string>
+    <string name="input_hint">Enter test text</string>
+    <string name="echo">Text: %1$s</string>
+    <string name="row">Scroll row %1$02d</string>
+    <string name="bottom_target">Scroll target reached</string>
+</resources>

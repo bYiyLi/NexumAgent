@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.tgz
+native/android/.gradle/
+native/android/.kotlin/
+native/android/local.properties
+native/android/**/build/
+!native/
+!native/**
+native/android/**/.gradle/
+native/android/**/.kotlin/
+native/android/**/build/
+native/android/local.properties
+native/android/**/*.keystore
+native/android/**/*.jks
