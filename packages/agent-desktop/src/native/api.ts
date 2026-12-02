@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import abi from "./abi.generated.json" with { type: "json" };
 import { copyBytes, koffi, lastError, type Functions } from "./bindings.js";
-import type { NativeRequest, NativeImage } from "./types.js";
+import { requiredNativeFields, type NativeRequest, type NativeImage } from "./types.js";
 
 type Fields = Record<string, any>;
 type StoredHandle = { handle: Fields; adapter: unknown; runId: string; sessionId: string | null };
@@ -24,8 +24,12 @@ export class NativeAPI {
     if (Buffer.byteLength(JSON.stringify(request)) > 1024 * 1024) throw new NativeInputError("Native request exceeds 1 MiB");
     validateInput(request.args);
     const a = request.args as Fields;
+    if (["drag", "mouseEvent", "mouseEventWithModifiers", "mouseWheel"].includes(request.method) && a.headed !== true) {
+      throw new NativeInputError("Physical Native pointer input requires explicit headed: true");
+    }
     const f = this.ffi;
     const input = (name: string, value: unknown) => {
+      validateStructure(name, value);
       const encoded = encodeStruct(name, value);
       const drag = name === "AdDragParams" ? encoded : name === "AdAction" && encoded.kind === 20 ? encoded.drag : undefined;
       if (drag && (drag.duration_ms + drag.drop_delay_ms > remainingMs)) throw new NativeInputError("Native drag duration exceeds this call deadline");
@@ -222,6 +226,25 @@ function copyStruct(name: string, value: Fields): Fields {
     } else if (typeof raw === "bigint") copied = raw <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(raw) : raw.toString();
     return [field.name, copied];
   }));
+}
+function validateStructure(name: string, supplied: unknown, depth = 0): void {
+  if (depth > 6) throw new NativeInputError("Native structure nesting exceeds the limit");
+  const value = supplied as Fields | undefined;
+  const required = requiredNativeFields[name] ?? [];
+  if (required.some(field => value?.[field] === undefined || value[field] === null)) {
+    throw new NativeInputError(name + " requires " + required.join(", "));
+  }
+  if (!value) return;
+  if (typeof value !== "object" || Array.isArray(value)) throw new NativeInputError("Native structure requires an object");
+  if (name === "AdAction" && value.kind === 20) validateStructure("AdDragParams", value.drag, depth + 1);
+  for (const field of abi.structs[name as keyof typeof abi.structs]) {
+    const child = value[field.name];
+    if (child === undefined || child === null) continue;
+    const base = field.type.replace(/\bconst\b|\*/g, "").replace(/\s+/g, " ").trim();
+    if (!Object.hasOwn(abi.structs, base)) continue;
+    if (Array.isArray(child)) for (const item of child) validateStructure(base, item, depth + 1);
+    else validateStructure(base, child, depth + 1);
+  }
 }
 function encodeStruct(name: string, supplied: unknown, depth = 0): Fields {
   if (depth > 6) throw new NativeInputError("Native structure nesting exceeds the limit");

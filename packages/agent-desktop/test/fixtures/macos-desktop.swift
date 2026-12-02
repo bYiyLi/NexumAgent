@@ -54,6 +54,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOutlin
     var clickCount = 0
     var lastCommandId = ""
     var commandError: String? = nil
+    var imageEvidence: [String: Any] = [:]
     var sequence = 0
     var timer: Timer?
     var originalClipboard: [[NSPasteboard.PasteboardType: Data]]?
@@ -158,6 +159,29 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOutlin
             pointer.events = []; label.stringValue = "Fixture ready"
         case "clipboardBackup": saveClipboard()
         case "clipboardRestore": restoreClipboard()
+        case "inspectImage":
+            guard let path = command["path"] as? String,
+                  let bytes = try? Data(contentsOf: URL(fileURLWithPath: path)),
+                  let image = NSBitmapImageRep(data: bytes),
+                  let region = command["region"] as? [String: Int],
+                  let expected = command["rgb"] as? [Int], expected.count == 3 else {
+                commandError = "Invalid pixel oracle input"; return
+            }
+            let minX = max(0, region["x"] ?? 0)
+            let minY = max(0, region["y"] ?? 0)
+            let maxX = min(image.pixelsWide, minX + (region["width"] ?? 0))
+            let maxY = min(image.pixelsHigh, minY + (region["height"] ?? 0))
+            var matching = 0
+            if maxX > minX && maxY > minY {
+                for y in minY..<maxY {
+                    for x in minX..<maxX {
+                        guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                        let values = [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+                        if zip(values, expected).allSatisfy({ abs($0 - $1) <= 5 }) { matching += 1 }
+                    }
+                }
+            }
+            imageEvidence = ["matchingPixels": matching, "width": image.pixelsWide, "height": image.pixelsHigh]
         case "close": window.close()
         default: commandError = "Unknown fixture setup action"
         }
@@ -179,6 +203,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOutlin
             "mouseEvents": pointer.events, "keyEvents": pointer.events.filter { ($0["type"] as? String)?.hasPrefix("key") == true },
             "width": bounds.width, "height": bounds.height, "x": bounds.minX, "y": bounds.minY,
             "windowState": window.isMiniaturized ? "minimized" : window.isZoomed ? "maximized" : "normal",
+            "imageEvidence": imageEvidence,
             "frontmostPid": NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0,
             "physicalPointer": ["x": NSEvent.mouseLocation.x, "y": NSEvent.mouseLocation.y],
             "shiftHeld": CGEventSource.flagsState(.combinedSessionState).contains(.maskShift),

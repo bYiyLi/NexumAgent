@@ -69,3 +69,11 @@ OpenClaw 承载 Dev 服务，Mac/Windows 设备执行各自真实桌面控制。
 - 定向提交/推送 Phase 57，核对 Agent 子仓与主仓引用，CI 对实际提交有结果。
 - 发布仅选择 `@nexum-hub/agent-desktop` 的 `next` 候选，回读 Registry version、dist-tag、Integrity 和 tarball。
 - 逐项矩阵、真实桌面、生命周期和 Dev 联验均有可复核证据，P0/P1 问题已修复，文档与实际制品一致后才记录 Phase 完成。
+
+## 7. AI 虚拟光标专项
+
+Mac/Windows 复用上游 Overlay，分别验证 label、动作目标位置、ripple、目标 highlight、显示开关与 Session 结束。配置成功后检查真实可见像素，动作后检查控件结果，关闭后检查对应 Helper 实际退出。
+
+后台不干扰性使用系统侧读回证明。对同一测试控件操作前后比较实际系统指针位置与前台应用 PID，同时确认控件状态已改变。用户同时移动鼠标或切换前台造成变化时保留不可归因状态，不能把并发用户操作归因给 AI。
+
+当前 Mac arm64 最新专项报告 `nexum-phase57-overlay-acceptance.json` 中 `overlay.headless-no-interference`、`overlay.native-display-png` 和 `overlay.helper-launch-exit` 通过。已确认后台 click 达到 fixture、前台 PID 与物理指针相同，实际捕获显示器 PNG，观测到新 Helper PID 并确认其在 disable/session end 后退出。`overlay.rendered-pixels` 保持 blocked，CLI 窗口截图仍返回 screencapture 错误。Windows 真机专项依用户决定延期。

@@ -407,7 +407,7 @@ try {
     $notification.Dispose()
     $contextMenu.Dispose()
     $form.Dispose()
-    if ($script:originalForeground -ne [IntPtr]::Zero -and [FixtureForeground]::IsWindow($script:originalForeground)) {
+    if ([FixtureForeground]::ForegroundProcessId() -eq $PID -and $script:originalForeground -ne [IntPtr]::Zero -and [FixtureForeground]::IsWindow($script:originalForeground)) {
         [void][FixtureForeground]::SetForegroundWindow($script:originalForeground)
     }
 }

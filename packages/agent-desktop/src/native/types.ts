@@ -54,10 +54,10 @@ export interface NativeArgs {
   getClipboard: Record<string, never>;
   setClipboard: { text: string };
   clearClipboard: Record<string, never>;
-  drag: { params: Drag };
-  mouseEvent: { event: { kind: number; point: Point; button?: number; click_count?: number } };
+  drag: { headed: true; params: Drag };
+  mouseEvent: { headed: true; event: { kind: number; point: Point; button?: number; click_count?: number } };
   mouseEventWithModifiers: NativeArgs["mouseEvent"] & { modifiers: readonly number[] };
-  mouseWheel: { point: Point; deltaX: number; deltaY: number; modifierMask?: number };
+  mouseWheel: { headed: true; point: Point; deltaX: number; deltaY: number; modifierMask?: number };
   notificationAction: { request: { index: number; policy?: Policy; action_name?: string | null;
     identity?: { app?: string | null; title?: string | null } } };
   dismissNotification: { index: number; appFilter?: string | null; expectedApp?: string | null; expectedTitle?: string | null };
@@ -104,6 +104,10 @@ const policy = { enum: [0, 1, 2] };
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object", additionalProperties: false, properties, required,
 });
+export const requiredNativeFields: Readonly<Record<string, readonly string[]>> = {
+  AdAction: ["kind"], AdWindowOp: ["kind"], AdMouseEvent: ["kind", "point"],
+  AdDragParams: ["from", "to"], AdPoint: ["x", "y"],
+};
 function struct(name: string, depth = 0): unknown {
   if (depth > 6) return { type: "null" };
   const fields = abi.structs[name as keyof typeof abi.structs];
@@ -124,7 +128,10 @@ function struct(name: string, depth = 0): unknown {
     if (pointers && base !== "char" && !Object.hasOwn(abi.structs, base)) schema = { type: "array", maxItems: 1024, items: schema };
     return [field.name, schema];
   }));
-  return object(properties);
+  const schema = object(properties, [...requiredNativeFields[name] ?? []]);
+  return name === "AdAction" ? { ...schema, allOf: [{
+    if: { properties: { kind: { const: 20 } }, required: ["kind"] }, then: { required: ["drag"] },
+  }] } : schema;
 }
 const window = struct("AdExactWindowInfo");
 const handle = object({ nativeHandle: { type: "string", pattern: "^[a-f0-9-]{36}$" } }, ["nativeHandle"]);
@@ -141,10 +148,10 @@ export const nativeArgumentSchemas: Record<NativeMethod, unknown> = {
   traceExport: object({ limit: signed, outPath: text }, ["outPath"]),
   traceShow: object({ limit: signed, eventPrefix: nullableText }), version: object({}),
   wait: object({ args: struct("AdWaitArgs") }, ["args"]), listDisplays: object({}), getClipboard: object({}),
-  setClipboard: object({ text }, ["text"]), clearClipboard: object({}), drag: object({ params: struct("AdDragParams") }, ["params"]),
-  mouseEvent: object({ event: struct("AdMouseEvent") }, ["event"]),
-  mouseEventWithModifiers: object({ event: struct("AdMouseEvent"), modifiers: { type: "array", maxItems: 4, items: { enum: [0, 1, 2, 3] } } }, ["event", "modifiers"]),
-  mouseWheel: object({ point, deltaX: number, deltaY: number, modifierMask: uint32 }, ["point", "deltaX", "deltaY"]),
+  setClipboard: object({ text }, ["text"]), clearClipboard: object({}), drag: object({ headed: { const: true }, params: struct("AdDragParams") }, ["headed", "params"]),
+  mouseEvent: object({ headed: { const: true }, event: struct("AdMouseEvent") }, ["headed", "event"]),
+  mouseEventWithModifiers: object({ headed: { const: true }, event: struct("AdMouseEvent"), modifiers: { type: "array", maxItems: 4, items: { enum: [0, 1, 2, 3] } } }, ["headed", "event", "modifiers"]),
+  mouseWheel: object({ headed: { const: true }, point, deltaX: number, deltaY: number, modifierMask: uint32 }, ["headed", "point", "deltaX", "deltaY"]),
   notificationAction: object({ request: struct("AdNotificationActionRequest") }, ["request"]),
   dismissNotification: object({ index: uint32, appFilter: nullableText, expectedApp: nullableText, expectedTitle: nullableText }, ["index"]),
   dismissAllNotifications: object({ appFilter: nullableText }), listNotifications: object({ filter: struct("AdNotificationFilter") }),

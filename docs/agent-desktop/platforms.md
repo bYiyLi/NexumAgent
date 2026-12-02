@@ -54,3 +54,9 @@ native/
 原生验收分别记录 OS build、CPU、交互 Session、系统权限、测试命令、实际状态和回收结果。Windows ARM64 与 macOS Intel 必须使用各自目标证据。待验收项保留在 [能力矩阵](capability-matrix.json)。
 
 当前实测优先完成 macOS。Windows 代码和 CI 构建继续，真机桌面测试按用户决定延期。延期记录为 deferred，等待设备具备后逐项回填。
+
+## 5. 虚拟光标与输入策略
+
+Mac/Windows 的 AI 可视指示复用上游 Agent Cursor Overlay，支持 Session label、点击 ripple 与目标 highlight。默认 Headless 允许平台支持的可访问性语义动作，并保持用户系统指针与前台应用。Overlay 启用使用现有显式配置，输入策略仍由 Headless/Headed 决定。
+
+上游 Windows Overlay 仅随 Headless 语义动作显示，Headed 输入期间抑制 renderer。macOS 与 Windows 仍需各自证明渲染、动作目标、不干扰性和 Helper 回收。用户要求不争用真实鼠标时，语义路径不足按上游策略拒绝并报告限制。

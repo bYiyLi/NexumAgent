@@ -93,3 +93,16 @@ macOS 与 Windows 这些实现证明不能把 Node Host 的 `current_exe()` 直�
 2026-12-02 核对 OpenAI 公开 Computer Use 文档，采用动作后返回新观察、依据实际应用状态验证结果的交互原则。截图缩放后需要映射回环境坐标，界面内容按非可信数据处理。这些原则用于 Nexum 的 Skill 与测试用例，执行接口仍由现有 Extension/Run 提供。[OpenAI Computer Use](https://developers.openai.com/api/docs/guides/tools-computer-use)
 
 Nexum 的具体实现检查包括 stale/ambiguous 时重新观察、应用/窗口/Surface 身份、有界等待、坐标与 DPI、派发后 unknown 不重放，以及沿现有 Run 取消或 requestInput 处理用户接管。上述要求逐项验收，不由指令文字推定已实现。
+
+## 9. 虚拟光标与后台输入依据
+
+固定上游 CONCEPTS 的 Interaction Policy、Agent Cursor Overlay 和 Headless Ref Action 定义了展示与输入的边界。Overlay 由已验证目标驱动，可展示 label、ripple 和目标轮廓，继承 Session 配置。Headless 使用语义可访问性动作，Headed 允许声明的前台与物理输入，Windows renderer 在 Headed 输入期间抑制显示。Overlay 本身保持 OS 指针与输入派发策略。[固定 CONCEPTS](https://github.com/vercel-labs/agent-desktop/blob/43d839c169979447d3f2773193fc99e41ee7fcde/CONCEPTS.md)
+
+OpenAI 的 2026-04-16 产品说明公开描述 Mac 上的自有光标及多个 Agent 后台工作。当前 Computer Use 用户文档说明 Windows 在活动桌面执行并使用前台输入。这些公开行为作为产品交互参考，Nexum 的实际语义和平台承诺以本项目采用的上游实现与真实验收为准。[Codex 产品说明](https://openai.com/index/codex-for-almost-everything/) · [Computer Use 用户文档](https://learn.chatgpt.com/docs/computer-use)
+
+Mac 后台 fixture 实测报告 `nexum-phase57-headless-desktop-acceptance-2.json`，SHA-256 为 `c5d2c40aafffeb15a60a9d99e8f5f649be62cbe75ec14bbf235c6e464716a371`，其中不干扰性通过。其后由最新 Overlay 专项报告补充显示器 PNG 与 Helper 启动/退出证据，Overlay 像素身份仍待验收。测试入口为 `packages/agent-desktop/test/desktop.acceptance.mjs`，fixture 从系统读取前台 PID 和物理指针。
+
+
+最新 Overlay 专项报告 `nexum-phase57-overlay-acceptance.json` 完成于 2026-12-02 16:13 上海时间，SHA-256 为 `beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8`。该报告中不干扰性、原生显示器 PNG 和实际 Helper 启动/退出通过，CLI 窗口截图失败、Overlay 像素身份 blocked。
+
+Native fixture 后续报告 `nexum-phase57-native-fixture-acceptance-final.json` 的 SHA-256 为 `8a12bf253b66c36393e9bd23b83a4f6af9a43730f91cf13b10f5d670c00110e7`。Native fixture 生命周期、20ms wait 和原生显示器截图通过，原生窗口截图与 Headless 通知读取仍记录失败，整体报告保留未通过状态。

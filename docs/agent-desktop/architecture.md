@@ -65,3 +65,13 @@ Worker 中 JS `process.env` 是独立视图，不能用它代替父进程 native
 Snapshot/Find/Get/Is 返回结构化数据，截图交付标准 image，Trace 和文件使用 Output/Transfer。原生动作取消后结果未知时保留 unknown，在观察目标状态前禁止重放。
 
 一个 npm 包供应 macOS x64/arm64、Windows x64/arm64 四目标资产，安装使用包内制品。原生构建固定 Commit、Patch、Rust Toolchain 与 `release-ffi`。Dev 通过候选 next 包完成真实安装/更新/移除与 ChatGPT 控制闭环后回填验收。
+
+## 7. AI 虚拟光标与用户输入
+
+用户要求 Mac/Windows 桌面控制有可见的 AI 光标，同时保留自己使用系统鼠标和前台应用的空间。复用上游 Session Cursor Overlay，显示 label、位置、点击 ripple 和目标 outline。Overlay 表示已核验动作的目标，渲染到达后才继续动作派发，并遵循上游有界等待。
+
+展示与输入策略分别由已有机制负责。Headless 路径使用平台可访问性语义动作，维持用户系统指针与前台应用。Overlay 的启用使用现有 `session start` 的 cursor 参数或 `cursor-overlay enable`，本轮研究不改变现有可选配置默认值。Headed 保留上游显式物理输入合同，上游 Windows renderer 在 Headed 输入期间抑制显示。
+
+用户要求不争用系统鼠标时，保持 Headless。平台缺少对应语义动作时保留准确策略错误。虚拟光标的存在不提供另一套物理输入通道，物理动作仍受上游 Interaction Policy 与交互锁控制。
+
+配置和动作成功需要分别核验显示像素、目标系统状态、系统指针/前台稳定性和 Helper 清理。Mac 当前已通过后台控件动作、不干扰性、原生显示器 PNG 和 Helper 启动/退出检查，Overlay 可见像素身份仍待验收，CLI 窗口截图失败仍在处理。固定语义依据见 [来源](sources.md)。

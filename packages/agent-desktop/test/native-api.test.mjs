@@ -41,8 +41,8 @@ test("Native pointer counts cannot claim memory beyond supplied arrays", () => {
   }
   assert.throws(() => invoke(api, "findExact", { window: {}, query: { filter: { states: { count: 4 } } } }), /count differs/);
   assert.throws(() => invoke(api, "setClipboard", { text: "one\0two" }), /invalid string/);
-  assert.throws(() => invoke(api, "drag", { params: { duration_ms: 5001 } }), /deadline/);
-  assert.throws(() => invoke(api, "executeByRef", { ref: "@snapshot:e1", action: { kind: 20, drag: { duration_ms: 1001 } } }), /deadline/);
+  assert.throws(() => invoke(api, "drag", { headed: true, params: { from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, duration_ms: 5001 } }), /deadline/);
+  assert.throws(() => invoke(api, "executeByRef", { ref: "@snapshot:e1", action: { kind: 20, drag: { from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, duration_ms: 1001 } } }), /deadline/);
 });
 
 test("Native client handle wrappers hide transport identity and become unusable after release", async () => {
@@ -76,4 +76,41 @@ test("Native wait preserves its nested optional-count struct", () => {
     },
   });
   assert.equal(invoke(api, "wait", { args: { mode: { pause: { present: true, value: 20 } } } }), null);
+});
+
+test("physical Native pointer calls require explicit Headed acknowledgment before FFI", () => {
+  const entered = [];
+  const api = new NativeAPI({
+    ad_drag() { entered.push("drag"); return 0; },
+    ad_mouse_event() { entered.push("mouseEvent"); return 0; },
+    ad_mouse_event_with_modifiers() { entered.push("mouseEventWithModifiers"); return 0; },
+    ad_mouse_wheel() { entered.push("mouseWheel"); return 0; },
+  });
+  const cases = [
+    ["drag", { params: { from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, duration_ms: 10 } }],
+    ["mouseEvent", { event: { kind: 0, point: { x: 1, y: 2 } } }],
+    ["mouseEventWithModifiers", { event: { kind: 3, point: { x: 1, y: 2 }, click_count: 1 }, modifiers: [] }],
+    ["mouseWheel", { point: { x: 1, y: 2 }, deltaX: 0, deltaY: 1 }],
+  ];
+  for (const [method, args] of cases) {
+    assert.throws(() => invoke(api, method, args), /explicit headed/);
+    assert.throws(() => invoke(api, method, { ...args, headed: false }), /explicit headed/);
+  }
+  assert.equal(entered.length, 0);
+  for (const [method, args] of cases) invoke(api, method, { ...args, headed: true });
+  assert.deepEqual(entered, cases.map(([method]) => method));
+});
+
+test("missing Native action discriminants and pointer geometry cannot dispatch default actions", () => {
+  const api = new NativeAPI({});
+  for (const [method, args] of [
+    ["executeByRef", { ref: "@snapshot:e1", action: {} }],
+    ["executeByRef", { ref: "@snapshot:e1", action: { kind: 20 } }],
+    ["windowOpExact", { window: {}, operation: {} }],
+    ["mouseEvent", { headed: true, event: {} }],
+    ["mouseEvent", { headed: true, event: { kind: 0, point: { x: 2 } } }],
+    ["mouseWheel", { headed: true, point: {}, deltaX: 0, deltaY: 1 }],
+    ["drag", { headed: true, params: {} }],
+    ["drag", { headed: true, params: { from: { x: 2, y: 3 }, to: { x: 4 } } }],
+  ]) assert.throws(() => invoke(api, method, args), /requires/);
 });

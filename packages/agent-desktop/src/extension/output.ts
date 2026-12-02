@@ -64,11 +64,14 @@ export async function deliver(result: CommandResult, call: Invocation, paths: Co
     content.push(call.output.image({ data: image, mimeType, name: "desktop." + imageData.format }));
     delete imageData.data;
   }
+  const artifacts = paths.artifacts?.filter(item => item.batchIndex === undefined ? envelope.ok
+    : Array.isArray(data?.results) && data.results.some(entry => entry?.index === item.batchIndex && entry?.ok));
+  const topArtifact = envelope.ok ? paths.artifact : undefined;
   for (const [path, name, mimeType] of [
-    [paths.artifact?.path, paths.artifact?.name, paths.artifact?.mimeType],
+    [topArtifact?.path, topArtifact?.name, topArtifact?.mimeType],
     [paths.debug, "visual-debug.html", "text/html"],
     [paths.trace, "trace.jsonl", "application/jsonl"],
-    ...(paths.artifacts ?? []).map(item => [item.path, item.name, item.mimeType] as const),
+    ...(artifacts ?? []).map(item => [item.path, item.name, item.mimeType] as const),
   ] as const) {
     if (!path || !mimeType) continue;
     const bytes = await readOwnFile(path);

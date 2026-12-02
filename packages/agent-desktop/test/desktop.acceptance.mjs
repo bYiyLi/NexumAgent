@@ -12,6 +12,7 @@ const reportPath = reportFlag < 0 ? undefined : resolve(process.argv[reportFlag 
 const target = process.platform + "-" + process.arch;
 const headed = process.argv.includes("--headed");
 const nativeOnly = process.argv.includes("--native-only");
+const overlayOnly = process.argv.includes("--overlay-only");
 const supported = ["darwin-arm64", "darwin-x64", "win32-arm64", "win32-x64"];
 assert(supported.includes(target), "Desktop acceptance requires native macOS or Windows.");
 
@@ -43,6 +44,7 @@ async function acceptance() {
   const { verifyNative } = await import("../dist/native/artifacts.js");
   const { loadBindings, lastError } = await import("../dist/native/bindings.js");
   const { readSkill } = await import("../dist/extension/skills.js");
+  const { nativeArgumentSchemas } = await import("../dist/native/types.js");
   const definitions = JSON.parse(await readFile(new URL("../src/client/commands.generated.json", import.meta.url)));
   const commands = definitions.map(item => item.command).filter(name => name !== "sandbox");
   const report = { schemaVersion: 1, target, mode: headed ? "headed" : "headless", node: process.version, startedAt: new Date().toISOString(),
@@ -102,9 +104,9 @@ async function acceptance() {
     } while (Date.now() < deadline);
     assert.fail(message + (typeof last === "string" ? ": " + last : ""));
   }
-  async function setup(action) {
+  async function setup(action, extra = {}) {
     const id = crypto.randomUUID();
-    await writeFile(commandPath, JSON.stringify({ id, action }));
+    await writeFile(commandPath, JSON.stringify({ id, action, ...extra }));
     return await until(async () => {
       const current = await state();
       if (current.lastCommandId !== id) return false;
@@ -114,9 +116,10 @@ async function acceptance() {
   }
   async function record(id, command, run) {
     if (nativeOnly && !/^(native\.|system\.(version|status|permissions)|session\.|apps\.(inventory|close)|windows\.inventory|cli\.)/.test(id)) return;
+    if (overlayOnly && !/^(overlay\.|system\.(version|status|permissions)|session\.|apps\.(inventory|close)|windows\.inventory|cli\.)/.test(id)) return;
     try {
-      await run();
-      report.cases.push({ id, command, status: "passed" });
+      const evidence = await run();
+      report.cases.push({ id, command, status: "passed", ...(evidence && typeof evidence === "object" ? { evidence } : {}) });
       console.log("PASS " + id);
     } catch (error) {
       report.cases.push({ id, command, status: error.blocked ? "blocked" : "failed", message: error.message });
@@ -420,32 +423,92 @@ async function acceptance() {
       await invoke("trace", { action: "export", out: output });
       assert((await readFile(output, "utf8")).includes("html"));
     });
-    await record("overlay.headless-no-interference", "cursor-overlay", async () => {
+    await record("overlay.fixture-action", "cursor-overlay", async () => {
+      const helpers = () => process.platform === "darwin" ? execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8" })
+        .split("\n").flatMap(line => {
+          const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/);
+          return match && Number(match[2]) === process.pid && match[3].endsWith("agent-desktop-macos-helper") ? [Number(match[1])] : [];
+        }) : [];
+      const originalHelpers = new Set(helpers());
+      let overlayHelpers = [];
+      let capturePool;
+      let capturedImage;
+      let baselineImage;
       const overlaySession = (await invoke("session", { action: "start", cursor: true, no_trace: true }, {}, null)).session_id;
       try {
-        await invoke("cursor-overlay", { action: "enable", label: "Phase57 test", no_ripple: true }, {}, overlaySession);
+        await invoke("cursor-overlay", { action: "enable", label: "Phase57 test", no_ripple: true, accent: "#01FEA7", fill: "#01FEA7", rim: "#D20BFA", dwell_ms: 300, travel_ms: "100,100" }, {}, overlaySession);
         const fresh = await invoke("snapshot", { app: fixtureApp, include_bounds: true }, {}, overlaySession);
         const button = nodes(fresh.tree).find(item => item.name === "Run fixture action");
         assert(button?.ref_id);
+        capturePool = await NativePool.start({ ...native, agentId: "phase57-overlay-capture" });
+        const capture = () => capturePool.executeNative({ method: "screenshot", args: { target: { kind: 0, screen_index: 0 } } },
+          overlaySession, "phase57_overlay_capture", Date.now() + 10_000);
+        baselineImage = await capture();
         const before = await state();
-        await invoke("click", { ref_id: button.ref_id }, {}, overlaySession);
+        const clicking = invoke("click", { ref_id: button.ref_id }, {}, overlaySession);
+        // Capture during the configured dwell, before upstream's rest animation
+        // fades the presentation cursor after the action.
+        await setTimeout(250);
+        capturedImage = await capture();
+        await clicking;
         await expectState(value => value.clickCount > before.clickCount, "Overlay headless click did not reach fixture");
+        overlayHelpers = helpers().filter(pid => !originalHelpers.has(pid));
         const after = await state();
-        if (after.frontmostPid !== before.frontmostPid || JSON.stringify(after.physicalPointer) !== JSON.stringify(before.physicalPointer)) {
-          blocked("Foreground or physical pointer changed during observation; concurrent user input prevents attributing the change to this action");
-        }
-        assert.equal(after.frontmostPid, before.frontmostPid);
-        assert.deepEqual(after.physicalPointer, before.physicalPointer);
+        await record("overlay.headless-no-interference", "cursor-overlay", async () => {
+          if (after.frontmostPid !== before.frontmostPid || JSON.stringify(after.physicalPointer) !== JSON.stringify(before.physicalPointer)) {
+            blocked("Foreground or physical pointer changed during observation; concurrent user input prevents attributing the change to this action");
+          }
+          assert.equal(after.frontmostPid, before.frontmostPid);
+          assert.deepEqual(after.physicalPointer, before.physicalPointer);
+        });
         await record("overlay.fixture-screenshot", "screenshot", async () => {
           const image = await invoke("screenshot", { app: fixtureApp }, {}, overlaySession);
           assert(image.width > 0 && image.height > 0, "Overlay fixture screenshot is empty");
         });
-        // Rendered overlay pixels and Helper exit are separate recorded gates.
-        report.cases.push({ id: "overlay.rendered-pixels-and-helper-exit", command: "cursor-overlay", status: "blocked",
-          message: "Requires pixel identity and actual Helper process exit evidence in addition to configured overlay and non-interference" });
+        await record("overlay.native-display-png", "screenshot", async () => {
+          const image = capturedImage;
+          assert(image.kind === "envelope" && image.envelope.ok, JSON.stringify(image.envelope.error));
+          const png = image.envelope.data.value;
+          assert(png.data instanceof Uint8Array && png.width > 0 && png.height > 0);
+          await record("overlay.rendered-pixels", "cursor-overlay", async () => {
+            if (process.platform !== "darwin") blocked("Windows pixel oracle requires native fixture implementation");
+            const listed = await pool.executeNative({ method: "listDisplays", args: {} }, overlaySession,
+              "phase57_overlay_capture", Date.now() + 10_000);
+            assert(listed.kind === "envelope" && listed.envelope.ok);
+            const display = listed.envelope.data.value[0];
+            assert(display?.bounds && button.bounds);
+            const scaleX = png.width / display.bounds.width;
+            const scaleY = png.height / display.bounds.height;
+            const imagePath = join(root, "overlay-display.png");
+            await writeFile(imagePath, png.data, { mode: 0o600 });
+            try {
+              const center = { x: button.bounds.x + button.bounds.width / 2, y: button.bounds.y + button.bounds.height / 2 };
+              const region = { x: Math.round((center.x - display.bounds.x - 60) * scaleX),
+                y: Math.round((center.y - display.bounds.y - 60) * scaleY),
+                width: Math.round(160 * scaleX), height: Math.round(160 * scaleY) };
+              assert(baselineImage?.kind === "envelope" && baselineImage.envelope.ok);
+              const baselinePath = join(root, "overlay-baseline.png");
+              await writeFile(baselinePath, baselineImage.envelope.data.value.data, { mode: 0o600 });
+              let baseline;
+              try { baseline = await setup("inspectImage", { path: baselinePath, rgb: [1, 254, 167], region }); }
+              finally { await rm(baselinePath, { force: true }); }
+              const evidence = await setup("inspectImage", { path: imagePath, rgb: [1, 254, 167], region });
+              assert(evidence.imageEvidence.matchingPixels >= baseline.imageEvidence.matchingPixels + 3,
+                "Virtual cursor pixels during=" + evidence.imageEvidence.matchingPixels + ", baseline=" + baseline.imageEvidence.matchingPixels
+                  + ", region=" + JSON.stringify(region) + ", display=" + JSON.stringify(display.bounds));
+              return { baselinePixels: baseline.imageEvidence.matchingPixels, renderedPixels: evidence.imageEvidence.matchingPixels, region };
+            } finally { await rm(imagePath, { force: true }); }
+          });
+        });
       } finally {
+        await capturePool?.close();
         await invoke("cursor-overlay", { action: "disable" }, {}, overlaySession);
         await invoke("session", { action: "end", id: overlaySession }, {}, overlaySession);
+        await record("overlay.helper-launch-exit", "cursor-overlay", async () => {
+          if (process.platform !== "darwin") blocked("Windows Helper process observation is pending native execution");
+          assert(overlayHelpers.length > 0, "No actual overlay Helper was observed after the desktop action");
+          await until(() => overlayHelpers.every(pid => !helpers().includes(pid)), "Overlay Helper did not exit after disable/session end");
+        });
       }
     });
     for (const command of ["list-notifications", "dismiss-notification", "dismiss-all-notifications", "notification-action"]) {
@@ -549,11 +612,11 @@ async function acceptance() {
       await expectState(value => value.x > geometry.x, "Native window move did not change geometry");
       report.cases.push({ id: "native.windowOpExact.resize-move", command: "native", status: "passed" });
       if (headed) {
-      await sdk.pointer.mouseEvent({ event: { kind: 0, point } });
-      await sdk.pointer.mouseEvent({ event: { kind: 3, point, button: 0, click_count: 1 } });
-      await sdk.pointer.mouseEventWithModifiers({ event: { kind: 3, point, button: 0, click_count: 1 }, modifiers: [] });
-      await sdk.pointer.wheel({ point, deltaX: 0, deltaY: -1 });
-      await sdk.pointer.drag({ params: { from: point, to: { x: point.x + 20, y: point.y }, duration_ms: 100, drop_delay_ms: 10 } });
+      await sdk.pointer.mouseEvent({ headed: true, event: { kind: 0, point } });
+      await sdk.pointer.mouseEvent({ headed: true, event: { kind: 3, point, button: 0, click_count: 1 } });
+      await sdk.pointer.mouseEventWithModifiers({ headed: true, event: { kind: 3, point, button: 0, click_count: 1 }, modifiers: [] });
+      await sdk.pointer.wheel({ headed: true, point, deltaX: 0, deltaY: -1 });
+      await sdk.pointer.drag({ headed: true, params: { from: point, to: { x: point.x + 20, y: point.y }, duration_ms: 100, drop_delay_ms: 10 } });
       }
       // Advanced notification and trace paths have separate explicit prerequisites.
       await record("native.notification-inventory", "native", async () => {
@@ -599,11 +662,19 @@ async function acceptance() {
         : cases.some(item => item.status === "blocked") ? "blocked" : "passed";
       report.coverage.push({ command, status, cases: cases.map(item => item.id) });
     }
+    const nativeAliases = { screenshotWindowExact: "native.screenshot-window", screenshot: "native.screenshot-display",
+      listNotifications: "native.notification-inventory", windowOpExact: "native.windowOpExact.resize-move" };
+    report.nativeCoverage = Object.keys(nativeArgumentSchemas).map(method => {
+      const id = nativeAliases[method] ?? "native." + method;
+      const test = report.cases.find(item => item.id === id);
+      return { method, status: test?.status ?? "not_run", cases: test ? [id] : [] };
+    });
     report.finishedAt = new Date().toISOString();
     report.passed = report.coverage.every(item => item.status === "passed") && report.cases.every(item => item.status === "passed");
     if (reportPath) { await mkdir(dirname(reportPath), { recursive: true }); await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n"); }
     const totals = Object.fromEntries(["passed", "failed", "blocked", "not_run"].map(status => [status, report.coverage.filter(item => item.status === status).length]));
-    console.log(JSON.stringify({ target, commands: commands.length, ...totals, report: reportPath ?? null }));
+    const caseCounts = Object.fromEntries(["passed", "failed", "blocked"].map(status => [status, report.cases.filter(item => item.status === status).length]));
+    console.log(JSON.stringify({ target, commands: { total: commands.length, ...totals }, cases: caseCounts, report: reportPath ?? null }));
     if (!report.passed) process.exitCode = 1;
   }
 }

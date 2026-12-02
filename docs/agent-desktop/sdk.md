@@ -75,3 +75,9 @@ Snapshot/Find/Get/Is 等返回结构化数据。Screenshot 交付 `Invocation.ou
 运行时从四目标 Manifest 选择当前 macOS/Windows 资产，校验路径、大小、Hash、ABI 和布局，再设置 Helper Directory 和创建 Adapter。其他平台在加载库前返回明确不支持。
 
 Skill 说明真实设备观察、定位、动作、等待与验证，保留权限请求、Headless/Headed、失效引用、未知结果和平台限制。随包资料只引导本包交付范围，SDK、Schema、Instructions 与实际实现一致后才标记验收。
+
+## 6. AI 虚拟光标
+
+现有 `desktop.sessions.start({ cursor: true })` 和 `desktop.cursorOverlay.enable(...)` 控制上游展示光标，参数沿用 label、外观、ripple/highlight 与移动时序。配置仍为显式可选。默认 Headless 操作使用平台支持的语义通道，用户系统指针和前台应用的稳定性在真实测试中核对。
+
+用户要求保留真实鼠标操作时，继续使用 Headless，按平台返回的策略/能力结果决定下一步。Headed 的真实物理输入沿用上游行为，Overlay 不增加独立物理指针能力。

@@ -54,3 +54,7 @@ Extension Worker 的 JS `process.env` 修改不能替代父进程环境。macOS 
 | [ffi-symbol-matrix.md](ffi-symbol-matrix.md) | C ABI 公开/内部/不支持/测试符号清单 |
 | [acceptance.md](acceptance.md) | 逐项行为、生命周期与发行门槛 |
 | [sources.md](sources.md) | 固定上游源码和 Nexum 接线依据 |
+
+## 4. AI 可视光标
+
+Mac/Windows 复用上游 Session Cursor Overlay 显示 AI 动作目标、label、点击 ripple 和目标 highlight。Headless 默认通过平台可访问性语义执行，保留用户系统指针与前台应用。展示配置使用现有显式入口，显示、动作效果、不干扰性和 Helper 回收分别验收。当前 Mac 后台控件动作、系统指针/前台稳定性、原生显示器 PNG 与对应 Helper 启动/退出检查通过，Overlay 可见像素身份和 CLI 窗口截图仍待完成。

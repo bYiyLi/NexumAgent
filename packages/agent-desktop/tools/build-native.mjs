@@ -34,7 +34,7 @@ const buildDir = join(environment.CARGO_TARGET_DIR, "release-ffi");
 const cli = join(buildDir, process.platform === "win32" ? "agent-desktop.exe" : "agent-desktop");
 
 try {
-  run("git", ["clone", "--quiet", "--depth", "1", "--branch", lock.tag, lock.repository, source], { cwd: scratch });
+  run("git", ["-c", "core.autocrlf=false", "clone", "--quiet", "--depth", "1", "--branch", lock.tag, lock.repository, source], { cwd: scratch });
   assert.equal(capture("git", ["rev-parse", "HEAD"]), lock.commit);
   for (const patch of lock.patches) {
     assert.match(patch, /^patches\/[a-z0-9-]+\.patch$/);

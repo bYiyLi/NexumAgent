@@ -7,7 +7,7 @@ export interface CommandPaths {
   debug?: string;
   trace?: string;
   artifact?: { path: string; name: string; mimeType: string };
-  artifacts?: { path: string; name: string; mimeType: string }[];
+  artifacts?: { path: string; name: string; mimeType: string; batchIndex?: number }[];
   cleanup(): Promise<void>;
 }
 const outputKeys: Readonly<Record<string, string>> = {
@@ -102,7 +102,22 @@ async function authorizeCommandPaths(request: CommandRequest, call: Invocation, 
   };
   await requirePath(nativeTrace ? "outPath" : traceExportPath(request) ?? outputKeys[request.command], "write");
   if (request.command === "launch") await requirePath("cwd", "read");
-  if (request.command === "clipboard-set") await requirePath("image", "read");
+  if (request.command === "clipboard-set") {
+    await requirePath("image", "read");
+    if (Array.isArray(args.file_url)) {
+      const pwd = call.context.pwd;
+      if (typeof pwd !== "string") throw new Error("Agent Run path is missing");
+      const files = [];
+      for (const value of args.file_url) {
+        if (typeof value !== "string") throw new Error("Clipboard file references must be paths");
+        const path = resolve(pwd, value);
+        call.authorize({ type: "path", value: path, access: "read" });
+        if (await realpath(path) !== path) throw new Error("Desktop file path is redirected");
+        files.push(path);
+      }
+      args.file_url = files;
+    }
+  }
   if (request.command === "cursor-overlay" && args.action === "enable") {
     await requirePath("image", "read");
     await requirePath("pointer_image", "read");
@@ -115,7 +130,8 @@ function traceExportPath(request: CommandRequest): string | undefined {
 
 function collectArtifacts(request: CommandRequest): NonNullable<CommandPaths["artifacts"]> {
   if (request.command === "batch" && Array.isArray(request.args?.commands)) {
-    return request.args.commands.flatMap(item => collectArtifacts(item as CommandRequest));
+    return request.args.commands.flatMap((item, batchIndex) => collectArtifacts(item as CommandRequest)
+      .map(artifact => ({ ...artifact, batchIndex })));
   }
   const field = traceExportPath(request) ?? outputKeys[request.command];
   const path = field ? request.args?.[field] : undefined;

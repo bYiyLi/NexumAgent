@@ -118,3 +118,9 @@ Extension 从包内 Native Manifest 解析 Helper 目录并调用 `ad_set_helper
 Run 首次按住键或鼠标前，通过 Invocation resources 登记受管 HeldInputScope。ledger 记录 Session、Run、输入标识、派发状态和匹配的释放操作。key-up/mouse-up 只清除本 Run 持有的输入。正常结束、取消或失败按逆序释放，未知派发结果保留诊断并执行有界释放。Session end 提供最终清理保护。同一 Session 内输入持有互斥，其他 Run 不得释放不属于自己的输入。
 
 固定上游的四个命令拒绝独立输入边沿，Nexum 的管理接线与系统输入能力必须经过真实测试才可记为支持。各目标待验收状态保留在能力矩阵。
+
+## 11. Cursor Overlay 的展示与关闭
+
+Session 的 Overlay 配置复用 label、色彩、大小、ripple 和 highlight。动作使用已核验的目标位置驱动展示，按上游 renderer 到达确认与有界超时执行。Session end/Overlay disable 应移除本 Session 的显示并确认 Helper 结束。
+
+Headless 下，动作应保留用户系统指针与前台应用。Headed 仍使用上游显式物理输入合同，Windows renderer 在该模式受抑制。Overlay enable 返回结果、控件动作到达、画面可见、系统指针/前台稳定和 Helper 真实退出分别作为验证点。

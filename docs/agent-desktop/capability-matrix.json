@@ -580,7 +580,22 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [],
+              "subcases": {
+                "overlay.native-display-png": {
+                  "report": "nexum-phase57-overlay-acceptance.json",
+                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
+                  "finishedAt": "2026-12-02T08:13:13.242Z",
+                  "status": "passed"
+                },
+                "overlay.fixture-screenshot": {
+                  "report": "nexum-phase57-overlay-acceptance.json",
+                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
+                  "finishedAt": "2026-12-02T08:13:13.242Z",
+                  "status": "failed",
+                  "reason": "CLI 窗口 screencapture 返回 could not create image from window"
+                }
+              }
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5969,7 +5984,8 @@
         "batchEligible": false,
         "directCAbi": [],
         "notes": [
-          "需要活动 Session；不能在 Batch 内执行"
+          "需要活动 Session；不能在 Batch 内执行",
+          "展示光标由已核验动作目标驱动，沿用上游 Session label/ripple/highlight，不改变系统指针或输入策略"
         ],
         "nexumSupport": "included",
         "acceptance": {
@@ -6215,13 +6231,56 @@
             "cli-ffi-result-parity",
             "actual-system-state",
             "error-and-disposition",
-            "bounded-wait-and-cancel"
+            "bounded-wait-and-cancel",
+            "overlay-label-ripple-highlight-pixels",
+            "headless-foreground-and-physical-pointer-unchanged",
+            "overlay-disable-session-end-helper-exit"
           ],
           "targets": {
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [],
+              "subcases": {
+                "overlay.headless-no-interference": {
+                  "report": "nexum-phase57-overlay-acceptance.json",
+                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
+                  "finishedAt": "2026-12-02T08:13:13.242Z",
+                  "status": "passed",
+                  "checks": [
+                    "fixture click count increased",
+                    "frontmost PID unchanged",
+                    "physical pointer unchanged"
+                  ]
+                },
+                "overlay.native-display-png": {
+                  "report": "nexum-phase57-overlay-acceptance.json",
+                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
+                  "finishedAt": "2026-12-02T08:13:13.242Z",
+                  "status": "passed",
+                  "checks": [
+                    "real display screenshot",
+                    "PNG decoded and nonempty"
+                  ]
+                },
+                "overlay.helper-launch-exit": {
+                  "report": "nexum-phase57-overlay-acceptance.json",
+                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
+                  "finishedAt": "2026-12-02T08:13:13.242Z",
+                  "status": "passed",
+                  "checks": [
+                    "new Helper PID observed",
+                    "PID absent after overlay disable and Session end"
+                  ]
+                },
+                "overlay.rendered-pixels": {
+                  "report": "nexum-phase57-overlay-acceptance.json",
+                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
+                  "finishedAt": "2026-12-02T08:13:13.242Z",
+                  "status": "blocked",
+                  "reason": "仍需受控图像 oracle 识别虚拟光标、label、ripple 和 highlight 像素"
+                }
+              }
             },
             "darwin-x64": {
               "headless": "pending",
@@ -7379,7 +7438,8 @@
         "reason": "用户明确选择真实设备控制并排除虚拟桌面"
       }
     ],
-    "acceptance": "纳入范围的每项上游能力、子命令、行为参数与模式分别在四目标真实验证，平台限制保留固定源码或实际上游结果证据"
+    "acceptance": "纳入范围的每项上游能力、子命令、行为参数与模式分别在四目标真实验证，平台限制保留固定源码或实际上游结果证据",
+    "cursorPresentation": "复用上游 Session Overlay；显式启用 label/ripple/highlight，默认 Headless 保持用户系统指针与前台，物理输入沿上游显式 Headed 合同"
   },
   "acceptanceContract": {
     "schemaSource": "packages/agent-desktop/src/client/commands.generated.json",
