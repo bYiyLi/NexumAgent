@@ -15,4 +15,6 @@ Skill 私有 scripts/ 不注册成 agent.scripts，不能按 scriptName 直接�
 
 [Nexum browser](browser/README.md) 是官方可选浏览器控制包的设计、SDK/类型、连接与生命周期、结果交付、独立 npm 发行和逐项验收资料。它不默认安装；候选代码及部分验证已经存在，完整验收和 npm 发布尚未完成。
 
+[Nexum Android](../packages/android/README.md) 是 Android 专用的可选控制包；普通 Client 与受管 Extension 共用 Node.js ADB Driver 和自有 Android 应用 Nexum Link。实现、真实设备验收及发行分别记录，不默认安装。
+
 第三方原始参考资料仅作本地开发参考，不随公开仓库分发；当前设计、来源说明和实际实现状态分别维护。

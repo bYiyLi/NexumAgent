@@ -20,6 +20,8 @@ Go 与 Node 使用父子进程 stdin/stdout 上的逐行双向 JSON-RPC 2.0；�
 
 [Nexum browser 完整设计与验收资料](docs/browser/README.md)包含 SDK、类型、插件连接、生命周期、结果、独立 npm 包和逐项验收，以及 Avru/原始接口资料的本地归档。[可选包候选实现](packages/browser/README.md)已开始实现并进行组件测试，不作为 Agent 默认依赖或默认安装项；完整能力、原生浏览器验收和发行尚未完成。
 
+[Android 控制包](packages/android/README.md)提供 `@nexum-hub/android` 普通 Client 与受管 Extension，使用 Node.js ADB Driver 和自有 Android 应用 Nexum Link。当前处于 Phase 56 实施与真实设备验收，不作为 Agent 默认依赖；npm 发行与 Host 联合验收尚未完成。
+
 ## 分发与扩展 npm 包
 
 Node Host 的源码包为私有 `@nexum/node-host`，**不再作为 npm Core 发布或安装**。主仓库 Cloud Docker 镜像构建时从本仓库固定 Submodule 提交生成 `node-host-<version>.tar.gz`，Go Native Agent 按当前 Cloud 的 Host Manifest 下载、验证和管理本地 `node-host/<version>/`。Node Host 的安装身份与平台 SDK Owner 不同；内置平台统一使用固定 Owner `nexum`，不从 npm 包名推导权限。
