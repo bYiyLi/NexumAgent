@@ -130,7 +130,7 @@ function struct(name: string, depth = 0): unknown {
   }));
   const schema = object(properties, [...requiredNativeFields[name] ?? []]);
   return name === "AdAction" ? { ...schema, allOf: [{
-    if: { properties: { kind: { const: 20 } }, required: ["kind"] }, then: { required: ["drag"] },
+    if: { properties: { kind: { const: 20 } }, required: ["kind"] }, then: { properties: { drag: properties.drag }, required: ["drag"] },
   }] } : schema;
 }
 const window = struct("AdExactWindowInfo");

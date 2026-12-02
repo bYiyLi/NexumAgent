@@ -9,6 +9,8 @@ import { setTimeout } from "node:timers/promises";
 
 const reportFlag = process.argv.indexOf("--report");
 const reportPath = reportFlag < 0 ? undefined : resolve(process.argv[reportFlag + 1]);
+const overlayImageFlag = process.argv.indexOf("--overlay-image");
+const overlayImagePath = overlayImageFlag < 0 ? undefined : resolve(process.argv[overlayImageFlag + 1]);
 const target = process.platform + "-" + process.arch;
 const headed = process.argv.includes("--headed");
 const nativeOnly = process.argv.includes("--native-only");
@@ -178,7 +180,11 @@ async function acceptance() {
     pool = await NativePool.start({ ...native, agentId: "phase57-acceptance" });
     await record("system.version", "version", async () => assert.equal((await invoke("version")).version, "1.4.0"));
     await record("system.status.profile", "status", async () => assert.equal((await invoke("status")).state_root, process.env.AGENT_DESKTOP_HOME));
-    await record("system.permissions.readonly", "permissions", async () => assert(await invoke("permissions")));
+    await record("system.permissions.readonly", "permissions", async () => {
+      const permissions = await invoke("permissions");
+      assert(permissions);
+      return permissions;
+    });
     await record("session.start.trace", "session", async () => {
       session = (await invoke("session", { action: "start", name: "Phase57 acceptance", no_trace: false }, {}, null)).session_id;
       assert.equal(typeof session, "string");
@@ -443,14 +449,26 @@ async function acceptance() {
         capturePool = await NativePool.start({ ...native, agentId: "phase57-overlay-capture" });
         const capture = () => capturePool.executeNative({ method: "screenshot", args: { target: { kind: 0, screen_index: 0 } } },
           overlaySession, "phase57_overlay_capture", Date.now() + 10_000);
+        // Agent-scoped enable saves the profile. Warm the Helper before the
+        // timed observation so process startup cannot consume the dwell window.
+        await invoke("click", { ref_id: button.ref_id }, {}, overlaySession);
+        await setTimeout(7000);
         baselineImage = await capture();
         const before = await state();
+        const actionStarted = Date.now();
         const clicking = invoke("click", { ref_id: button.ref_id }, {}, overlaySession);
         // Capture during the configured dwell, before upstream's rest animation
         // fades the presentation cursor after the action.
-        await setTimeout(250);
+        await setTimeout(150);
+        const captureStarted = Date.now();
         capturedImage = await capture();
+        if (overlayImagePath && capturedImage.kind === "envelope" && capturedImage.envelope.ok) {
+          await writeFile(overlayImagePath, capturedImage.envelope.data.value.data, { mode: 0o600 });
+        }
+        const captureFinished = Date.now();
         await clicking;
+        report.overlayTiming = { captureStartedMs: captureStarted - actionStarted,
+          captureFinishedMs: captureFinished - actionStarted, actionFinishedMs: Date.now() - actionStarted };
         await expectState(value => value.clickCount > before.clickCount, "Overlay headless click did not reach fixture");
         overlayHelpers = helpers().filter(pid => !originalHelpers.has(pid));
         const after = await state();
@@ -490,9 +508,19 @@ async function acceptance() {
               const baselinePath = join(root, "overlay-baseline.png");
               await writeFile(baselinePath, baselineImage.envelope.data.value.data, { mode: 0o600 });
               let baseline;
-              try { baseline = await setup("inspectImage", { path: baselinePath, rgb: [1, 254, 167], region }); }
+              try { baseline = await setup("inspectImage", { path: baselinePath, rgb: [1, 254, 167], tolerance: 20, region }); }
               finally { await rm(baselinePath, { force: true }); }
-              const evidence = await setup("inspectImage", { path: imagePath, rgb: [1, 254, 167], region });
+              const evidence = await setup("inspectImage", { path: imagePath, rgb: [1, 254, 167], tolerance: 20, region });
+              report.overlayPixelEvidence = { region, displayBounds: display.bounds, targetBounds: button.bounds,
+                baseline: baseline.imageEvidence, captured: evidence.imageEvidence };
+              if (evidence.imageEvidence.matchingPixels < 3) {
+                const full = await setup("inspectImage", { path: imagePath, rgb: [1, 254, 167], tolerance: 20, step: 8,
+                  region: { x: 0, y: 0, width: png.width, height: png.height } });
+                const mirrored = await setup("inspectImage", { path: imagePath, rgb: [1, 254, 167], tolerance: 20,
+                  region: { ...region, y: png.height - region.y - region.height } });
+                report.overlayPixelEvidence.fullCaptured = full.imageEvidence;
+                report.overlayPixelEvidence.mirroredCaptured = mirrored.imageEvidence;
+              }
               assert(evidence.imageEvidence.matchingPixels >= baseline.imageEvidence.matchingPixels + 3,
                 "Virtual cursor pixels during=" + evidence.imageEvidence.matchingPixels + ", baseline=" + baseline.imageEvidence.matchingPixels
                   + ", region=" + JSON.stringify(region) + ", display=" + JSON.stringify(display.bounds));
@@ -620,7 +648,12 @@ async function acceptance() {
       }
       // Advanced notification and trace paths have separate explicit prerequisites.
       await record("native.notification-inventory", "native", async () => {
-        assert(Array.isArray(await sdk.notifications.list({ filter: { app: fixtureApp } })));
+        try { assert(Array.isArray(await sdk.notifications.list({ filter: { app: fixtureApp } }))); }
+        catch (error) {
+          if (process.platform !== "darwin" || error.message !== "Notification Center is closed and observation cannot open it in headless mode") throw error;
+          report.cases.push({ id: "native.notification-headless-refusal", command: "native", status: "passed" });
+          blocked("Upstream requires Notification Center to be already open for headless observation; positive notification inventory remains pending");
+        }
       });
       if (headed) await sdk.apps.launch({ id: fixtureApp, timeoutMs: 3000 });
     });

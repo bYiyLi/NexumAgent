@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Ajv } from "../../../node_modules/ajv/dist/ajv.js";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -26,4 +27,12 @@ test("convenience methods retain native names and use the one command entry", as
     { command: "key-down", args: { combo: "shift" }, options: { headed: true } });
   assert.deepEqual(await desktop.pointer.up({ xy: "10,20", button: "left" }),
     { command: "mouse-up", args: { xy: "10,20", button: "left" }, options: undefined });
+});
+
+test("Desktop methods compile under the Host strict schema contract", () => {
+  const validate = new Ajv({ strict: true, coerceTypes: false, useDefaults: false, removeAdditional: false }).compile(inputSchema);
+  assert(validate({ command: "version" }));
+  assert(validate({ command: "native", native: { method: "version", args: {} } }));
+  assert(!validate({ command: "native", native: { method: "mouseEvent", args: { event: { kind: 0, point: { x: 1, y: 2 } } } } }));
+  assert(!validate({ command: "native", native: { method: "executeByRef", args: { ref: "@snapshot:e1", action: {} } } }));
 });

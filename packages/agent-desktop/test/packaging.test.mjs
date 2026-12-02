@@ -42,7 +42,7 @@ test("the asset CLI executes verification through temporary-directory path alias
     await mkdir(join(root, "tools"));
     await mkdir(join(root, "dist/native"), { recursive: true });
     await writeFile(join(root, "package.json"), '{"type":"module"}');
-    for (const file of ["tools/native-assets.mjs", "dist/native/artifacts.js"]) {
+    for (const file of ["tools/native-assets.mjs", "tools/windows-private-path.mjs", "dist/native/artifacts.js"]) {
       await copyFile(new URL("../" + file, import.meta.url), join(root, file));
     }
     assert.throws(() => execFileSync(process.execPath, [join(root, "tools/native-assets.mjs"), "verify"], {

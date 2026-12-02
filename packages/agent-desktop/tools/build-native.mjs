@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { targets, upstream, patchVersion } from "../dist/native/artifacts.js";
 import bindingData from "../dist/native/abi.generated.json" with { type: "json" };
+import { protectWindowsPath } from "./windows-private-path.mjs";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 const lock = JSON.parse(await readFile(new URL("../upstream/source.lock.json", import.meta.url), "utf8"));
@@ -34,6 +35,7 @@ const buildDir = join(environment.CARGO_TARGET_DIR, "release-ffi");
 const cli = join(buildDir, process.platform === "win32" ? "agent-desktop.exe" : "agent-desktop");
 
 try {
+  await protectWindowsPath(scratch, true);
   run("git", ["-c", "core.autocrlf=false", "clone", "--quiet", "--depth", "1", "--branch", lock.tag, lock.repository, source], { cwd: scratch });
   assert.equal(capture("git", ["rev-parse", "HEAD"]), lock.commit);
   for (const patch of lock.patches) {

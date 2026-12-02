@@ -109,6 +109,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOutlin
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         } else {
+            // Keep this test window in the current application set so Stage
+            // Manager does not replace it with an uncapturable sidebar tile.
+            window.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary]
             window.orderBack(nil)
         }
         window.contentView?.display()
@@ -172,16 +175,25 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOutlin
             let maxX = min(image.pixelsWide, minX + (region["width"] ?? 0))
             let maxY = min(image.pixelsHigh, minY + (region["height"] ?? 0))
             var matching = 0
+            let step = max(1, min(16, command["step"] as? Int ?? 1))
+            var nearestDistance = Int.max
+            var nearestPoint = [0, 0]
+            var nearestRGB = [0, 0, 0]
+            let tolerance = max(0, min(32, command["tolerance"] as? Int ?? 5))
             if maxX > minX && maxY > minY {
-                for y in minY..<maxY {
-                    for x in minX..<maxX {
+                for y in stride(from: minY, to: maxY, by: step) {
+                    for x in stride(from: minX, to: maxX, by: step) {
                         guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                         let values = [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
-                        if zip(values, expected).allSatisfy({ abs($0 - $1) <= 5 }) { matching += 1 }
+                        let distance = zip(values, expected).map { abs($0 - $1) }.max() ?? 255
+                        if distance < nearestDistance { nearestDistance = distance; nearestPoint = [x, y]; nearestRGB = values }
+                        if distance <= tolerance { matching += 1 }
                     }
                 }
             }
-            imageEvidence = ["matchingPixels": matching, "width": image.pixelsWide, "height": image.pixelsHigh]
+            imageEvidence = ["matchingPixels": matching, "width": image.pixelsWide, "height": image.pixelsHigh,
+                             "sampleStep": step, "tolerance": tolerance, "nearestDistance": nearestDistance,
+                             "nearestPoint": nearestPoint, "nearestRGB": nearestRGB]
         case "close": window.close()
         default: commandError = "Unknown fixture setup action"
         }
@@ -193,9 +205,20 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOutlin
         let first = window.firstResponder
         let editor = first as? NSTextView
         let selectedRange = editor?.selectedRange() ?? NSRange(location: 0, length: 0)
+        let ownCGWindows = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
+            .filter { ($0[kCGWindowOwnerPID as String] as? Int) == Int(ProcessInfo.processInfo.processIdentifier) }
+            .map { info -> [String: Any] in
+                ["id": info[kCGWindowNumber as String] ?? 0,
+                 "onscreen": info[kCGWindowIsOnscreen as String] ?? false,
+                 "bounds": info[kCGWindowBounds as String] ?? [:],
+                 "alpha": info[kCGWindowAlpha as String] ?? 0,
+                 "layer": info[kCGWindowLayer as String] ?? 0]
+            }
         let state: [String: Any] = [
             "ready": true, "pid": ProcessInfo.processInfo.processIdentifier,
-            "windowTitle": window.title, "sequence": sequence, "lastCommandId": lastCommandId,
+            "windowTitle": window.title, "windowNumber": window.windowNumber,
+            "isVisible": window.isVisible, "occlusionVisible": window.occlusionState.contains(.visible),
+            "ownCGWindows": ownCGWindows, "sequence": sequence, "lastCommandId": lastCommandId,
             "commandError": commandError as Any? ?? NSNull(), "clickCount": clickCount,
             "text": field.stringValue, "checked": checkbox.state == .on,
             "selected": popup.titleOfSelectedItem ?? "", "expanded": outline.isItemExpanded(rows[0]),

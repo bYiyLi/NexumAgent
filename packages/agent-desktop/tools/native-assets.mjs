@@ -4,6 +4,7 @@ import { chmod, copyFile, mkdir, readFile, readdir, realpath, rm, writeFile } fr
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { abiMajor, koffiVersion, nodeVersion, patchVersion, targets, upstream, verifyNative } from "../dist/native/artifacts.js";
+import { protectWindowsPath } from "./windows-private-path.mjs";
 
 const pkg = fileURLToPath(new URL("../", import.meta.url));
 const root = join(pkg, "native");
@@ -44,11 +45,14 @@ async function stage(build) {
   if (!expected) throw new Error("Unsupported native target " + from);
   const directory = join(root, from);
   await rm(directory, { recursive: true, force: true });
+  await mkdir(directory, { recursive: true });
+  await protectWindowsPath(directory, true);
   const put = async (name, library) => {
     const source = name === "agent-desktop.exe" ? "agent-desktop-windows-helper.exe" : basename(name);
     const destination = join(directory, name);
     await mkdir(dirname(destination), { recursive: true, mode: 0o755 });
     await copyFile(join(build, source), destination);
+    await protectWindowsPath(destination);
     if (process.platform !== "win32") await chmod(destination, library ? 0o644 : 0o755);
     return { path: name, ...await asset(destination, from, library) };
   };
