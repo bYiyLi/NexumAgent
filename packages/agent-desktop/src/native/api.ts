@@ -35,7 +35,7 @@ export class NativeAPI {
     const check = (code: number) => this.#check(code);
     const action = (symbol: keyof Functions, params: unknown[]) => this.#action(symbol, params);
     switch (request.method) {
-      case "snapshot": return string("ad_snapshot", [adapter, a.app ?? null, a.surface ?? 0, a.maxDepth ?? 0, a.interactiveOnly ?? false, a.compact ?? false]);
+      case "snapshot": return string("ad_snapshot", [adapter, a.app ?? null, a.surface ?? 0, a.maxDepth ?? 10, a.interactiveOnly ?? false, a.compact ?? false]);
       case "executeByRef": return string("ad_execute_by_ref", [adapter, a.ref, input("AdAction", a.action), a.policy ?? 0]);
       case "executeByRefTimeout": return string("ad_execute_by_ref_timeout", [adapter, a.ref, input("AdAction", a.action), a.policy ?? 0, Math.min(a.timeoutMs, remainingMs)]);
       case "executeAction": return action("ad_execute_action", [adapter, this.#handle(a.handle, adapter, runId, sessionId), input("AdAction", a.action)]);
@@ -245,7 +245,7 @@ function encodeStruct(name: string, supplied: unknown, depth = 0): Fields {
   if (name === "AdFindControl") result.version = value.version ?? 1;
   if (name === "AdExactWindowInfo") { result.version = value.version ?? 2; result.size = value.size ?? abi.sizes.AdExactWindowInfo; }
   for (const [items, count] of [["modifiers", "modifier_count"], ["items", "count"]]) {
-    if (Object.hasOwn(result, count!)) {
+    if (Object.hasOwn(result, items!) && Object.hasOwn(result, count!)) {
       const length = Array.isArray(value[items!]) ? value[items!].length : 0;
       if (length > 1024 || value[count!] !== undefined && value[count!] !== length) throw new NativeInputError("Native array count differs from its contents");
       result[count!] = length;

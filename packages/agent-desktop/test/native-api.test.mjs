@@ -65,3 +65,15 @@ test("Native screenshots unwrap standard Output metadata and keep the image outp
   } }));
   assert.deepEqual(await native.screenshots.capture({}), { width: 12, height: 8, format: 0, scaleFactor: 1, content });
 });
+
+test("Native wait preserves its nested optional-count struct", () => {
+  const api = new NativeAPI({
+    ad_wait(_adapter, args) {
+      assert.deepEqual(args.mode.pause, { value: 20, present: true });
+      assert.deepEqual(args.predicate.count, { value: 0, present: false });
+      assert.equal(args.scope.timeout_ms, 1000);
+      return 0;
+    },
+  });
+  assert.equal(invoke(api, "wait", { args: { mode: { pause: { present: true, value: 20 } } } }), null);
+});

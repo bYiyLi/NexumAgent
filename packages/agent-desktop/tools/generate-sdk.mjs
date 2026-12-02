@@ -27,7 +27,7 @@ const result = "// Generated from the pinned upstream command schema.\n"
   + "export interface DesktopArgsByCommand {\n" + body.join("\n") + "\n}\n"
   + "export type DesktopCommand = keyof DesktopArgsByCommand;\n";
 if (process.argv.includes("--check")) {
-  if (await readFile(output, "utf8") !== result) throw new Error("Desktop SDK types differ from the command schema");
+  if ((await readFile(output, "utf8")).replace(/\r\n/g, "\n") !== result) throw new Error("Desktop SDK types differ from the command schema");
 } else {
   await writeFile(output, result);
 }
