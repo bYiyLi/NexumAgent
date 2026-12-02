@@ -1,3 +1,5 @@
+import type { ScrollUntilInput, ScrollUntilResult } from "./ui.js";
+
 export interface AuthorizationTarget {
   type: "path" | "url" | "resource" | "connection";
   value: string;
@@ -182,6 +184,10 @@ export interface MobileSession {
     reference: NodeReference,
     context?: MobileCallContext,
   ): Promise<ActionReceipt>;
+  scrollUntil?(
+    input: ScrollUntilInput,
+    context?: MobileCallContext,
+  ): Promise<ScrollUntilResult>;
   getClipboard?(context?: MobileCallContext): Promise<{ text: string }>;
   setClipboard?(
     input: { text: string },

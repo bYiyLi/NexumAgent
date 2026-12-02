@@ -1,0 +1,55 @@
+Nexum Link 主 APK 第三方声明
+
+应用 ID：com.nexum.mobile.companion
+应用版本：0.1.0
+解析配置：:companion:debugRuntimeClasspath
+
+本目录对应主应用 companion 的实际运行依赖。Gradle 解析的外部运行组件为
+org.jetbrains.kotlin:kotlin-stdlib:2.3.10 和 org.jetbrains:annotations:13.0。
+两份 JAR 经 Android 构建工具处理进入 APK。依赖图、固定来源和 SHA-256
+见 runtime-dependencies.json 与 runtime-dependencies.cyclonedx.json。
+构建工具自身和独立 webrtc-poc 应用不属于本清单。
+
+Kotlin 标准库
+坐标：org.jetbrains.kotlin:kotlin-stdlib:2.3.10
+主要来源：JetBrains 与 Kotlin Programming Language contributors。
+主要许可：Apache License 2.0。
+标准库 JVM 代码保留以下内嵌来源声明，这些来源属于该 JAR 内部代码：
+
+1. GWT 派生的 collections 代码
+   (C) 2007-08 Google Inc.
+   源码还保留 Copyright 2007 Google Inc.
+   许可：Apache License 2.0。
+2. Guava UnsignedLongs 派生的 UnsignedJVM.kt
+   Copyright 2011 The Guava Authors
+   许可：Apache License 2.0。
+3. ThreeTenBP 派生的 time 代码
+   Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos.
+   All rights reserved.
+   许可：BSD 3-Clause。完整条件与免责声明保留于
+   LICENSE-BSD-3-Clause-ThreeTenBP.txt。
+4. Boost 特殊数学函数派生的 MathJVM.kt
+   Copyright Eric Ford & Hubert Holin 2001.
+   许可：Boost Software License 1.0，见 LICENSE-BSL-1.0.txt。
+
+上述对应关系来自 Kotlin v2.3.10 的官方 license/README.md，并已核对
+Maven Central 同版 sources JAR。完整 JetBrains、Google、Guava 和其他
+源码版权行保留于 COPYRIGHT.txt。Apache 2.0 全文保留于
+LICENSE-Apache-2.0.txt，适用于 JetBrains、GWT 和 Guava 的上述代码。
+
+JetBrains annotations
+坐标：org.jetbrains:annotations:13.0
+Copyright 2000-2009 JetBrains s.r.o.
+Copyright 2000-2012 JetBrains s.r.o.
+Copyright 2000-2013 JetBrains s.r.o.
+Copyright 2006 Sascha Weinreuter
+许可：Apache License 2.0，全文保留于 LICENSE-Apache-2.0.txt。
+版权及许可已核对该固定版本官方 POM 和 sources JAR 中的原始文件头。
+
+来源：
+https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.10/license/README.md
+https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10-sources.jar
+https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0-sources.jar
+
+本文件提供第三方归属信息。各组件的原有许可条件与免责声明由本目录
+相应许可全文保留。

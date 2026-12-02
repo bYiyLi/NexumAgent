@@ -59,3 +59,25 @@ Gradle Wrapper 固定 8.14.3，分发包使用官方 SHA-256 固定，Wrapper JA
 `media.download` 使用同一鉴权请求 envelope，返回 `video/mp4` 二进制。响应通过 `X-Nexum-Request-Id`、`X-Nexum-Protocol`、`X-Content-Sha256` 和 `Content-Length` 关联请求并验证下载内容。文件位于 Companion 私有缓存，完成后保留最多 120 秒，会话关闭时停止录制并清理；进程重启时清理孤立录制文件。下载期间的关闭会保留待清理资源，供下载结束后重试。
 
 当前媒体 POC 提供有限时长 MP4 录制。实时 WebRTC、实时音频背压和对应真实测量仍须按 Phase 验收推进。
+
+## 主 APK 运行依赖与许可
+
+Nexum Link 主应用的 `debugRuntimeClasspath` 当前解析为 Kotlin 标准库 `2.3.10` 和 JetBrains annotations `13.0` 两项外部运行组件。清单以实际 Gradle ResolutionResult、所选变体、运行依赖树和两份 JAR 的 SHA-256 为依据。Kotlin JVM 标准库内的 GWT、Guava、ThreeTenBP 和 Boost 来源分别保留版权与完整许可；它们记录在标准库组件的内嵌来源中。
+
+随 APK 打包的资产位于 `companion/src/main/assets/third-party-notices/`，包含 NOTICE、COPYRIGHT、三份许可全文、来源与哈希清单，以及 CycloneDX 1.5 SBOM。该 SBOM 的根组件为 `com.nexum.mobile.companion@0.1.0`，范围限于 `:companion:debugRuntimeClasspath`；独立 `webrtc-poc` 应用有自己的依赖与许可记录。
+
+取得本次构建的 `:companion:dependencies --configuration debugRuntimeClasspath` 完整输出，以及通过 Gradle API 导出的同配置 `components`、唯一所选 `variants` 和 `resolvedArtifacts` 后，用 Node.js 24.22.1 执行：
+
+```sh
+node tools/verify-runtime-notices.mjs \
+  --resolved /path/to/android-companion-runtime-artifacts.json \
+  --dependencies /path/to/android-companion-runtime-dependencies.log \
+  --write-sbom
+
+node tools/verify-runtime-notices.mjs \
+  --resolved /path/to/android-companion-runtime-artifacts.json \
+  --dependencies /path/to/android-companion-runtime-dependencies.log \
+  --apk companion/build/outputs/apk/debug/companion-debug.apk
+```
+
+脚本直接读取解析结果列出的实际 JAR，核对固定坐标、变体、字节大小、SHA-256、精确依赖边和已审核许可文件。更新任何运行依赖或应用版本时，先重新核验官方 POM、sources JAR 和对应版本的许可，再同步清单与脚本中的审定值。`--apk` 逐字节核对 APK 内全部七份资产，并在外部报告中返回最终 APK 的大小与 SHA-256。嵌入的 SBOM 记录依赖 JAR 哈希；最终 APK 哈希在构建后单独记录。

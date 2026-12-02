@@ -31,6 +31,48 @@ export interface AndroidFileInfo {
   kind: "file" | "directory" | "symlink" | "other";
   size: number;
 }
+export interface AndroidDiagnosticCheck {
+  id: string;
+  status: "pass" | "warning" | "fail";
+  code?: string;
+}
+export interface AndroidHealth {
+  status: "healthy" | "degraded" | "blocked";
+  observedAt: number;
+  transportState: "online" | "offline" | "unauthorized" | "unknown";
+  checks: AndroidDiagnosticCheck[];
+}
+export interface AndroidPermissionState {
+  appId: string;
+  permission: string;
+  userId: number;
+  granted: boolean;
+}
+export interface AndroidDeepLinkMatch {
+  uri: string;
+  appId: string;
+  activity: string;
+  component: string;
+}
+export interface AndroidDeepLinkInspection {
+  appId: string;
+  source: "android-package-manager";
+  schemes: string[];
+  hosts: string[];
+  filters: AndroidDeepLinkFilter[];
+  coverage: { complete: boolean; warnings: string[] };
+}
+export interface AndroidDeepLinkFilter {
+  component: string;
+  actions: string[];
+  categories: string[];
+  schemes: string[];
+  authorities: Array<{ host: string; port: number | null }>;
+  paths: Array<{
+    type: "literal" | "prefix" | "simple_glob" | "advanced_glob" | "suffix";
+    value: string;
+  }>;
+}
 interface DeviceTarget {
   deviceId: string;
 }
@@ -70,6 +112,51 @@ function inside(root: string, value: string): boolean {
 }
 function digest(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
+}
+
+function parsedDeepLink(input: { uri: string; appId?: string }) {
+  let uri: URL;
+  try {
+    uri = new URL(input.uri);
+  } catch {
+    invalid("A valid absolute deep-link URI is required.");
+  }
+  const sensitiveKeys =
+    /^(?:password|passwd|token|access_token|refresh_token|api_key|apikey|secret|client_secret|authorization|authorization_code|otp)$/i;
+  if (
+    /[\x00-\x1f\x7f]/.test(input.uri) ||
+    ["file:", "javascript:", "data:", "intent:", "shell:"].includes(
+      uri.protocol,
+    ) ||
+    uri.username !== "" ||
+    uri.password !== "" ||
+    [
+      ...uri.searchParams.keys(),
+      ...new URLSearchParams(uri.hash.slice(1)).keys(),
+    ].some((key) => sensitiveKeys.test(key))
+  ) {
+    invalid(
+      "The deep-link URI contains an unavailable scheme or credential field.",
+    );
+  }
+  const appId =
+    input.appId === undefined ? undefined : packageName(input.appId);
+  const webLink = uri.protocol === "http:" || uri.protocol === "https:";
+  if (!webLink && !appId)
+    invalid(
+      "A custom-scheme Android deep link requires an explicit target package.",
+    );
+  return { uri, appId, webLink };
+}
+
+function parsedComponent(
+  value: string,
+): { appId: string; activity: string; component: string } | undefined {
+  const match = value.match(
+    /^([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*)\/(\.?[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*)$/,
+  );
+  if (!match) return undefined;
+  return { appId: match[1]!, activity: match[2]!, component: value };
 }
 
 /** ADB-backed device operations. File roots are explicit connection configuration. */
@@ -136,6 +223,383 @@ export class AndroidDeviceServices {
         throw error;
       }
     });
+  }
+
+  async health(
+    input: DeviceTarget,
+    context?: MobileCallContext,
+  ): Promise<AndroidHealth> {
+    const serial = this.#authorize(input.deviceId, "devices.health", context);
+    try {
+      const value = (
+        await this.#runner.run(["-s", serial, "get-state"], context)
+      )
+        .toString("utf8")
+        .trim();
+      assertActive(context);
+      const transportState =
+        value === "device"
+          ? "online"
+          : value === "offline"
+            ? "offline"
+            : value === "unauthorized"
+              ? "unauthorized"
+              : "unknown";
+      return {
+        status: transportState === "online" ? "healthy" : "blocked",
+        observedAt: Date.now(),
+        transportState,
+        checks: [
+          {
+            id: "adb.transport",
+            status: transportState === "online" ? "pass" : "fail",
+          },
+        ],
+      };
+    } catch (error) {
+      if (
+        !(error instanceof MobileError) ||
+        ![
+          "MOBILE_ADB_FAILED",
+          "MOBILE_ADB_UNAVAILABLE",
+          "MOBILE_OUTPUT_LIMIT",
+        ].includes(error.code)
+      )
+        throw error;
+      return {
+        status: "blocked",
+        observedAt: Date.now(),
+        transportState: "unknown",
+        checks: [{ id: "adb.transport", status: "fail", code: error.code }],
+      };
+    }
+  }
+
+  async diagnose(
+    input: DeviceTarget,
+    context?: MobileCallContext,
+  ): Promise<AndroidHealth> {
+    this.#authorize(input.deviceId, "devices.diagnose", context);
+    const result = await this.health(input, context);
+    result.checks.push({
+      id: "node.runtime",
+      status: process.version === "v24.22.1" ? "pass" : "warning",
+    });
+    if (result.transportState !== "online") return result;
+    const serial = deviceSerial(input.deviceId);
+    const api = (
+      await this.#runner.shell(
+        serial,
+        ["getprop", "ro.build.version.sdk"],
+        context,
+      )
+    )
+      .toString("utf8")
+      .trim();
+    result.checks.push({
+      id: "android.api",
+      status: /^\d+$/.test(api) && Number(api) >= 30 ? "pass" : "warning",
+    });
+    const companion = (
+      await this.#runner.shell(
+        serial,
+        ["pm", "path", "com.nexum.mobile.companion"],
+        context,
+      )
+    )
+      .toString("utf8")
+      .trim();
+    result.checks.push({
+      id: "companion.installed",
+      status: companion.startsWith("package:/") ? "pass" : "warning",
+    });
+    if (result.checks.some((check) => check.status === "warning"))
+      result.status = "degraded";
+    result.observedAt = Date.now();
+    assertActive(context);
+    return result;
+  }
+
+  async time(input: DeviceTarget, context?: MobileCallContext) {
+    const serial = this.#authorize(input.deviceId, "screen.time", context);
+    const raw = (await this.#runner.shell(serial, ["date", "+%s"], context))
+      .toString("utf8")
+      .trim();
+    const epochMs = Number(raw) * 1000;
+    assertActive(context);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(epochMs))
+      throw new MobileError(
+        "MOBILE_TIME_UNAVAILABLE",
+        "Android did not return a valid device clock.",
+      );
+    return { epochMs, resolutionMs: 1000, source: "android-adb" as const };
+  }
+
+  async timezone(input: DeviceTarget, context?: MobileCallContext) {
+    const serial = this.#authorize(input.deviceId, "screen.timezone", context);
+    const id = (
+      await this.#runner.shell(
+        serial,
+        ["getprop", "persist.sys.timezone"],
+        context,
+      )
+    )
+      .toString("utf8")
+      .trim();
+    assertActive(context);
+    try {
+      if (!id || id.length > 128 || /[\x00-\x1f\x7f]/.test(id))
+        throw new Error();
+      new Intl.DateTimeFormat("en", { timeZone: id }).format(0);
+    } catch {
+      throw new MobileError(
+        "MOBILE_TIMEZONE_UNAVAILABLE",
+        "Android did not return a recognized timezone identifier.",
+      );
+    }
+    return { id, source: "android-adb" as const };
+  }
+
+  async #currentUser(
+    serial: string,
+    context?: MobileCallContext,
+  ): Promise<string> {
+    const user = (
+      await this.#runner.shell(serial, ["am", "get-current-user"], context)
+    )
+      .toString("utf8")
+      .trim();
+    if (!/^\d+$/.test(user) || !Number.isSafeInteger(Number(user)))
+      throw new MobileError(
+        "MOBILE_PERMISSION_STATE_INVALID",
+        "Android did not report the current user.",
+      );
+    return user;
+  }
+
+  async #permissionState(
+    serial: string,
+    appId: string,
+    permission: string,
+    user: string,
+    context?: MobileCallContext,
+  ): Promise<AndroidPermissionState> {
+    const output = (
+      await this.#runner.shell(serial, ["dumpsys", "package", appId], context)
+    ).toString("utf8");
+    const offset = output.search(new RegExp(`^    User ${user}:`, "m"));
+    if (offset < 0)
+      throw new MobileError(
+        "MOBILE_PERMISSION_STATE_INVALID",
+        "Android did not report package permissions for the current user.",
+      );
+    const block = output.slice(offset).split(/\n    User \d+:/)[0] ?? "";
+    const line = block
+      .split(/\r?\n/)
+      .find((value) => value.trim().startsWith(`${permission}:`));
+    const granted = line?.match(/\bgranted=(true|false)\b/)?.[1];
+    if (granted === undefined)
+      throw new MobileError(
+        "MOBILE_PERMISSION_STATE_INVALID",
+        "Android did not report the requested runtime permission state.",
+      );
+    assertActive(context);
+    return {
+      appId,
+      permission,
+      userId: Number(user),
+      granted: granted === "true",
+    };
+  }
+
+  async permissionState(
+    input: AppTarget & { permission: string },
+    context?: MobileCallContext,
+  ): Promise<AndroidPermissionState> {
+    const serial = this.#authorize(
+      input.deviceId,
+      "apps.permission.read",
+      context,
+    );
+    const appId = packageName(input.appId);
+    const permission = packageName(input.permission);
+    return await this.#permissionState(
+      serial,
+      appId,
+      permission,
+      await this.#currentUser(serial, context),
+      context,
+    );
+  }
+
+  async resolveDeepLink(
+    input: DeviceTarget & { uri: string; appId?: string },
+    context?: MobileCallContext,
+  ): Promise<AndroidDeepLinkMatch[]> {
+    const { uri, appId, webLink } = parsedDeepLink(input);
+    const access = `apps.deeplink.resolve.${uri.protocol.slice(0, -1)}`;
+    const serial = this.#authorize(input.deviceId, access, context);
+    if (webLink)
+      context?.authorize?.({ type: "url", value: uri.href, access: "read" });
+    if (appId)
+      context?.authorize?.({
+        type: "resource",
+        value: `android-app:${input.deviceId}:${appId}`,
+        access,
+      });
+    const output = (
+      await this.#runner.shell(
+        serial,
+        [
+          "cmd",
+          "package",
+          "query-activities",
+          "--brief",
+          "-a",
+          "android.intent.action.VIEW",
+          "-c",
+          "android.intent.category.DEFAULT",
+          "-d",
+          uri.href,
+          ...(appId ? ["-p", appId] : []),
+        ],
+        context,
+      )
+    ).toString("utf8");
+    assertActive(context);
+    if (/^No activities found\.?\s*$/i.test(output.trim())) return [];
+    const lines = output
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.includes("/"));
+    if (!lines.length)
+      throw new MobileError(
+        "MOBILE_DEEP_LINK_RESOLUTION_UNKNOWN",
+        "Android returned an unrecognized activity resolver response.",
+      );
+    const matches = new Map<string, AndroidDeepLinkMatch>();
+    for (const line of lines) {
+      const component = parsedComponent(line);
+      if (!component || (appId !== undefined && component.appId !== appId))
+        throw new MobileError(
+          "MOBILE_DEEP_LINK_RESOLUTION_UNKNOWN",
+          "Android returned an invalid or unexpected deep-link component.",
+        );
+      matches.set(component.component, { uri: uri.href, ...component });
+    }
+    return [...matches.values()];
+  }
+
+  async inspectDeepLinks(
+    input: AppTarget,
+    context?: MobileCallContext,
+  ): Promise<AndroidDeepLinkInspection> {
+    const serial = this.#authorize(
+      input.deviceId,
+      "apps.deeplink.inspect",
+      context,
+    );
+    const appId = packageName(input.appId);
+    const output = (
+      await this.#runner.shell(serial, ["dumpsys", "package", appId], context)
+    ).toString("utf8");
+    assertActive(context);
+    if (!output.includes(`Package [${appId}]`))
+      throw new MobileError(
+        "MOBILE_APP_NOT_FOUND",
+        "The Android package is not installed.",
+      );
+    const section = output.match(
+      /^Activity Resolver Table:\r?\n([\s\S]*?)(?=^[A-Z][^\r\n]*:\r?$|(?![\s\S]))/m,
+    )?.[1];
+    const filters: AndroidDeepLinkFilter[] = [];
+    let current: AndroidDeepLinkFilter | undefined;
+    for (const line of section?.split(/\r?\n/) ?? []) {
+      const header = line.match(
+        /^\s+[a-f0-9]+\s+(\S+\/\S+)\s+filter\s+\S+\s*$/i,
+      );
+      if (header) {
+        const component = parsedComponent(header[1]!);
+        current =
+          component?.appId === appId
+            ? {
+                component: component.component,
+                actions: [],
+                categories: [],
+                schemes: [],
+                authorities: [],
+                paths: [],
+              }
+            : undefined;
+        if (current) filters.push(current);
+        continue;
+      }
+      if (!current) continue;
+      const declaration = line.trim();
+      const action = declaration.match(
+        /^Action: "([A-Za-z][A-Za-z0-9_.]{0,255})"$/,
+      )?.[1];
+      const category = declaration.match(
+        /^Category: "([A-Za-z][A-Za-z0-9_.]{0,255})"$/,
+      )?.[1];
+      const scheme = declaration.match(
+        /^Scheme: "([A-Za-z][A-Za-z0-9+.-]*)"$/,
+      )?.[1];
+      const authority = declaration.match(/^Authority: "([^"\s/]+)": (-?\d+)$/);
+      const pathRule = declaration.match(
+        /^Path: "PatternMatcher\{([A-Z_]+): ([^\r\n]*)\}"$/,
+      );
+      if (action) current.actions.push(action);
+      if (category) current.categories.push(category);
+      if (scheme) current.schemes.push(scheme);
+      if (
+        authority &&
+        Number(authority[2]) >= -1 &&
+        Number(authority[2]) <= 65535
+      )
+        current.authorities.push({
+          host: authority[1]!,
+          port: authority[2] === "-1" ? null : Number(authority[2]),
+        });
+      const pathTypes = {
+        LITERAL: "literal",
+        PREFIX: "prefix",
+        GLOB: "simple_glob",
+        ADVANCED_GLOB: "advanced_glob",
+        SUFFIX: "suffix",
+      } as const;
+      if (pathRule && pathRule[1]! in pathTypes && pathRule[2]!.length <= 4096)
+        current.paths.push({
+          type: pathTypes[pathRule[1] as keyof typeof pathTypes],
+          value: pathRule[2]!,
+        });
+    }
+    const deepLinks = filters.filter((filter) =>
+      filter.actions.includes("android.intent.action.VIEW"),
+    );
+    return {
+      appId,
+      source: "android-package-manager",
+      schemes: [
+        ...new Set(deepLinks.flatMap((filter) => filter.schemes)),
+      ].sort(),
+      hosts: [
+        ...new Set(
+          deepLinks.flatMap((filter) =>
+            filter.authorities.map((authority) => authority.host),
+          ),
+        ),
+      ].sort(),
+      filters: deepLinks,
+      coverage: {
+        complete: false,
+        warnings: [
+          section === undefined
+            ? "Android did not expose a recognized activity resolver section; deep-link declarations are unknown."
+            : "This package-manager dump exposes partial scheme and host facts; complete intent-filter and path coverage is unverified.",
+        ],
+      },
+    };
   }
 
   async listApps(
@@ -366,16 +830,7 @@ export class AndroidDeviceServices {
       `apps.permission.${action}`,
       context,
       async (serial, changed) => {
-        const user = (
-          await this.#runner.shell(serial, ["am", "get-current-user"], context)
-        )
-          .toString("utf8")
-          .trim();
-        if (!/^\d+$/.test(user))
-          throw new MobileError(
-            "MOBILE_PERMISSION_STATE_INVALID",
-            "Android did not report the current user.",
-          );
+        const user = await this.#currentUser(serial, context);
         changed();
         await this.#runner.shell(
           serial,
@@ -383,25 +838,13 @@ export class AndroidDeviceServices {
           context,
           true,
         );
-        const output = (
-          await this.#runner.shell(
-            serial,
-            ["dumpsys", "package", appId],
-            context,
-          )
-        ).toString("utf8");
-        const userHeader = new RegExp(`^    User ${user}:`, "m");
-        const offset = output.search(userHeader);
-        if (offset < 0)
-          throw new MobileError(
-            "MOBILE_PERMISSION_STATE_INVALID",
-            "Android did not report package permissions for the current user.",
-          );
-        const block = output.slice(offset).split(/\n    User \d+:/)[0] ?? "";
-        const line = block
-          .split(/\r?\n/)
-          .find((value) => value.trim().startsWith(`${permission}:`));
-        const granted = line !== undefined && /\bgranted=true\b/.test(line);
+        const { granted } = await this.#permissionState(
+          serial,
+          appId,
+          permission,
+          user,
+          context,
+        );
         if (granted !== input.granted)
           throw new MobileError(
             "MOBILE_PERMISSION_CHANGE_FAILED",
@@ -417,28 +860,7 @@ export class AndroidDeviceServices {
     input: DeviceTarget & { uri: string; appId?: string },
     context?: MobileCallContext,
   ) {
-    let uri: URL;
-    try {
-      uri = new URL(input.uri);
-    } catch {
-      invalid("A valid absolute deep-link URI is required.");
-    }
-    if (
-      /[\x00-\x1f\x7f]/.test(input.uri) ||
-      ["file:", "javascript:", "data:", "intent:", "shell:"].includes(
-        uri.protocol,
-      ) ||
-      uri.username !== "" ||
-      uri.password !== ""
-    )
-      invalid("The deep-link URI scheme is unavailable.");
-    const appId =
-      input.appId === undefined ? undefined : packageName(input.appId);
-    const webLink = uri.protocol === "http:" || uri.protocol === "https:";
-    if (!webLink && !appId)
-      invalid(
-        "A custom-scheme Android deep link requires an explicit target package.",
-      );
+    const { uri, appId, webLink } = parsedDeepLink(input);
     const access = `apps.deeplink.${uri.protocol.slice(0, -1)}`;
     return await this.#write(
       input,

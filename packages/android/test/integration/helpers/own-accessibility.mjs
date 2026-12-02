@@ -236,7 +236,15 @@ export function createOwnAccessibility({
     if (services.includes(ownService) === enabled) return;
     await runner.shell(
       serial,
-      ["am", "start", "-W", "-a", "android.settings.ACCESSIBILITY_SETTINGS"],
+      [
+        "am",
+        "start",
+        "-W",
+        "-f",
+        "0x10008000",
+        "-a",
+        "android.settings.ACCESSIBILITY_SETTINGS",
+      ],
       context("open-public-accessibility-settings"),
       true,
     );

@@ -39,6 +39,7 @@ const peer = new Peer(process.stdin, process.stdout, async (method, params, sign
   if (method === "platform.activate") return await service.activatePlatform(params, signal);
   if (method === "extension.prepared") return service.extensionPrepared(params);
   if (method === "process.stop") return await service.stopProcess(params);
+  if (method === "extension.events.stop") return await service.stopEventSource(params);
   if (method === "extension.invoke") return await service.invokeExtension(params, signal);
   if (method === "extension.disable") return await service.disableExtension(params);
   if (method === "extension.run.stop") return await service.stopExtensionRun(params);

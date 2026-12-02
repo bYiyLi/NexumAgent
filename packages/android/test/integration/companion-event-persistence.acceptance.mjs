@@ -21,6 +21,7 @@ const companionApp = "com.nexum.mobile.companion";
 const fixtureApp = "com.nexum.mobile.testapp";
 const ownService = ownAccessibilityService;
 const checks = [];
+let identity;
 const sessions = new Set();
 const cleanupFailures = [];
 const restorationFailures = [];
@@ -224,6 +225,13 @@ async function restartOwnedCompanion() {
   const status = await session.deviceStatus(
     context("native-status-after-restart"),
   );
+  assert.equal(status.installationId, identity.installationId);
+  assert.equal(status.eventStreamId, identity.eventStreamId);
+  restart.installationIdentityStable = true;
+  restart.eventStreamIdentityStable = true;
+  checks.push(
+    `native-private-identity-survived-process-restart-${restart.restartNumber}`,
+  );
   restart.pairedAccessibilityEnabled = status.accessibilityEnabled;
   restart.pairedMode =
     status.accessibilityEnabled === true ? "accessibility" : "headless";
@@ -310,11 +318,17 @@ try {
     context("adb-helper"),
   );
   await pairOwnedSession();
-  assert.equal(
-    (await session.deviceStatus(context("initial-native-status")))
-      .accessibilityEnabled,
-    true,
+  const initialStatus = await session.deviceStatus(
+    context("initial-native-status"),
   );
+  assert.equal(initialStatus.accessibilityEnabled, true);
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  assert.match(initialStatus.installationId, uuid);
+  assert.match(initialStatus.eventStreamId, uuid);
+  identity = {
+    installationId: initialStatus.installationId,
+    eventStreamId: initialStatus.eventStreamId,
+  };
   const baseline = validateBatch(
     await session.events({}, context("initial-event-cursor")),
   );

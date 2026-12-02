@@ -11,6 +11,26 @@ import type {
   MobileCallContext,
   MobileSession,
 } from "../core/types.js";
+import { companionMethods } from "./companion-methods.js";
+import {
+  AndroidEventPump,
+  androidEventTypes,
+  companionEventSession,
+} from "./event-source.js";
+
+export interface EventPollInput {
+  sourceId?: string;
+  connectionId?: string;
+  sinceSequence?: number;
+  cursor?: string;
+  limit?: number;
+}
+export interface EventAckInput {
+  sourceId?: string;
+  connectionId?: string;
+  sequence?: number;
+  cursor?: string;
+}
 
 export interface MobileDriver {
   discover(context?: MobileCallContext): Promise<DeviceInfo[]>;
@@ -93,6 +113,7 @@ export class MobileService {
   readonly #host: ExtensionHost;
   readonly #drivers: ReadonlyMap<string, MobileDriver>;
   readonly #connections = new Map<string, ResourceRef<MobileConnection>>();
+  readonly #eventPumps = new Map<string, ResourceRef<AndroidEventPump>>();
   readonly #adbPath: string;
   #stopped = false;
 
@@ -226,20 +247,247 @@ export class MobileService {
   async disconnect(connectionId: string, call: Invocation) {
     this.session(connectionId, "disconnect", call);
     const ref = this.#connections.get(connectionId)!;
+    const pump = this.#eventPumps.get(connectionId);
+    // Closing the owning session is also a real release proof if a lease response was lost.
+    await pump?.value.dispose().catch(() => {});
     await ref.value.dispose();
     await ref.value.closed;
+    await pump?.value.dispose();
     return { connectionId, state: "closed" as const };
+  }
+
+  async subscribeEvents(connectionId: string, call: Invocation) {
+    const context = this.context(call);
+    const events = this.#host.events;
+    if (!events || !call.events) {
+      throw new MobileError(
+        "MOBILE_CAPABILITY_UNAVAILABLE",
+        "The current Host does not provide managed Extension events.",
+      );
+    }
+    const session = companionEventSession(
+      this.session(connectionId, "events.subscribe", call),
+    );
+    if (this.#eventPumps.has(connectionId)) {
+      throw new MobileError(
+        "MOBILE_EVENT_SOURCE_BUSY",
+        "This connection already has an event subscription.",
+      );
+    }
+    const identity = await session.eventSourceIdentity(context);
+    this.#assertAvailable(call);
+    const pump = new AndroidEventPump(session, identity);
+    const ref = await call.resources.register({
+      kind: "android-event-source",
+      value: pump,
+    });
+    let handedOff = false;
+    try {
+      this.#assertAvailable(call);
+      if (this.#eventPumps.has(connectionId)) {
+        throw new MobileError(
+          "MOBILE_EVENT_SOURCE_BUSY",
+          "This connection already has an event subscription.",
+        );
+      }
+      this.#eventPumps.set(connectionId, ref);
+      void pump.closed.then(() => {
+        if (this.#eventPumps.get(connectionId) === ref)
+          this.#eventPumps.delete(connectionId);
+      });
+      void session.closed.then(() => {
+        void pump.dispose().catch(() => {});
+      });
+      const publisher = await events.register({
+        key: `companion:${identity.installationId}:${identity.streamId}`,
+        resourceId: ref.id,
+        eventTypes: Object.keys(androidEventTypes),
+        backgroundTargets: session.eventSourceTargets(),
+      });
+      pump.bind(
+        publisher,
+        AbortSignal.any([ref.signal, this.#host.signal]),
+        (details) => ref.report({ ...details, connectionId }),
+      );
+      await pump.start();
+      this.#assertAvailable(call);
+      ref.signal.throwIfAborted();
+      await call.resources.handoff(ref.id);
+      handedOff = true;
+      return {
+        subscriptionId: ref.id,
+        sourceId: publisher.sourceId,
+        state: "active" as const,
+      };
+    } catch (error) {
+      if (!handedOff)
+        await pump.dispose().catch(() => {
+          ref.report({
+            state: "unavailable",
+            lastErrorCode: "MOBILE_EVENT_CLEANUP_UNCONFIRMED",
+          });
+        });
+      throw error;
+    }
+  }
+
+  async unsubscribeEvents(
+    input: { connectionId: string; subscriptionId: string },
+    call: Invocation,
+  ) {
+    this.#assertAvailable(call);
+    const ref = this.#eventPumps.get(input.connectionId);
+    if (!ref || ref.id !== input.subscriptionId) {
+      const retained = await call.resources.describe(input.subscriptionId);
+      if (
+        retained.kind !== "android-event-source" ||
+        retained.closedAt === null ||
+        retained.details.connectionId !== input.connectionId
+      ) {
+        throw new MobileError(
+          "MOBILE_EVENT_SOURCE_UNAVAILABLE",
+          "The event subscription is not a closed resource or the current subscription.",
+        );
+      }
+      return {
+        subscriptionId: input.subscriptionId,
+        ...(typeof retained.details.sourceId === "string"
+          ? { sourceId: retained.details.sourceId }
+          : {}),
+        state: "closed" as const,
+      };
+    }
+    this.session(input.connectionId, "events.unsubscribe", call);
+    call.authorize({
+      type: "resource",
+      value: ref.id,
+      access: "events.unsubscribe",
+    });
+    await ref.value.dispose();
+    await ref.value.closed;
+    return {
+      subscriptionId: ref.id,
+      ...(ref.value.sourceId ? { sourceId: ref.value.sourceId } : {}),
+      state: "closed" as const,
+    };
+  }
+
+  async eventStatus(
+    input: { connectionId?: string; sourceId?: string },
+    call: Invocation,
+  ) {
+    this.#assertAvailable(call);
+    if (input.sourceId !== undefined) {
+      if (input.connectionId !== undefined) this.#invalidEventMode();
+      const sources = await this.#events(call).sources.list();
+      const source = sources.find((item) => item.sourceId === input.sourceId);
+      if (!source)
+        throw new MobileError(
+          "MOBILE_EVENT_SOURCE_UNAVAILABLE",
+          "The event source is unavailable to the current caller.",
+        );
+      return source;
+    }
+    if (!input.connectionId) this.#invalidEventMode();
+    this.session(input.connectionId, "events.read", call);
+    const ref = this.#eventPumps.get(input.connectionId);
+    return ref
+      ? { subscriptionId: ref.id, ...ref.value.status() }
+      : { state: "inactive" as const };
+  }
+
+  async pollEvents(input: EventPollInput, call: Invocation) {
+    this.#assertAvailable(call);
+    const sourceId = this.#eventSource(input, "events.read", call);
+    if (sourceId) {
+      if (input.sinceSequence !== undefined) this.#invalidEventMode();
+      const page = await this.#events(call).poll({
+        sourceId,
+        cursor: input.cursor,
+        limit: input.limit,
+      });
+      return { ...page, sourceId };
+    }
+    if (input.cursor !== undefined || input.limit !== undefined)
+      this.#invalidEventMode();
+    return companionMethods(
+      this.session(input.connectionId!, "events.read", call),
+    ).events({ sinceSequence: input.sinceSequence }, this.context(call));
+  }
+
+  async acknowledgeEvents(input: EventAckInput, call: Invocation) {
+    this.#assertAvailable(call);
+    const sourceId = this.#eventSource(input, "events.ack", call);
+    if (sourceId) {
+      if (
+        input.sequence !== undefined ||
+        typeof input.cursor !== "string" ||
+        !input.cursor
+      )
+        this.#invalidEventMode();
+      await this.#events(call).ack({ sourceId, cursor: input.cursor });
+      return { sourceId, acknowledged: true as const };
+    }
+    if (input.cursor !== undefined || input.sequence === undefined)
+      this.#invalidEventMode();
+    return companionMethods(
+      this.session(input.connectionId!, "events.ack", call),
+    ).acknowledgeEvents({ sequence: input.sequence }, this.context(call));
+  }
+
+  #eventSource(
+    input: { sourceId?: string; connectionId?: string },
+    access: string,
+    call: Invocation,
+  ): string | undefined {
+    if (input.sourceId !== undefined) {
+      if (input.connectionId !== undefined || !input.sourceId)
+        this.#invalidEventMode();
+      return input.sourceId;
+    }
+    if (!input.connectionId) this.#invalidEventMode();
+    this.session(input.connectionId, access, call);
+    const ref = this.#eventPumps.get(input.connectionId);
+    if (ref && !ref.value.sourceId) {
+      throw new MobileError(
+        "MOBILE_EVENT_SOURCE_BUSY",
+        "The event subscription is still starting.",
+      );
+    }
+    return ref?.value.sourceId;
+  }
+  #events(call: Invocation) {
+    const events = call.events;
+    if (!events)
+      throw new MobileError(
+        "MOBILE_CAPABILITY_UNAVAILABLE",
+        "The current Host does not provide event consumers.",
+      );
+    return events;
+  }
+  #invalidEventMode(): never {
+    throw new MobileError(
+      "MOBILE_INVALID_ARGUMENT",
+      "Use either a Core source cursor or a connection's Native sequence, without mixing the two modes.",
+    );
   }
 
   async dispose(): Promise<void> {
     this.#stopped = true;
+    const pumps = [...this.#eventPumps.values()];
+    await Promise.allSettled(pumps.map((ref) => ref.value.dispose()));
     const results = await Promise.allSettled(
       [...this.#connections.values()].map(async (ref) => {
         await ref.value.dispose();
         await ref.value.closed;
       }),
     );
-    const failures = results.filter((result) => result.status === "rejected");
+    const pumpResults = await Promise.allSettled(
+      pumps.map((ref) => ref.value.dispose()),
+    );
+    const failures = [...results, ...pumpResults].filter(
+      (result) => result.status === "rejected",
+    );
     if (failures.length)
       throw new MobileError(
         "MOBILE_CLOSE_FAILED",

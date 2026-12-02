@@ -1,7 +1,16 @@
+import {
+  scrollUntil as searchByScrolling,
+  type ScrollUntilInput,
+  type ScrollUntilResult,
+} from "../../core/ui.js";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import type { Writable } from "node:stream";
 import { MobileError, assertActive } from "../../core/errors.js";
+import {
+  publicPhoneState,
+  type AndroidPhoneState,
+} from "../../core/phone-state.js";
 import {
   advanceDeviceGeneration,
   deviceGeneration,
@@ -10,6 +19,7 @@ import {
 } from "../../core/locks.js";
 import type {
   ActionReceipt,
+  AuthorizationTarget,
   DeviceCapabilities,
   DeviceInfo,
   MediaResult,
@@ -27,6 +37,23 @@ import {
 } from "../android-adb/process.js";
 import { companionProtocol, CompanionTransport } from "./transport.js";
 import { receiveCompanionRecording } from "./media.js";
+import {
+  eventInput,
+  eventUuid,
+  safeEventSequence,
+  parseEventIdentity,
+  parseEventBatch,
+  parseEventLease,
+  parseEventLeaseLookup,
+  parseEventAck,
+  parseEventRelease,
+  type CompanionEventIdentity,
+  type CompanionEventBatch,
+  type CompanionEventLease,
+  type CompanionEventLeaseLookup,
+  type CompanionEventClaimInput,
+  type CompanionEventLeaseRef,
+} from "./events.js";
 
 export interface CompanionConnectInput {
   deviceId: string;
@@ -194,6 +221,10 @@ export class AndroidCompanionSession implements MobileSession {
   get generation(): number {
     return deviceGeneration(this.#lockKey);
   }
+  /** Closure proof is the same physical session/Forward confirmation as closed. */
+  get eventSourceClosed(): boolean {
+    return this.#state === "closed";
+  }
 
   async start(context?: MobileCallContext): Promise<void> {
     context = this.#context(context);
@@ -318,7 +349,17 @@ export class AndroidCompanionSession implements MobileSession {
       protocolVersion: companionProtocol,
       items: [
         { id: "DEV-02", status: "available" },
+        {
+          id: "DEV-03",
+          status: "available",
+          constraints: { methods: ["health", "diagnose"], source: "adb" },
+        },
         { id: "DEV-04", status: "available" },
+        {
+          id: "OBS-04",
+          status: "available",
+          constraints: { clockResolutionMs: 1000, source: "adb" },
+        },
         ...["OBS-01", "OBS-03", "OBS-05", "ACT-01", "ACT-05"].map((id) => ({
           id,
           status: accessibility
@@ -330,9 +371,15 @@ export class AndroidCompanionSession implements MobileSession {
         })),
         {
           id: "OBS-02",
-          status: accessibility ? "degraded" : "permission_required",
-          reason:
-            "Only foreground app and Accessibility UI state are currently exposed.",
+          status: accessibility
+            ? available.has("screen.phoneState")
+              ? "available"
+              : "degraded"
+            : "permission_required",
+          reason: available.has("screen.phoneState")
+            ? "Foreground, focus and keyboard facts require Accessibility; system lock and interactive facts remain available in headless mode."
+            : "Update Nexum Link for native foreground, focus and keyboard state.",
+          constraints: { nativePhoneState: available.has("screen.phoneState") },
         },
         {
           id: "ACT-04",
@@ -354,11 +401,11 @@ export class AndroidCompanionSession implements MobileSession {
         {
           id: "ACT-03",
           status: available.has("actions.scroll")
-            ? "degraded"
+            ? "available"
             : accessibility
               ? "unsupported"
               : "permission_required",
-          reason: "Directional scroll is exposed; scrollUntil is pending.",
+          constraints: { maxScrolls: 50, timeoutMs: 60000 },
         },
         {
           id: "EVT-01",
@@ -390,6 +437,7 @@ export class AndroidCompanionSession implements MobileSession {
           constraints: {
             operations: ["poll", "ack"],
             acknowledgementScope: "paired-device-owner",
+            managedEventLease: available.has("events.lease"),
           },
         },
         {
@@ -427,43 +475,68 @@ export class AndroidCompanionSession implements MobileSession {
   }
 
   async observe(context?: MobileCallContext): Promise<ScreenObservation> {
-    return await withDeviceLock(this.#lockKey, context, async () => {
-      this.#authorize(context, "read");
-      const result = await this.#call("ui", {}, context);
-      if (
-        typeof result.observationId !== "string" ||
-        !Array.isArray(result.tree) ||
-        !result.display ||
-        typeof result.display !== "object" ||
-        !result.coverage ||
-        typeof result.coverage !== "object"
-      )
-        throw new MobileError(
-          "MOBILE_PROTOCOL_ERROR",
-          "Companion returned an invalid observation.",
-        );
-      this.#observationNativeGeneration = Number(result.sessionGeneration);
-      const observation = {
-        ...result,
-        deviceId: this.#device.id,
-        sessionGeneration: advanceDeviceGeneration(this.#lockKey),
-        ...(result.foregroundApp
-          ? {
-              foregroundApp: {
-                ...(result.foregroundApp as object),
-                platform: "android",
-              },
-            }
-          : {}),
-      } as unknown as ScreenObservation;
-      if (observation.coverage.source !== "android-accessibility")
-        throw new MobileError(
-          "MOBILE_PROTOCOL_ERROR",
-          "Companion observation has an unexpected source.",
-        );
-      this.#observation = observation;
-      return structuredClone(observation);
-    });
+    const call = this.#context(context);
+    return await withDeviceLock(this.#lockKey, call, () =>
+      this.#observeLocked(call),
+    );
+  }
+
+  async #observeLocked(
+    context?: MobileCallContext,
+  ): Promise<ScreenObservation> {
+    this.#authorize(context, "read");
+    const result = await this.#call("ui", {}, context);
+    if (
+      typeof result.observationId !== "string" ||
+      !Array.isArray(result.tree) ||
+      !result.display ||
+      typeof result.display !== "object" ||
+      !result.coverage ||
+      typeof result.coverage !== "object"
+    )
+      throw new MobileError(
+        "MOBILE_PROTOCOL_ERROR",
+        "Companion returned an invalid observation.",
+      );
+    this.#observationNativeGeneration = Number(result.sessionGeneration);
+    const observation = {
+      ...result,
+      deviceId: this.#device.id,
+      sessionGeneration: advanceDeviceGeneration(this.#lockKey),
+      ...(result.foregroundApp
+        ? {
+            foregroundApp: {
+              ...(result.foregroundApp as object),
+              platform: "android",
+            },
+          }
+        : {}),
+    } as unknown as ScreenObservation;
+    if (observation.coverage.source !== "android-accessibility")
+      throw new MobileError(
+        "MOBILE_PROTOCOL_ERROR",
+        "Companion observation has an unexpected source.",
+      );
+    this.#observation = observation;
+    return structuredClone(observation);
+  }
+
+  async scrollUntil(
+    input: ScrollUntilInput,
+    context?: MobileCallContext,
+  ): Promise<ScrollUntilResult> {
+    const call = this.#context(context);
+    return await withDeviceLock(this.#lockKey, call, () =>
+      searchByScrolling(
+        {
+          observe: (active) => this.#observeLocked(active ?? call),
+          scroll: (direction, active) =>
+            this.#dispatch({ type: "scroll", direction }, active ?? call),
+        },
+        input,
+        call,
+      ),
+    );
   }
 
   async screenshot(context?: MobileCallContext): Promise<MediaResult> {
@@ -538,11 +611,162 @@ export class AndroidCompanionSession implements MobileSession {
     });
   }
 
+  async phoneState(context?: MobileCallContext): Promise<AndroidPhoneState> {
+    const call = this.#context(context);
+    return await withDeviceLock(this.#lockKey, call, async () => {
+      const status = await this.deviceStatus(call);
+      const native =
+        Array.isArray(status.capabilities) &&
+        status.capabilities.includes("screen.phoneState")
+          ? await this.#call("state/phone", {}, call)
+          : undefined;
+      assertActive(call);
+      return publicPhoneState(status, native);
+    });
+  }
+
   async deviceStatus(
     context?: MobileCallContext,
   ): Promise<Record<string, unknown>> {
     this.#authorize(context, "read");
     return await this.#call("device", {}, context);
+  }
+
+  async eventSourceIdentity(
+    context?: MobileCallContext,
+  ): Promise<CompanionEventIdentity> {
+    const status = await this.deviceStatus(context);
+    if (
+      !Array.isArray(status.capabilities) ||
+      !status.capabilities.includes("events.lease")
+    ) {
+      throw new MobileError(
+        "MOBILE_CAPABILITY_UNAVAILABLE",
+        "Update Nexum Link to a version supporting managed event leases.",
+      );
+    }
+    return parseEventIdentity(status);
+  }
+
+  /** Exact current I/O targets; neither a token nor the dynamic port enters the stable source key. */
+  eventSourceTargets(): readonly AuthorizationTarget[] {
+    if (this.#state !== "ready" || !this.#port)
+      throw new MobileError(
+        "MOBILE_COMPANION_NOT_READY",
+        "The Companion session is not ready.",
+      );
+    const url = (endpoint: string, access: string): AuthorizationTarget => ({
+      type: "url",
+      value: `http://127.0.0.1:${this.#port}/${companionProtocol}/${endpoint}`,
+      access,
+    });
+    return [
+      { type: "connection", value: this.#device.id, access: "read" },
+      { type: "connection", value: this.#device.id, access: "write" },
+      url("events", "read"),
+      url("events/ack", "write"),
+      url("events/lease/claim", "write"),
+      url("events/lease/claim", "read"),
+      url("events/lease/renew", "write"),
+      url("events/lease/release", "write"),
+    ];
+  }
+
+  async claimEventLease(
+    input: CompanionEventClaimInput,
+    context?: MobileCallContext,
+  ): Promise<CompanionEventLeaseLookup> {
+    eventInput(input, ["streamId", "claimId", "lookupOnly", "cancelIfAbsent"]);
+    eventUuid(input.streamId);
+    eventUuid(input.claimId);
+    if (
+      (input.lookupOnly !== undefined &&
+        typeof input.lookupOnly !== "boolean") ||
+      (input.cancelIfAbsent !== undefined &&
+        typeof input.cancelIfAbsent !== "boolean") ||
+      (input.cancelIfAbsent === true && input.lookupOnly !== true)
+    )
+      throw new MobileError(
+        "MOBILE_INVALID_ARGUMENT",
+        "Event claim flags must be explicit booleans.",
+      );
+    const write = input.lookupOnly !== true || input.cancelIfAbsent === true;
+    this.#authorize(context, write ? "write" : "read");
+    return parseEventLeaseLookup(
+      await this.#call("events/lease/claim", { ...input }, context, write),
+      input,
+    );
+  }
+
+  async pollEventLease(
+    input: CompanionEventLeaseRef & { sinceSequence: number },
+    context?: MobileCallContext,
+  ): Promise<CompanionEventBatch> {
+    eventInput(input, ["streamId", "leaseId", "sinceSequence"]);
+    eventUuid(input.streamId);
+    eventUuid(input.leaseId);
+    safeEventSequence(input.sinceSequence);
+    this.#authorize(context, "read");
+    return parseEventBatch(
+      await this.#call("events", { ...input }, context),
+      input.streamId,
+      input.sinceSequence,
+    );
+  }
+
+  async acknowledgeEventLease(
+    input: CompanionEventLeaseRef & { sequence: number },
+    context?: MobileCallContext,
+  ): Promise<{ streamId: string; ackedSequence: number }> {
+    eventInput(input, ["streamId", "leaseId", "sequence"]);
+    eventUuid(input.streamId);
+    eventUuid(input.leaseId);
+    safeEventSequence(input.sequence);
+    this.#authorize(context, "write");
+    const result = parseEventAck(
+      await this.#call("events/ack", { ...input }, context, true),
+      input.streamId,
+    );
+    if (result.ackedSequence < input.sequence)
+      throw new MobileError(
+        "MOBILE_PROTOCOL_ERROR",
+        "The event acknowledgement did not reach the requested prefix.",
+      );
+    return result;
+  }
+
+  async renewEventLease(
+    input: CompanionEventLeaseRef,
+    context?: MobileCallContext,
+  ): Promise<CompanionEventLease> {
+    eventInput(input, ["streamId", "leaseId"]);
+    eventUuid(input.streamId);
+    eventUuid(input.leaseId);
+    this.#authorize(context, "write");
+    const lease = parseEventLease(
+      await this.#call("events/lease/renew", { ...input }, context, true),
+      input.streamId,
+    );
+    if (lease.leaseId !== input.leaseId)
+      throw new MobileError(
+        "MOBILE_PROTOCOL_ERROR",
+        "The Companion returned another event lease.",
+      );
+    return lease;
+  }
+
+  async releaseEventLease(
+    input: CompanionEventLeaseRef,
+    context?: MobileCallContext,
+  ): Promise<{ streamId: string; released: true }> {
+    eventInput(input, ["streamId", "leaseId"]);
+    eventUuid(input.streamId);
+    eventUuid(input.leaseId);
+    this.#authorize(context, "write");
+    return parseEventRelease(
+      await this.#call("events/lease/release", { ...input }, context, true),
+      input.streamId,
+    );
   }
 
   async events(
@@ -811,6 +1035,12 @@ export class AndroidCompanionSession implements MobileSession {
   }
 
   #context(context?: MobileCallContext): MobileCallContext {
+    assertActive(context);
+    if (this.#state === "closed")
+      throw new MobileError(
+        "MOBILE_SESSION_CLOSED",
+        "The Companion session is closed.",
+      );
     return {
       ...context,
       signal: context?.signal

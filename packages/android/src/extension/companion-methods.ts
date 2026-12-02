@@ -1,5 +1,9 @@
 import type { Invocation } from "@nexum-hub/sdk";
 import { MobileError } from "../core/errors.js";
+import {
+  publicPhoneState,
+  type AndroidPhoneState,
+} from "../core/phone-state.js";
 import type { MobileCallContext, MobileSession } from "../core/types.js";
 import type { MobileService } from "./service.js";
 import type { RegisterMethod } from "./android-methods.js";
@@ -14,6 +18,7 @@ export interface CompanionMethods {
     context?: MobileCallContext,
   ): Promise<Record<string, unknown>>;
   deviceStatus(context?: MobileCallContext): Promise<Record<string, unknown>>;
+  phoneState?(context?: MobileCallContext): Promise<AndroidPhoneState>;
 }
 
 export function companionMethods(
@@ -56,45 +61,113 @@ export function registerCompanionMethods(
   ) => companionMethods(service.session(input.connectionId, access, call));
   register(
     "screen.phoneState",
-    "读取 Nexum Link 的设备状态与系统权限。",
+    "读取 Nexum Link 的真实前台、焦点、键盘与系统状态，未知字段保留原因。",
     schema({}),
     (input, call) =>
-      session(input, "read", call).deviceStatus(service.context(call)),
+      companionPhoneState(session(input, "read", call), service.context(call)),
+  );
+  register(
+    "events.subscribe",
+    "显式启动 Nexum Link 受管事件源，耐久接受后确认设备队列。默认只保存在本地。",
+    schema({}),
+    (input, call) => service.subscribeEvents(input.connectionId, call),
+  );
+  register(
+    "events.unsubscribe",
+    "停止指定事件订阅并确认本次 Native lease 已释放。",
+    schema(
+      { subscriptionId: { type: "string", minLength: 1, maxLength: 1024 } },
+      ["subscriptionId"],
+    ),
+    (input, call) => service.unsubscribeEvents(input, call),
+  );
+  const identifier = { type: "string", minLength: 1, maxLength: 2048 };
+  // Explicit property declarations keep required/not branches valid under the Core's strict compiler.
+  // The enclosing properties retain all value constraints; this helper only tests field presence.
+  const present = (...names: string[]) => ({
+    type: "object",
+    properties: Object.fromEntries(names.map((name) => [name, true])),
+    required: names,
+  });
+  const sourceOrConnection = [
+    { ...present("sourceId"), not: present("connectionId") },
+    { ...present("connectionId"), not: present("sourceId") },
+  ];
+  register(
+    "events.status",
+    "读取当前调用获准的 Core source 状态，或指定连接的事件订阅状态。",
+    {
+      type: "object",
+      properties: { sourceId: identifier, connectionId: identifier },
+      oneOf: sourceOrConnection,
+      additionalProperties: false,
+    },
+    (input, call) => service.eventStatus(input, call),
   );
   register(
     "events.poll",
-    "读取 Nexum Link 有界事件队列，返回序号与缺失范围。",
-    schema({
-      sinceSequence: {
-        type: "integer",
-        minimum: 0,
-        maximum: Number.MAX_SAFE_INTEGER,
+    "按 Core source cursor 读取耐久事件；未启用 pump 的连接可按 Native sequence 读取。",
+    {
+      type: "object",
+      properties: {
+        sourceId: identifier,
+        connectionId: identifier,
+        cursor: identifier,
+        limit: { type: "integer", minimum: 1, maximum: 100 },
+        sinceSequence: {
+          type: "integer",
+          minimum: 0,
+          maximum: Number.MAX_SAFE_INTEGER,
+        },
       },
-    }),
-    (input, call) =>
-      session(input, "events.read", call).events(
-        { sinceSequence: input.sinceSequence },
-        service.context(call),
-      ),
+      oneOf: [
+        {
+          ...present("sourceId"),
+          not: {
+            anyOf: [present("connectionId"), present("sinceSequence")],
+          },
+        },
+        { ...present("connectionId"), not: present("sourceId") },
+      ],
+      not: present("cursor", "sinceSequence"),
+      additionalProperties: false,
+    },
+    (input, call) => service.pollEvents(input, call),
   );
   register(
     "events.ack",
-    "确认已处理的 Nexum Link 事件序号，释放对应队列条目。",
-    schema(
-      {
+    "确认当前调用的 Core 消费 cursor；未启用 pump 的连接可确认 Native sequence。",
+    {
+      type: "object",
+      properties: {
+        sourceId: identifier,
+        connectionId: identifier,
+        cursor: identifier,
         sequence: {
           type: "integer",
           minimum: 0,
           maximum: Number.MAX_SAFE_INTEGER,
         },
       },
-      ["sequence"],
-    ),
-    (input, call) =>
-      session(input, "events.ack", call).acknowledgeEvents(
-        { sequence: input.sequence },
-        service.context(call),
-      ),
+      oneOf: [
+        {
+          ...present("sourceId", "cursor"),
+          not: {
+            anyOf: [present("connectionId"), present("sequence")],
+          },
+        },
+        {
+          ...present("connectionId"),
+          not: present("sourceId"),
+          oneOf: [
+            { ...present("sequence"), not: present("cursor") },
+            { ...present("cursor"), not: present("sequence") },
+          ],
+        },
+      ],
+      additionalProperties: false,
+    },
+    (input, call) => service.acknowledgeEvents(input, call),
   );
   const system = (
     input: { connectionId: string },
@@ -183,4 +256,14 @@ export function companionSystemMethods(
     );
   }
   return candidate as MobileSession & CompanionSystemMethods;
+}
+
+export async function companionPhoneState(
+  session: MobileSession,
+  context?: MobileCallContext,
+): Promise<AndroidPhoneState> {
+  const candidate = companionMethods(session);
+  if (typeof candidate.phoneState === "function")
+    return await candidate.phoneState(context);
+  return publicPhoneState(await candidate.deviceStatus(context));
 }

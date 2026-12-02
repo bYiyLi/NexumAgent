@@ -16,6 +16,7 @@ import type {
   Invocation, MethodDefinition,
 } from "./api.js";
 import type { ManagedResource, ResourceRef } from "./resources.js";
+import { compileEventCatalog, type EventPublisher, type EventTypeDefinition } from "./events.js";
 
 const maxRpcBytes = 64 * 1024;
 const headerBytes = 8;
@@ -25,6 +26,7 @@ const hostMethods = new Set([
   "authorize", "log", "resources.register", "resources.get",
   "resources.handoff", "resources.describe", "resources.list",
   "resources.report", "storage.reserve", "storage.release",
+  "events.register", "events.authorize", "events.publish", "events.gap", "events.checkpoint",
 ]);
 const callMethods = new Set([
   "authorize", "log", "progress", "requestInput",
@@ -33,7 +35,7 @@ const callMethods = new Set([
   "storage.reserve", "storage.release",
 ]);
 const sdkRoots = new Set([
-  "output", "state", "transfer", "maintenance", "hostRequests",
+  "output", "state", "transfer", "maintenance", "hostRequests", "events",
 ]);
 interface InputContract {
   readonly schema: unknown;
@@ -134,12 +136,15 @@ export function isolatedExtensionFactory(
       resourceLimits: { maxOldGenerationSizeMb: 256 },
     });
     emit("spawn", "extension_worker_created");
-    const prepared = Promise.withResolvers<RemoteMethod[]>();
+    const prepared = Promise.withResolvers<{ methods: RemoteMethod[];
+      eventTypes: Readonly<Record<string, EventTypeDefinition>> }>();
     const requests = new Map<string, ReturnType<
       typeof Promise.withResolvers<unknown>>>();
     const calls = new Map<string, RemoteCall>();
     const resources = new Map<string, HostResource>();
     const tickets = new Map<string, { release(): void }>();
+    const publishers = new Map<string, EventPublisher>();
+    const publisherSources = new Map<string, { token: string; resourceId: string }>();
     const issued = new Map<string, { value: unknown; snapshot?: unknown }>();
     const handlerOwners = new Set<IsolatedHandler>();
     let ready = false, ended = false, ending = false;
@@ -162,6 +167,8 @@ export function isolatedExtensionFactory(
         try { ticket.release(); } catch { /* Keep the original failure. */ }
       }
       tickets.clear();
+      publishers.clear();
+      publisherSources.clear();
       emit("failed", code);
       if (!exited) void terminate().catch(() => {});
     };
@@ -325,6 +332,38 @@ export function isolatedExtensionFactory(
         "An Extension Worker can invoke only bounded service methods.");
       const current = owner === "host" ? null : lookupCall(callId);
       const target = owner === "host" ? host : current!.call;
+      if (owner === "host" && name.startsWith("events.")) {
+        requireCondition(hostMethods.has(name) && host.events,
+          "event_service_unavailable", "This Host does not provide managed event sources.");
+        if (name === "events.register") {
+          requireCondition(args.length === 1 && isPlainRecord(args[0]) &&
+            typeof args[0].resourceId === "string", "extension_worker_request_invalid",
+          "Event registration requires one exact resource.");
+          const input = args[0] as unknown as Parameters<typeof host.events.register>[0];
+          return host.events.register(input).then((publisher) => {
+            const old = publisherSources.get(publisher.sourceId);
+            const token = old?.resourceId === input.resourceId ? old.token : randomUUID();
+            if (old && old.token !== token) publishers.delete(old.token);
+            publisherSources.set(publisher.sourceId, { token, resourceId: input.resourceId });
+            requireCondition(publisherSources.size <= 64, "event_source_limit",
+              "This Worker has exceeded its bounded event source identities.");
+            publishers.set(token, publisher);
+            return { token, sourceId: publisher.sourceId,
+              acceptedThroughSequence: publisher.acceptedThroughSequence };
+          });
+        }
+        requireCondition(args.length === 2 && typeof args[0] === "string" &&
+          publishers.has(args[0]), "extension_worker_event_unavailable",
+        "The publisher does not belong to this Worker instance.");
+        const publisher = publishers.get(args[0])!;
+        if (name === "events.authorize") return publisher.authorize(args[1] as
+          Parameters<EventPublisher["authorize"]>[0]);
+        if (name === "events.publish") return publisher.publish(args[1] as
+          Parameters<EventPublisher["publish"]>[0]);
+        if (name === "events.gap") return publisher.reportGap(args[1] as
+          Parameters<EventPublisher["reportGap"]>[0]);
+        return publisher.checkpoint(args[1] as Parameters<EventPublisher["checkpoint"]>[0]);
+      }
       if (name === "resources.register") {
         const [input] = args;
         requireCondition(isPlainRecord(input) &&
@@ -406,7 +445,7 @@ export function isolatedExtensionFactory(
       // Current Core authorization may throw an ordinary Error with a fixed
       // forbidden code. Preserve that one trusted denial across the Worker,
       // without accepting arbitrary extension-supplied error properties.
-      if (name === "authorize" && cause && typeof cause === "object" &&
+      if ((name === "authorize" || name === "events.authorize") && cause && typeof cause === "object" &&
           !types.isProxy(cause)) {
         const code = Object.getOwnPropertyDescriptor(cause, "code");
         if (code && "value" in code && code.value === "forbidden")
@@ -499,8 +538,14 @@ export function isolatedExtensionFactory(
         return;
       }
       if (message.type === "ready" && Array.isArray(message.methods)) {
-        ready = true;
-        prepared.resolve(message.methods as RemoteMethod[]);
+        try {
+          const catalog = compileEventCatalog(message.eventTypes);
+          ready = true;
+          prepared.resolve({ methods: message.methods as RemoteMethod[], eventTypes: catalog.definitions });
+        } catch (cause) {
+          fail(isAgentError(cause) ? cause.code : "invalid_event_catalog");
+          return;
+        }
         emit("ready", "extension_worker_ready");
         return;
       }
@@ -579,9 +624,10 @@ export function isolatedExtensionFactory(
     worker.postMessage({
       type: "request", id: randomUUID(), kind: "initialize",
       context: host.context, config: host.config,
+      hasEvents: Boolean(host.events),
     });
     try {
-      const methods = await prepared.promise;
+      const { methods, eventTypes } = await prepared.promise;
       clearTimeout(timeout);
       const table = Object.create(null) as Record<string, MethodDefinition>;
       for (const method of methods) {
@@ -637,6 +683,7 @@ export function isolatedExtensionFactory(
               context: call.context, operationId: call.operationId,
               deadline: call.deadline,
               hasHostRequests: Boolean(call.hostRequests),
+              hasEvents: Boolean(call.events),
             }, rpcTimeout);
           } finally {
             calls.delete(id);
@@ -664,7 +711,7 @@ export function isolatedExtensionFactory(
           handle,
         };
       }
-      return { methods: table, dispose };
+      return { methods: table, eventTypes, dispose };
     } catch (cause) {
       await worker.terminate().catch(() => {});
       fail(isAgentError(cause) ? cause.code :

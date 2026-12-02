@@ -219,12 +219,14 @@ export class ExtensionServices {
     return entry ? this.#view(entry) : null;
   }
   /** Trusted host catalog of the currently published method definitions. */
-  methodCatalog(name: string): { origin: Entry["prepared"]["handle"]["origin"]; methods: readonly JsonObject[] } {
+  methodCatalog(name: string): { origin: Entry["prepared"]["handle"]["origin"]; methods: readonly JsonObject[];
+    eventTypes: Entry["prepared"]["handle"]["eventTypes"] } {
     this.#name(name);
     const entry = this.#entries.get(name);
     requireCondition(entry?.status === "enabled", "extension_unavailable",
       "This extension has no published method catalog.");
-    return { origin: entry.prepared.handle.origin, methods: entry.prepared.handle.methods };
+    return { origin: entry.prepared.handle.origin, methods: entry.prepared.handle.methods,
+      eventTypes: entry.prepared.handle.eventTypes };
   }
   list(): readonly JsonObject[] {
     return [...this.#entries.values()]

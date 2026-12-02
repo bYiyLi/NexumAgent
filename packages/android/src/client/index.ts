@@ -1,3 +1,19 @@
+import type { AndroidPhoneState } from "../core/phone-state.js";
+export type { AndroidPhoneState } from "../core/phone-state.js";
+import type {
+  AndroidHealth,
+  AndroidPermissionState,
+  AndroidDeepLinkMatch,
+  AndroidDeepLinkInspection,
+} from "../drivers/android-adb/services.js";
+import type { ScrollUntilInput, ScrollUntilResult } from "../core/ui.js";
+export type {
+  AndroidHealth,
+  AndroidPermissionState,
+  AndroidDeepLinkMatch,
+  AndroidDeepLinkInspection,
+} from "../drivers/android-adb/services.js";
+export type { ScrollUntilInput, ScrollUntilResult } from "../core/ui.js";
 import type { MobileKnowledgeService } from "./knowledge-service.js";
 import type { AppCard } from "../knowledge/app-cards.js";
 import type { MacroReplayResult } from "../recording/index.js";
@@ -52,6 +68,17 @@ const paths = [
   "devices.connect",
   "devices.disconnect",
   "devices.capabilities",
+  "devices.health",
+  "devices.diagnose",
+  "screen.time",
+  "screen.timezone",
+  "ui.find",
+  "ui.findNodes",
+  "ui.tapText",
+  "ui.scrollUntil",
+  "apps.permissionState",
+  "apps.resolveDeepLink",
+  "apps.inspectDeepLinks",
   "screen.observe",
   "screen.screenshot",
   "ui.tapNode",
@@ -168,8 +195,16 @@ export function createAndroidClient<Screenshot = unknown, Download = unknown>(
     return Object.freeze({
       info: Object.freeze({ ...info }),
       observe,
-      phoneState: () =>
-        call<Record<string, unknown>>("screen.phoneState", target),
+      health: () => call<AndroidHealth>("devices.health", target),
+      diagnose: () => call<AndroidHealth>("devices.diagnose", target),
+      time: () =>
+        call<{ epochMs: number; resolutionMs: number; source: "android-adb" }>(
+          "screen.time",
+          target,
+        ),
+      timezone: () =>
+        call<{ id: string; source: "android-adb" }>("screen.timezone", target),
+      phoneState: () => call<AndroidPhoneState>("screen.phoneState", target),
       events: Object.freeze({
         poll: (input: { sinceSequence?: number } = {}) =>
           call<Record<string, unknown>>("events.poll", { ...input, ...target }),
@@ -185,7 +220,18 @@ export function createAndroidClient<Screenshot = unknown, Download = unknown>(
           target,
         ),
       ui: Object.freeze({
+        findNodes: (input: FindInput) =>
+          call<AndroidNodeReference[]>("ui.findNodes", { ...input, ...target }),
+        tapText: (input: { text: string; exact?: boolean }) =>
+          call<ActionReceipt>("ui.tapText", { ...input, ...target }),
+        scrollUntil: (input: ScrollUntilInput) =>
+          call<ScrollUntilResult>("ui.scrollUntil", { ...input, ...target }),
         async find(input: FindInput): Promise<AndroidNodeReference> {
+          if (methods.has("ui.find"))
+            return call<AndroidNodeReference>("ui.find", {
+              ...input,
+              ...target,
+            });
           if (input.text === undefined && input.resourceId === undefined) {
             throw new MobileError(
               "MOBILE_INVALID_ARGUMENT",
@@ -232,6 +278,21 @@ export function createAndroidClient<Screenshot = unknown, Download = unknown>(
         tapNode,
       }),
       apps: Object.freeze({
+        permissionState: (input: { appId: string; permission: string }) =>
+          call<AndroidPermissionState>("apps.permissionState", {
+            ...input,
+            ...target,
+          }),
+        resolveDeepLink: (input: { uri: string; appId?: string }) =>
+          call<AndroidDeepLinkMatch[]>("apps.resolveDeepLink", {
+            ...input,
+            ...target,
+          }),
+        inspectDeepLinks: (input: { appId: string }) =>
+          call<AndroidDeepLinkInspection>("apps.inspectDeepLinks", {
+            ...input,
+            ...target,
+          }),
         list: (input: { includeSystem?: boolean } = {}) =>
           call<AndroidAppInfo[]>("apps.list", { ...input, ...target }),
         info: (input: { appId: string }) =>

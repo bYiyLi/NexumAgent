@@ -1,3 +1,8 @@
+import {
+  scrollUntil as searchByScrolling,
+  type ScrollUntilInput,
+  type ScrollUntilResult,
+} from "../../core/ui.js";
 import { randomUUID } from "node:crypto";
 import { assertActive, MobileError } from "../../core/errors.js";
 import {
@@ -284,6 +289,22 @@ export class AndroidAdbSession implements MobileSession {
         items: [
           { id: "DEV-02", status: "available" },
           {
+            id: "DEV-03",
+            status: "available",
+            constraints: { methods: ["health", "diagnose"] },
+          },
+          {
+            id: "OBS-04",
+            status: "available",
+            constraints: { clockResolutionMs: 1000 },
+          },
+          { id: "OBS-05", status: "available" },
+          {
+            id: "ACT-03",
+            status: "available",
+            constraints: { maxScrolls: 50, timeoutMs: 60000 },
+          },
+          {
             id: "OBS-01",
             status: "unsupported",
             reason:
@@ -311,37 +332,58 @@ export class AndroidAdbSession implements MobileSession {
 
   async observe(context?: MobileCallContext): Promise<ScreenObservation> {
     return await this.#track(context, true, (call) =>
-      withDeviceLock(this.#lockKey(), call, async () => {
-        call.authorize?.({
-          type: "connection",
-          value: this.#device.id,
-          access: "read",
-        });
-        const generation = deviceGeneration(this.#lockKey()) + 1;
-        const { tree, display } = await this.#readTree(call, generation);
-        this.#display = display;
-        advanceDeviceGeneration(this.#lockKey());
-        const observation: ScreenObservation = {
-          observationId: randomUUID(),
-          deviceId: this.#device.id,
-          sessionGeneration: generation,
-          observedAt: Date.now(),
-          display,
-          tree,
-          coverage: {
-            complete: false,
-            warnings: [
-              "UIAutomator XML is a visible hierarchy snapshot, with no AccessibilityService node handles.",
-            ],
-            source: "uiautomator",
+      withDeviceLock(this.#lockKey(), call, () => this.#observeLocked(call)),
+    );
+  }
+
+  async #observeLocked(call: MobileCallContext): Promise<ScreenObservation> {
+    call.authorize?.({
+      type: "connection",
+      value: this.#device.id,
+      access: "read",
+    });
+    const generation = deviceGeneration(this.#lockKey()) + 1;
+    const { tree, display } = await this.#readTree(call, generation);
+    this.#display = display;
+    advanceDeviceGeneration(this.#lockKey());
+    const observation: ScreenObservation = {
+      observationId: randomUUID(),
+      deviceId: this.#device.id,
+      sessionGeneration: generation,
+      observedAt: Date.now(),
+      display,
+      tree,
+      coverage: {
+        complete: false,
+        warnings: [
+          "UIAutomator XML is a visible hierarchy snapshot, with no AccessibilityService node handles.",
+        ],
+        source: "uiautomator",
+      },
+    };
+    const packageName = tree[0]?.native?.packageName;
+    if (typeof packageName === "string" && packageName)
+      observation.foregroundApp = { id: packageName, platform: "android" };
+    this.#lastObservation = observation;
+    return observation;
+  }
+
+  async scrollUntil(
+    input: ScrollUntilInput,
+    context?: MobileCallContext,
+  ): Promise<ScrollUntilResult> {
+    return await this.#track(context, true, (call) =>
+      withDeviceLock(this.#lockKey(), call, () =>
+        searchByScrolling(
+          {
+            observe: (active) => this.#observeLocked(active ?? call),
+            scroll: (direction, active) =>
+              this.#perform({ type: "scroll", direction }, active ?? call),
           },
-        };
-        const packageName = tree[0]?.native?.packageName;
-        if (typeof packageName === "string" && packageName)
-          observation.foregroundApp = { id: packageName, platform: "android" };
-        this.#lastObservation = observation;
-        return observation;
-      }),
+          input,
+          call,
+        ),
+      ),
     );
   }
 
@@ -583,6 +625,48 @@ export class AndroidAdbSession implements MobileSession {
             duration(action.durationMs ?? 300),
           ],
         ];
+      case "scroll": {
+        if (
+          !["up", "down", "left", "right"].includes(action.direction) ||
+          (action.distance !== undefined &&
+            (!Number.isFinite(action.distance) ||
+              action.distance <= 0 ||
+              action.distance > 100000))
+        ) {
+          throw new MobileError(
+            "MOBILE_INVALID_ARGUMENT",
+            "Scroll requires a direction and a bounded positive distance.",
+          );
+        }
+        const display = this.#display!;
+        const horizontal =
+          action.direction === "left" || action.direction === "right";
+        const extent = horizontal ? display.width : display.height;
+        const distance = Math.min(
+          action.distance ?? extent * 0.6,
+          extent * 0.6,
+        );
+        const lower = Math.max(0, Math.floor(extent / 2 - distance / 2));
+        const upper = Math.min(
+          extent - 1,
+          Math.floor(extent / 2 + distance / 2),
+        );
+        const forward =
+          action.direction === "down" || action.direction === "right";
+        const start = forward ? upper : lower;
+        const end = forward ? lower : upper;
+        const x = Math.floor(display.width / 2);
+        const y = Math.floor(display.height / 2);
+        return this.#commands({
+          type: "swipe",
+          startX: horizontal ? start : x,
+          startY: horizontal ? y : start,
+          endX: horizontal ? end : x,
+          endY: horizontal ? y : end,
+          coordinateUnit: "px",
+          durationMs: 300,
+        });
+      }
       case "type": {
         if (
           !action.text ||

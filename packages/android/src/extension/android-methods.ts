@@ -12,7 +12,14 @@ export type AndroidServices = Pick<
   | "installApp"
   | "uninstallApp"
   | "setPermission"
+  | "permissionState"
   | "openDeepLink"
+  | "resolveDeepLink"
+  | "inspectDeepLinks"
+  | "health"
+  | "diagnose"
+  | "time"
+  | "timezone"
   | "listFiles"
   | "downloadFile"
   | "uploadFile"
@@ -160,6 +167,44 @@ export function registerAndroidMethods(
         ),
     );
   }
+  register(
+    "apps.permissionState",
+    "读取指定 Android App 在当前用户下的真实权限状态。",
+    schema({ appId, permission: appId }),
+    (input, call) =>
+      android.permissionState(
+        {
+          ...target(input, "apps.permission.read", call),
+          appId: input.appId,
+          permission: input.permission,
+        },
+        service.context(call),
+      ),
+  );
+  register(
+    "apps.resolveDeepLink",
+    "只读查询获准 URI 的实际 Android Activity 匹配结果。自定义 scheme 必须绑定目标 App。",
+    schema({ uri: devicePath, appId }, ["uri"]),
+    (input, call) =>
+      android.resolveDeepLink(
+        {
+          ...target(input, "apps.deeplink.resolve", call),
+          uri: input.uri,
+          appId: input.appId,
+        },
+        service.context(call),
+      ),
+  );
+  register(
+    "apps.inspectDeepLinks",
+    "读取目标包可识别的 Deep Link 声明事实，并报告声明覆盖范围和未知部分。",
+    schema({ appId }),
+    (input, call) =>
+      android.inspectDeepLinks(
+        { ...target(input, "apps.deeplink.inspect", call), appId: input.appId },
+        service.context(call),
+      ),
+  );
   register(
     "apps.openDeepLink",
     "在 Android 打开获准 URI，可限定目标 App。",

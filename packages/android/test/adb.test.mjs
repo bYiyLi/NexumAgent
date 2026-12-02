@@ -28,7 +28,7 @@ async function fakeAdb(t, behavior = "normal") {
   await writeFile(
     executable,
     `#!${process.execPath}
-import {appendFileSync, readFileSync} from "node:fs";
+import {appendFileSync, readFileSync, writeFileSync} from "node:fs";
 const args=process.argv.slice(2);
 appendFileSync(${JSON.stringify(logPath)},JSON.stringify(args)+"\\n");
 const command=args.at(-1);
@@ -40,6 +40,7 @@ else if (command === "'getprop'") console.log("[ro.product.model]: [Test Device]
 else if (command === "'wm' 'size'") console.log("Physical size: 1080x2160");
 else if (command.startsWith("'cat'")) process.stdout.write(readFileSync(${JSON.stringify(xmlPath)}));
 else if (command.startsWith("'uiautomator'")) console.log("UI hierarchy dumped");
+else if (${JSON.stringify(behavior)} === "scroll-target" && command.startsWith("'input' 'swipe'")) writeFileSync(${JSON.stringify(xmlPath)},readFileSync(${JSON.stringify(xmlPath)},"utf8").replace("sample:id/increment","sample:id/bottom"));
 `,
     { mode: 0o700 },
   );
@@ -383,4 +384,62 @@ test("invalid coordinates, Unicode and unsupported keys are rejected before inpu
       .length,
     0,
   );
+});
+
+test("ADB atomic scroll search can return the initial target without nested-lock deadlock", async (t) => {
+  const fake = await fakeAdb(t);
+  const session = await new AndroidAdbDriver({
+    adbPath: fake.executable,
+  }).connect({ deviceId: deviceId("unit-scroll-device") });
+  t.after(() => session.close());
+  const result = await session.scrollUntil(
+    { resourceId: "sample:id/increment", direction: "down", maxScrolls: 1 },
+    { deadline: Date.now() + 3000 },
+  );
+  assert.equal(result.scrolls, 0);
+  assert.equal(result.node.resourceId, "sample:id/increment");
+  assert.ok(
+    !(await fake.calls()).some((args) => args.at(-1).includes("'input'")),
+  );
+});
+
+test("ADB atomic scroll search dispatches one bounded swipe then reads the changed hierarchy", async (t) => {
+  const fake = await fakeAdb(t, "scroll-target");
+  const session = await new AndroidAdbDriver({
+    adbPath: fake.executable,
+  }).connect({ deviceId: deviceId("unit-scroll-target-device") });
+  t.after(() => session.close());
+  const result = await session.scrollUntil(
+    { resourceId: "sample:id/bottom", direction: "down", maxScrolls: 2 },
+    { deadline: Date.now() + 5000 },
+  );
+  assert.equal(result.scrolls, 1);
+  assert.equal(result.node.resourceId, "sample:id/bottom");
+  assert.deepEqual(
+    (await fake.calls())
+      .map((args) => args.at(-1))
+      .filter((command) => command.startsWith("'input'")),
+    ["'input' 'swipe' '540' '1728' '540' '432' '300'"],
+  );
+});
+
+test("UIAutomator known password values redact text and labels while missing classification stays unknown", () => {
+  const tree = parseUiAutomator(
+    '<hierarchy rotation="0"><node text="private-password" content-desc="private-label" password="true" class="android.widget.EditText" bounds="[0,0][100,40]" /><node text="ordinary" content-desc="ordinary-label" password="false" class="android.widget.EditText" bounds="[0,40][100,80]" /><node text="unknown-field" content-desc="unknown-label" class="android.widget.EditText" bounds="[0,80][100,120]" /></hierarchy>',
+    1,
+  );
+  assert.equal(tree[0].password, true);
+  assert.equal(tree[0].native.password, true);
+  assert.equal(tree[0].text, "");
+  assert.equal(tree[0].label, "");
+  assert.ok(
+    !JSON.stringify(tree).includes("private-password") &&
+      !JSON.stringify(tree).includes("private-label"),
+  );
+  assert.equal(tree[1].password, false);
+  assert.equal(tree[1].native.password, false);
+  assert.equal(tree[1].text, "ordinary");
+  assert.equal(tree[2].password, undefined);
+  assert.equal(tree[2].native.password, undefined);
+  assert.equal(tree[2].text, "unknown-field");
 });

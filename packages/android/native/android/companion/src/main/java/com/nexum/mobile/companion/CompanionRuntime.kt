@@ -75,6 +75,8 @@ internal object CompanionRuntime {
     @Volatile var generation = 1L
     lateinit var context: Context
         private set
+    lateinit var installationId: String
+        private set
     private val sessions = ConcurrentHashMap<String, DeviceSession>()
     private val random = SecureRandom()
     private var pairingToken: String? = null
@@ -86,6 +88,16 @@ internal object CompanionRuntime {
     @Synchronized fun start(application: Application) {
         if (server != null) return
         context = application.applicationContext
+        val identities = context.getSharedPreferences("nexum-installation", Context.MODE_PRIVATE)
+        val savedIdentity = identities.getString("installation_id", null)
+        if (savedIdentity != null && !savedIdentity.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))) {
+            throw IllegalStateException("Installation identity is invalid")
+        }
+        installationId = savedIdentity ?: UUID.randomUUID().toString().also {
+            if (!identities.edit().putString("installation_id", it).commit()) {
+                throw IllegalStateException("Installation identity could not be persisted")
+            }
+        }
         com.nexum.mobile.companion.media.MediaRecordings.retireOrphaned(context)
         NativeDeviceControls.start(application)
         eventStore = DeviceEventStore(context)
@@ -172,7 +184,11 @@ internal object CompanionRuntime {
     }
 
     fun close(session: DeviceSession) {
-        synchronized(session) { session.closed = true }
+        synchronized(session) {
+            session.closed = true
+            // Same session -> journal order as event requests. A close that wins cannot be crossed by ACK.
+            eventStore.closeSession(session.id)
+        }
         var failure: Throwable? = null
         try { com.nexum.mobile.companion.media.MediaRecordings.closeSession(session.id) }
         catch (error: Throwable) { failure = error }
@@ -196,14 +212,16 @@ internal object CompanionRuntime {
     }
 
     fun closeAll() {
-        var failure: Throwable? = null
-        sessions.values.toList().forEach { session ->
-            try { close(session) } catch (error: Throwable) { if (failure == null) failure = error }
-        }
-        synchronized(this) {
+        val closing = synchronized(this) {
+            // Pair uses this same monitor. Fence its old window before taking the session snapshot.
             pairingToken = null
             issuedToken = null
             pairingExpiresAt = 0
+            sessions.values.toList()
+        }
+        var failure: Throwable? = null
+        closing.forEach { session ->
+            try { close(session) } catch (error: Throwable) { if (failure == null) failure = error }
         }
         failure?.let { throw it }
     }
@@ -213,9 +231,23 @@ internal object CompanionRuntime {
         eventStore.append(type, payload)
     }
 
-    fun pollEvents(since: Long) = eventStore.poll(since)
+    fun eventStreamId() = eventStore.streamId()
 
-    fun acknowledgeEvents(sequence: Long) = eventStore.acknowledge(sequence)
+    fun pollEvents(session: DeviceSession, since: Long, streamId: String?, leaseId: String?, guard: RequestGuard) =
+        withActiveSession(session) { eventStore.poll(session.id, since, streamId, leaseId, guard) }
+
+    fun acknowledgeEvents(session: DeviceSession, sequence: Long, streamId: String?, leaseId: String?, guard: RequestGuard) =
+        withActiveSession(session) { eventStore.acknowledge(session.id, sequence, streamId, leaseId, guard) }
+
+    fun claimEventLease(session: DeviceSession, streamId: String, claimId: String,
+        lookupOnly: Boolean, cancelIfAbsent: Boolean, guard: RequestGuard) =
+        withActiveSession(session) { eventStore.claim(session.id, streamId, claimId, lookupOnly, cancelIfAbsent, guard) }
+
+    fun renewEventLease(session: DeviceSession, streamId: String, leaseId: String, guard: RequestGuard) =
+        withActiveSession(session) { eventStore.renew(session.id, streamId, leaseId, guard) }
+
+    fun releaseEventLease(session: DeviceSession, streamId: String, leaseId: String, guard: RequestGuard) =
+        withActiveSession(session) { eventStore.release(session.id, streamId, leaseId, guard) }
 
     fun invalidateAccessibilityNodes() {
         check(Looper.myLooper() == main.looper)

@@ -42,7 +42,10 @@ try {
     context(),
   );
   const prepared = await session.prepareRecording(
-    { durationMs: 10000, audio: process.env.NEXUM_ANDROID_RECORD_AUDIO === "1" },
+    {
+      durationMs: 10000,
+      audio: process.env.NEXUM_ANDROID_RECORD_AUDIO === "1",
+    },
     context(),
   );
   assert.equal(prepared.state, "awaiting_consent");

@@ -19,6 +19,7 @@ function harness(options = {}) {
     text: "Count: 0",
     enabled: true,
     visible: true,
+    bounds: { x: 0, y: 0, width: 100, height: 40, coordinateUnit: "px" },
     children: [],
   };
   const session = {
@@ -44,6 +45,7 @@ function harness(options = {}) {
       return {
         observationId: "observation-1",
         deviceId: "adb:test",
+        display: { width: 100, height: 200, coordinateUnit: "px" },
         tree: [node],
         coverage: { source: "uiautomator" },
       };

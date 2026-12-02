@@ -1,0 +1,19 @@
+Activity Resolver Table:
+  Schemes:
+      nexum-test:
+        000001 com.nexum.mobile.testapp/.FixtureActivity filter 000002
+          Action: "android.intent.action.VIEW"
+          Category: "android.intent.category.DEFAULT"
+          Category: "android.intent.category.BROWSABLE"
+          Scheme: "nexum-test"
+          Authority: "fixture": -1
+          Path: "PatternMatcher{LITERAL: /verify}"
+
+  Non-Data Actions:
+      android.intent.action.MAIN:
+        000003 com.nexum.mobile.testapp/.TestActivity filter 000004
+          Action: "android.intent.action.MAIN"
+          Category: "android.intent.category.LAUNCHER"
+
+Packages:
+  Package [com.nexum.mobile.testapp] (000005):

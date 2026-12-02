@@ -1,3 +1,10 @@
+import {
+  findNode,
+  findNodes,
+  tapText,
+  type UIFindInput,
+  type ScrollUntilInput,
+} from "../core/ui.js";
 import { MobileKnowledgeService } from "./knowledge-service.js";
 import type { CredentialFieldInput } from "../knowledge/credentials.js";
 import type { MemoryInput } from "../knowledge/memory.js";
@@ -6,6 +13,7 @@ import { AndroidAdbDriver } from "../drivers/android-adb/index.js";
 import { AndroidCompanionDriver } from "../drivers/android-companion/index.js";
 import {
   companionMethods,
+  companionPhoneState,
   companionSystemMethods,
 } from "../extension/companion-methods.js";
 import { AndroidDeviceServices } from "../drivers/android-adb/services.js";
@@ -118,6 +126,10 @@ function createLocalAndroidClient(
         await value.closed;
         return { connectionId: input.connectionId, state: "closed" };
       },
+      health: (input: { connectionId: string }) =>
+        android.health(target(input), context),
+      diagnose: (input: { connectionId: string }) =>
+        android.diagnose(target(input), context),
       capabilities: (input: { connectionId: string }) =>
         session(input.connectionId).capabilities(context),
     },
@@ -134,14 +146,36 @@ function createLocalAndroidClient(
         ),
     },
     screen: {
+      time: (input: { connectionId: string }) =>
+        android.time(target(input), context),
+      timezone: (input: { connectionId: string }) =>
+        android.timezone(target(input), context),
       phoneState: (input: { connectionId: string }) =>
-        companionMethods(session(input.connectionId)).deviceStatus(context),
+        companionPhoneState(session(input.connectionId), context),
       observe: (input: { connectionId: string }) =>
         session(input.connectionId).observe(context),
       screenshot: (input: { connectionId: string }) =>
         session(input.connectionId).screenshot(context),
     },
     ui: {
+      find: (input: UIFindInput & { connectionId: string }) =>
+        findNode(session(input.connectionId), input, context),
+      findNodes: (input: UIFindInput & { connectionId: string }) =>
+        findNodes(session(input.connectionId), input, context),
+      tapText: (input: {
+        text: string;
+        exact?: boolean;
+        connectionId: string;
+      }) => tapText(session(input.connectionId), input, context),
+      scrollUntil: (input: ScrollUntilInput & { connectionId: string }) => {
+        const value = session(input.connectionId);
+        if (!value.scrollUntil)
+          throw new MobileError(
+            "MOBILE_CAPABILITY_UNAVAILABLE",
+            "The driver does not expose atomic scroll search.",
+          );
+        return value.scrollUntil(input, context);
+      },
       tapNode: (input: {
         connectionId: string;
         nodeId: string;
@@ -149,6 +183,33 @@ function createLocalAndroidClient(
       }) => session(input.connectionId).tapNode(input, context),
     },
     apps: {
+      permissionState: (input: {
+        connectionId: string;
+        appId: string;
+        permission: string;
+      }) =>
+        android.permissionState(
+          {
+            ...target(input),
+            appId: input.appId,
+            permission: input.permission,
+          },
+          context,
+        ),
+      resolveDeepLink: (input: {
+        connectionId: string;
+        uri: string;
+        appId?: string;
+      }) =>
+        android.resolveDeepLink(
+          { ...target(input), uri: input.uri, appId: input.appId },
+          context,
+        ),
+      inspectDeepLinks: (input: { connectionId: string; appId: string }) =>
+        android.inspectDeepLinks(
+          { ...target(input), appId: input.appId },
+          context,
+        ),
       list: (input: { connectionId: string; includeSystem?: boolean }) =>
         android.listApps(
           { ...target(input), includeSystem: input.includeSystem },

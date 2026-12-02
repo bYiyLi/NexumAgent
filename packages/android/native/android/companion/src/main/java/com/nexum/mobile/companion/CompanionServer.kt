@@ -148,11 +148,15 @@ internal class CompanionServer {
         if (route == "media/status") return MediaRecordings.status(session.id, input.getString("recordingId"))
         if (route == "media/stop") return MediaRecordings.stop(session.id, input.getString("recordingId"))
         if (route == "media/discard") return MediaRecordings.discard(session.id, input.getString("recordingId"))
+        if (route == "state/phone") {
+            if (input.length() != 0) throw ProtocolFailure("MOBILE_INVALID_INPUT", "Phone state accepts an empty input object.")
+            return CompanionRuntime.onMain(guard.remainingMs(), guard = guard) { NativePhoneState.read(session, guard) }
+        }
         if (route == "device") {
             val notificationComponent = android.content.ComponentName(CompanionRuntime.context, MobileNotificationListener::class.java).flattenToString()
             val notificationGranted = android.provider.Settings.Secure.getString(CompanionRuntime.context.contentResolver,
                 "enabled_notification_listeners")?.split(':')?.contains(notificationComponent) == true
-            val capabilities = mutableListOf("events.poll", "events.ack", "events.system", "media.prepare", "media.status", "media.download")
+            val capabilities = mutableListOf("events.poll", "events.ack", "events.lease", "events.system", "media.prepare", "media.status", "media.download", "screen.phoneState")
             capabilities.addAll(NativeDeviceControls.capabilities())
             if (CompanionRuntime.notificationListenerConnected) capabilities.add("events.notifications")
             if (CompanionRuntime.accessibility != null) capabilities.addAll(listOf("ui.tree", "actions.tapNode", "actions.type",
@@ -165,12 +169,34 @@ internal class CompanionServer {
                     .put("notificationAccess", notificationGranted)
                     .put("notificationListenerConnected", CompanionRuntime.notificationListenerConnected))
                 .put("protocolVersion", PROTOCOL_VERSION).put("sessionCount", CompanionRuntime.sessionCount())
+                .put("installationId", CompanionRuntime.installationId).put("eventStreamId", CompanionRuntime.eventStreamId())
                 .put("controls", NativeDeviceControls.diagnostics())
                 .put("media", MediaRecordings.diagnostics(CompanionRuntime.context))
                 .put("capabilities", org.json.JSONArray(capabilities))
         }
-        if (route == "events") return CompanionRuntime.pollEvents(input.optLong("sinceSequence", 0))
-        if (route == "events/ack") return CompanionRuntime.acknowledgeEvents(input.getLong("sequence"))
+        if (route == "events") {
+            eventFields(input, setOf("sinceSequence", "streamId", "leaseId"))
+            return CompanionRuntime.pollEvents(session, eventSequence(input, "sinceSequence", 0),
+                eventString(input, "streamId"), eventString(input, "leaseId"), guard)
+        }
+        if (route == "events/ack") {
+            eventFields(input, setOf("sequence", "streamId", "leaseId"))
+            return CompanionRuntime.acknowledgeEvents(session, eventSequence(input, "sequence"),
+                eventString(input, "streamId"), eventString(input, "leaseId"), guard)
+        }
+        if (route == "events/lease/claim") {
+            eventFields(input, setOf("streamId", "claimId", "lookupOnly", "cancelIfAbsent"))
+            return CompanionRuntime.claimEventLease(session, eventString(input, "streamId", true)!!,
+                eventString(input, "claimId", true)!!, eventBoolean(input, "lookupOnly"),
+                eventBoolean(input, "cancelIfAbsent"), guard)
+        }
+        if (route == "events/lease/renew" || route == "events/lease/release") {
+            eventFields(input, setOf("streamId", "leaseId"))
+            val streamId = eventString(input, "streamId", true)!!
+            val leaseId = eventString(input, "leaseId", true)!!
+            return if (route == "events/lease/renew") CompanionRuntime.renewEventLease(session, streamId, leaseId, guard)
+                else CompanionRuntime.releaseEventLease(session, streamId, leaseId, guard)
+        }
         NativeDeviceControls.handle(route, session, input, guard)?.let { return it }
         val service = CompanionRuntime.accessibility
             ?: throw ProtocolFailure("MOBILE_PERMISSION_REQUIRED", "Enable the Nexum Accessibility Service in Android Settings.", 403)
@@ -183,6 +209,38 @@ internal class CompanionServer {
             "screenshot" -> service.screenshot(session, guard.remainingMs(), guard)
             else -> throw ProtocolFailure("MOBILE_CAPABILITY_UNAVAILABLE", "The protocol route is unavailable.", 404)
         }
+    }
+
+    private fun eventFields(input: JSONObject, allowed: Set<String>) {
+        if (input.keys().asSequence().any { it !in allowed }) {
+            throw ProtocolFailure("MOBILE_INVALID_INPUT", "The event request has unsupported fields.")
+        }
+    }
+
+    private fun eventString(input: JSONObject, key: String, required: Boolean = false): String? {
+        if (!input.has(key) && !required) return null
+        val value = input.opt(key)
+        if (value !is String || value.length != 36) {
+            throw ProtocolFailure("MOBILE_INVALID_INPUT", "Event identity fields must be canonical UUIDs.")
+        }
+        return value
+    }
+
+    private fun eventBoolean(input: JSONObject, key: String): Boolean {
+        if (!input.has(key)) return false
+        val value = input.opt(key)
+        if (value !is Boolean) throw ProtocolFailure("MOBILE_INVALID_INPUT", "Event flags must be booleans.")
+        return value
+    }
+
+    private fun eventSequence(input: JSONObject, key: String, default: Long? = null): Long {
+        if (!input.has(key) && default != null) return default
+        val value = input.opt(key)
+        if (value !is Number || !value.toDouble().isFinite() || value.toDouble() < 0 ||
+            value.toDouble() > 9_007_199_254_740_991.0 || value.toDouble() != value.toLong().toDouble()) {
+            throw ProtocolFailure("MOBILE_INVALID_INPUT", "Event sequence must be a non-negative safe integer.")
+        }
+        return value.toLong()
     }
 
     private fun readLine(stream: BufferedInputStream): String {

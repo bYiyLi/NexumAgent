@@ -1,0 +1,40 @@
+Nexum Link 主 APK 第三方版权
+
+以下版权行来自实际解析版本的官方 Maven Central sources JAR。
+仅移除了源码注释标记，保留原有年份、持有人和随行声明。
+
+org.jetbrains.kotlin:kotlin-stdlib:2.3.10
+来源：https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10-sources.jar
+
+Copyright 2011 The Guava Authors
+Copyright Eric Ford & Hubert Holin 2001.
+Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos
+Copyright 2007 Google Inc.
+Copyright 2010-2015 JetBrains s.r.o.
+Copyright 2010-2016 JetBrains s.r.o.
+Copyright 2010-2017 JetBrains s.r.o.
+Copyright 2010-2018 JetBrains s.r.o. Use of this source code is governed by the Apache 2.0 license
+Copyright 2010-2018 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2010-2019 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2010-2020 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2010-2021 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2010-2022 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2010-2023 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2010-2025 JetBrains s.r.o. and Kotlin Programming Language contributors.
+
+Kotlin v2.3.10 官方 license/README.md 补充归属
+来源：https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.10/license/README.md
+
+Derived from GWT, (C) 2007-08 Google Inc.
+Derived from Guava's UnsignedLongs, (C) 2011 The Guava Authors
+Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos
+Derived from boost special math functions, Copyright Eric Ford & Hubert Holin 2001.
+
+org.jetbrains:annotations:13.0
+来源：https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0-sources.jar
+
+Copyright 2000-2009 JetBrains s.r.o.
+Copyright 2000-2012 JetBrains s.r.o.
+Copyright 2000-2013 JetBrains s.r.o.
+Copyright 2006 Sascha Weinreuter

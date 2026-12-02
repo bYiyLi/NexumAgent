@@ -9,6 +9,9 @@ import { AndroidCompanionDriver } from "../drivers/android-companion/index.js";
 import { MobileKnowledgeService } from "../client/knowledge-service.js";
 import { registerKnowledgeMethods } from "./knowledge-methods.js";
 import { registerCompanionMethods } from "./companion-methods.js";
+import { registerUIMethods } from "./ui-methods.js";
+import { registerDeviceMethods } from "./device-methods.js";
+import { androidEventTypes } from "./event-source.js";
 import { AndroidDeviceServices } from "../drivers/android-adb/services.js";
 import {
   registerAndroidMethods,
@@ -68,6 +71,7 @@ export function createAndroidExtension(
       callStyle: "input-object",
       permissions,
       inputSchema: schema,
+      schemaDialect: "draft7",
       handle,
     };
   };
@@ -275,11 +279,14 @@ export function createAndroidExtension(
       allowedDeviceRoots: config.allowedDeviceRoots,
     });
   registerAndroidMethods(register, service, androidServices);
+  registerUIMethods(register, service);
+  registerDeviceMethods(register, service, androidServices);
   registerCompanionMethods(register, service);
   const knowledge = new MobileKnowledgeService(config.dataDirectory);
   registerKnowledgeMethods(register, service, knowledge, methods);
   return {
     methods,
+    eventTypes: androidEventTypes,
     async dispose() {
       knowledge.dispose();
       await service.dispose();

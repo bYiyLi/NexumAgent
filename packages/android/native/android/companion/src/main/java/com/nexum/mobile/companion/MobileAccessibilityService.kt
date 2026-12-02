@@ -94,7 +94,7 @@ class MobileAccessibilityService : AccessibilityService() {
             .put("text", if (node.isPassword) "" else boundedText(node.text, warnings))
             .put("hintText", if (node.isPassword) "" else boundedText(node.hintText, warnings))
             .put("showingHintText", node.isShowingHintText)
-            .put("label", boundedText(node.contentDescription, warnings)).put("clickable", node.isClickable)
+            .put("label", if (node.isPassword) "" else boundedText(node.contentDescription, warnings)).put("clickable", node.isClickable)
             .put("editable", node.isEditable).put("enabled", node.isEnabled).put("visible", node.isVisibleToUser)
             .put("scrollable", node.isScrollable).put("selected", node.isSelected).put("checked", node.isChecked)
             .put("focused", node.isFocused).put("password", node.isPassword)
@@ -145,9 +145,9 @@ class MobileAccessibilityService : AccessibilityService() {
     private fun nodeFingerprint(node: AccessibilityNodeInfo): String {
         val bounds = Rect().also { node.getBoundsInScreen(it) }
         return JSONArray(listOf(node.windowId, node.viewIdResourceName, node.className?.toString(),
-            if (node.isPassword) "" else node.text?.toString(), node.contentDescription?.toString(), bounds.flattenToString(),
+            if (node.isPassword) "" else node.text?.toString(), if (node.isPassword) "" else node.contentDescription?.toString(), bounds.flattenToString(),
             node.isClickable, node.isEditable, node.isEnabled, node.isVisibleToUser, node.isScrollable,
-            node.isSelected, node.isChecked, node.isFocused, node.isShowingHintText, node.childCount)).toString()
+            node.isSelected, node.isChecked, node.isFocused, node.isPassword, node.isShowingHintText, node.childCount)).toString()
     }
 
     private fun windowFingerprint(root: AccessibilityNodeInfo): String? {

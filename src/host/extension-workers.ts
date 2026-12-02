@@ -10,6 +10,8 @@ import type { PublishedMaterials } from "../work/published.js";
 import { serveSyncRPC } from "./sync-rpc.js";
 import { maxFrameBytes } from "./peer.js";
 import type { ExtensionApproval } from "./extension-runtime.js";
+import type { EventTypeDefinition } from "../extensions/events.js";
+import type { EventSourceStop } from "./registry-events.js";
 
 type Call = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>;
 
@@ -18,6 +20,7 @@ export interface ExtensionActivation {
   readonly packageName: string;
   readonly permissions: readonly string[];
   readonly approval: ExtensionApproval;
+  readonly eventService?: boolean;
 }
 
 export interface ExtensionInvocation {
@@ -37,6 +40,7 @@ interface ActiveExtension {
   readonly scope: JsonObject;
   readonly info: JsonObject;
   readonly methods: readonly JsonObject[];
+  readonly eventTypes: Readonly<Record<string, EventTypeDefinition>>;
   readonly published: PublishedMaterials;
   readonly scriptSources: readonly ScriptSource[];
   readonly platform: boolean;
@@ -75,6 +79,7 @@ export class ExtensionWorkers {
       typeof input.preparationId === "string" && /^preparation_[0-9a-f]{32}$/.test(input.preparationId) &&
       Array.isArray(input.permissions) && input.permissions.length <= 256 &&
       input.permissions.every((permission) => typeof permission === "string" && permission.length <= 256) &&
+      (input.eventService === undefined || typeof input.eventService === "boolean") &&
       !this.#entries.has(input.packageName) && !this.#pending.has(input.packageName),
     "invalid_extension_activation", "The approved extension activation is invalid or already active.");
     signal.throwIfAborted();
@@ -92,6 +97,7 @@ export class ExtensionWorkers {
         workerData: { root: this.root, binding: this.binding, bootId: this.bootId, instanceId: this.instanceId,
           packageName: input.packageName, preparationId: input.preparationId, permissions: input.permissions,
           approval: input.approval,
+          eventService: input.eventService === true,
           port: channel.port2 }, transferList: [channel.port2],
       });
     } catch (cause) {
@@ -119,12 +125,14 @@ export class ExtensionWorkers {
       requireCondition(isPlainRecord(value) && value.type === "ready" && isPlainRecord(value.info) &&
         isPlainRecord(value.scope) && value.scope.instanceId === this.instanceId &&
         typeof value.scope.sourceInstanceId === "string" && Array.isArray(value.methods) &&
+        (value.eventTypes === undefined || isPlainRecord(value.eventTypes)) &&
         value.methods.every(isPlainRecord) && isPlainRecord(value.published) &&
         Array.isArray(value.published.instructions) && Array.isArray(value.published.skills) &&
         Array.isArray(value.scriptSources),
       "extension_initialization_failed", "The extension did not publish its actual contributions.");
       entry = { worker, stopPort: stop, scope: value.scope as JsonObject, info: value.info as JsonObject,
         methods: value.methods as JsonObject[], published: value.published as unknown as PublishedMaterials,
+        eventTypes: (value.eventTypes ?? {}) as Readonly<Record<string, EventTypeDefinition>>,
         scriptSources: value.scriptSources as unknown as ScriptSource[], platform, isPublished: false };
       worker.on("exit", () => {
         if (!entry?.isPublished) return;
@@ -183,6 +191,7 @@ export class ExtensionWorkers {
     requireCondition(!this.#closed && entry, "extension_unavailable",
       "The prepared extension Worker is unavailable.");
     return JSON.parse(canonicalJson({ scope: entry.scope, info: entry.info, methods: entry.methods,
+      eventTypes: entry.eventTypes,
       published: entry.published, scriptSources: entry.scriptSources }, maxFrameBytes));
   }
 
@@ -243,6 +252,23 @@ export class ExtensionWorkers {
     requireCondition(isPlainRecord(result) && typeof result.accepted === "boolean" && result.code === undefined,
       "process_stop_unconfirmed", "The managed process stop was not confirmed.");
     return {accepted: result.accepted};
+  }
+
+  async stopEventSource(input: EventSourceStop): Promise<{ accepted: boolean; snapshot: JsonObject }> {
+    const entry = [...this.#entries.values()].find((candidate) =>
+      candidate.scope.sourceInstanceId === input.sourceInstanceId);
+    requireCondition(!this.#closed && entry && !entry.platform && entry.worker.threadId !== -1 &&
+      /^res_[0-9a-f]{32}$/.test(input.resourceId), "event_source_unavailable",
+    "The exact event producer controller is unavailable.");
+    const id = randomUUID();
+    const response = this.#message(entry.worker, AbortSignal.timeout(30_000), (message) =>
+      isPlainRecord(message) && message.type === "events.stopped" && message.id === id);
+    entry.worker.postMessage({ type: "events.stop", id, input });
+    const result = await response;
+    requireCondition(isPlainRecord(result) && result.code === undefined &&
+      typeof result.accepted === "boolean" && isPlainRecord(result.snapshot),
+    "event_source_cleanup_unconfirmed", "The producer did not confirm its actual cleanup state.");
+    return { accepted: result.accepted, snapshot: result.snapshot as JsonObject };
   }
 
   async #packageRequest(worker: Worker, type: "packages.begin" | "packages.finish", transactionId: string): Promise<void> {

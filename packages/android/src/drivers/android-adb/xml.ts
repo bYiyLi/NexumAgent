@@ -64,10 +64,17 @@ function makeNode(attrs: Record<string, string>, id: string): UINode {
   const width = hasArea ? right - x : 0;
   const height = hasArea ? bottom - y : 0;
   if (![width, height].every(Number.isSafeInteger)) invalid();
+  const password =
+    attrs.password === "true"
+      ? true
+      : attrs.password === "false"
+        ? false
+        : undefined;
   return {
     id,
-    text: attrs.text,
-    label: attrs["content-desc"],
+    text: password === true ? "" : attrs.text,
+    label: password === true ? "" : attrs["content-desc"],
+    ...(password === undefined ? {} : { password }),
     resourceId: attrs["resource-id"],
     className: attrs.class,
     bounds: {
@@ -89,7 +96,7 @@ function makeNode(attrs: Record<string, string>, id: string): UINode {
     native: {
       packageName: attrs.package ?? "",
       source: "uiautomator",
-      password: attrs.password === "true",
+      ...(password === undefined ? {} : { password }),
     },
   };
 }

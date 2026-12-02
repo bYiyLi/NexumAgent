@@ -1,0 +1,227 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "tools": [
+      {
+        "vendor": "Nexum",
+        "name": "verify-runtime-notices.mjs"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "com.nexum.mobile.companion",
+      "group": "com.nexum.mobile.companion",
+      "name": "Nexum Link",
+      "version": "0.1.0"
+    },
+    "properties": [
+      {
+        "name": "nexum:applicationId",
+        "value": "com.nexum.mobile.companion"
+      },
+      {
+        "name": "nexum:gradleConfiguration",
+        "value": ":companion:debugRuntimeClasspath"
+      },
+      {
+        "name": "nexum:resolutionProvenance",
+        "value": "Gradle ResolutionResult components/variants and resolvedArtifacts; actual :companion:dependencies --configuration debugRuntimeClasspath output; SHA-256 of the selected JAR bytes"
+      },
+      {
+        "name": "nexum:inventorySha256",
+        "value": "d2d5ab802ea674ffb7233ea90625afb89cf303913801950eddaca175ec207c0e"
+      },
+      {
+        "name": "nexum:licenseFiles",
+        "value": "[{\"path\":\"COPYRIGHT.txt\",\"sha256\":\"6b81f9b81fb0a151233be91be45b7dcf06cec7845b0450d936966596b94a8c18\",\"sourceUrl\":\"https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10-sources.jar\"},{\"path\":\"LICENSE-Apache-2.0.txt\",\"sha256\":\"cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30\",\"sourceUrl\":\"https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.10/license/LICENSE.txt\"},{\"path\":\"LICENSE-BSD-3-Clause-ThreeTenBP.txt\",\"sha256\":\"d1bc53b493a3ab387b42717ed5c4b1976a5048996f81154278100bff86d39331\",\"sourceUrl\":\"https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.10/license/third_party/threetenbp_license.txt\"},{\"path\":\"LICENSE-BSL-1.0.txt\",\"sha256\":\"8d8291caf1cee26d23acf3eb67c9f9a2d58f1c681b16a4fbe8cbfb9e3c0b5a9b\",\"sourceUrl\":\"https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.10/license/third_party/boost_LICENSE.txt\"},{\"path\":\"NOTICE.txt\",\"sha256\":\"966c3cdb1c1c0a3501b7c20074b5372a76e0c1c68aa601ab6af9c22d29faf9ec\",\"sourceUrl\":\"https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.10/license/README.md\"}]"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "org.jetbrains.kotlin:kotlin-stdlib:2.3.10",
+      "group": "org.jetbrains.kotlin",
+      "name": "kotlin-stdlib",
+      "version": "2.3.10",
+      "purl": "pkg:maven/org.jetbrains.kotlin/kotlin-stdlib@2.3.10",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f61662c6d3a2f8ef5bd34362a02d877772c39f393cd394feb259dfaf7f4d8437"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0 AND BSD-3-Clause AND BSL-1.0"
+        }
+      ],
+      "copyright": "Copyright 2011 The Guava Authors\nCopyright Eric Ford & Hubert Holin 2001.\nCopyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos\nCopyright 2007 Google Inc.\nCopyright 2010-2015 JetBrains s.r.o.\nCopyright 2010-2016 JetBrains s.r.o.\nCopyright 2010-2017 JetBrains s.r.o.\nCopyright 2010-2018 JetBrains s.r.o. Use of this source code is governed by the Apache 2.0 license\nCopyright 2010-2018 JetBrains s.r.o. and Kotlin Programming Language contributors.\nCopyright 2010-2019 JetBrains s.r.o. and Kotlin Programming Language contributors.\nCopyright 2010-2020 JetBrains s.r.o. and Kotlin Programming Language contributors.\nCopyright 2010-2021 JetBrains s.r.o. and Kotlin Programming Language contributors.\nCopyright 2010-2022 JetBrains s.r.o. and Kotlin Programming Language contributors.\nCopyright 2010-2023 JetBrains s.r.o. and Kotlin Programming Language contributors.\nCopyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors.\nCopyright 2010-2025 JetBrains s.r.o. and Kotlin Programming Language contributors.",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/JetBrains/kotlin/tree/v2.3.10"
+        },
+        {
+          "type": "license",
+          "url": "https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.10/license/README.md",
+          "comment": "Versioned upstream attribution index for embedded third-party sources",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "8bed2981334c602c512a09f50ca7806e1450ee1ca56065f4a2d2f47b5003fc7f"
+            }
+          ]
+        },
+        {
+          "type": "distribution",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10.jar",
+          "comment": "Resolved runtime JAR",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "f61662c6d3a2f8ef5bd34362a02d877772c39f393cd394feb259dfaf7f4d8437"
+            }
+          ]
+        },
+        {
+          "type": "distribution",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10.pom",
+          "comment": "Maven Central POM",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "4a3f8ed8a44c7ed8b31ae5101334880587c10970653f4b3b944fdb23830b2420"
+            }
+          ]
+        },
+        {
+          "type": "distribution",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10-sources.jar",
+          "comment": "Maven Central source archive",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "21a3acec677a5483cacd6e956bee49f1f816c0e9ece3b39d188b6fd3720fd306"
+            }
+          ]
+        }
+      ],
+      "properties": [
+        {
+          "name": "nexum:gradleVariant",
+          "value": "jvmRuntimeElements"
+        },
+        {
+          "name": "nexum:artifactFilename",
+          "value": "kotlin-stdlib-2.3.10.jar"
+        },
+        {
+          "name": "nexum:artifactSize",
+          "value": "1797000"
+        },
+        {
+          "name": "nexum:embeddedSources",
+          "value": "[{\"name\":\"GWT-derived collections\",\"sourcePath\":\"commonMain/kotlin/collections\",\"sourceUrl\":\"https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10-sources.jar\",\"licenseExpression\":\"Apache-2.0\",\"copyright\":\"(C) 2007-08 Google Inc.; Copyright 2007 Google Inc.\",\"licenseFile\":\"LICENSE-Apache-2.0.txt\"},{\"name\":\"Guava UnsignedLongs-derived unsigned arithmetic\",\"sourcePath\":\"jvmMain/kotlin/util/UnsignedJVM.kt\",\"sourceUrl\":\"https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10-sources.jar\",\"licenseExpression\":\"Apache-2.0\",\"copyright\":\"Copyright 2011 The Guava Authors\",\"licenseFile\":\"LICENSE-Apache-2.0.txt\"},{\"name\":\"ThreeTenBP-derived time implementation\",\"sourcePath\":\"commonMain/kotlin/time\",\"sourceUrl\":\"https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10-sources.jar\",\"licenseExpression\":\"BSD-3-Clause\",\"copyright\":\"Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos\",\"licenseFile\":\"LICENSE-BSD-3-Clause-ThreeTenBP.txt\"},{\"name\":\"Boost-derived special math functions\",\"sourcePath\":\"jvmMain/kotlin/util/MathJVM.kt\",\"sourceUrl\":\"https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.3.10/kotlin-stdlib-2.3.10-sources.jar\",\"licenseExpression\":\"BSL-1.0\",\"copyright\":\"Copyright Eric Ford & Hubert Holin 2001.\",\"licenseFile\":\"LICENSE-BSL-1.0.txt\"}]"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "org.jetbrains:annotations:13.0",
+      "group": "org.jetbrains",
+      "name": "annotations",
+      "version": "13.0",
+      "purl": "pkg:maven/org.jetbrains/annotations@13.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "copyright": "Copyright 2000-2009 JetBrains s.r.o.\nCopyright 2000-2012 JetBrains s.r.o.\nCopyright 2000-2013 JetBrains s.r.o.\nCopyright 2006 Sascha Weinreuter",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/JetBrains/java-annotations"
+        },
+        {
+          "type": "distribution",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0.jar",
+          "comment": "Resolved runtime JAR",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478"
+            }
+          ]
+        },
+        {
+          "type": "distribution",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0.pom",
+          "comment": "Maven Central POM",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "965aeb2bedff369819bdde1bf7a0b3b89b8247dd69c88b86375d76163bb8c397"
+            }
+          ]
+        },
+        {
+          "type": "distribution",
+          "url": "https://repo.maven.apache.org/maven2/org/jetbrains/annotations/13.0/annotations-13.0-sources.jar",
+          "comment": "Maven Central source archive",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "42a5e144b8e81d50d6913d1007b695e62e614705268d8cf9f13dbdc478c2c68e"
+            }
+          ]
+        }
+      ],
+      "properties": [
+        {
+          "name": "nexum:gradleVariant",
+          "value": "runtime"
+        },
+        {
+          "name": "nexum:artifactFilename",
+          "value": "annotations-13.0.jar"
+        },
+        {
+          "name": "nexum:artifactSize",
+          "value": "17536"
+        },
+        {
+          "name": "nexum:embeddedSources",
+          "value": "[]"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "com.nexum.mobile.companion",
+      "dependsOn": [
+        "org.jetbrains.kotlin:kotlin-stdlib:2.3.10"
+      ]
+    },
+    {
+      "ref": "org.jetbrains.kotlin:kotlin-stdlib:2.3.10",
+      "dependsOn": [
+        "org.jetbrains:annotations:13.0"
+      ]
+    },
+    {
+      "ref": "org.jetbrains:annotations:13.0",
+      "dependsOn": []
+    }
+  ]
+}

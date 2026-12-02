@@ -134,6 +134,24 @@ test("Companion node tap checks current authority and closed state before cached
   );
 });
 
+test("Companion locked reads and searches report closed before the internal stop signal", async () => {
+  const session = new AndroidCompanionSession(
+    { adbPath: "/approved/adb" },
+    deviceId("test-device"),
+  );
+  await session.close();
+  for (const read of [
+    () => session.observe(),
+    () => session.phoneState(),
+    () => session.scrollUntil({ text: "target", direction: "down" }),
+  ]) {
+    await assert.rejects(read(), {
+      code: "MOBILE_SESSION_CLOSED",
+      effect: "no_effect",
+    });
+  }
+});
+
 test("Companion cancellation after dispatch reports unknown and sends one action", async (t) => {
   const accepted = Promise.withResolvers();
   let requests = 0;
@@ -395,6 +413,7 @@ test("Companion validates gestures and event cursors before transport dispatch",
 
 test("Companion gestures, durable polling and acknowledgement use explicit native routes", async (t) => {
   const received = [];
+  let searchScrolls = 0;
   const permissions = {
     accessibility: true,
     notificationAccess: false,
@@ -426,11 +445,39 @@ test("Companion gestures, durable polling and acknowledgement use explicit nativ
           "actions.scroll",
         ],
       });
-    if (route === "actions")
+    if (route === "actions") {
+      if (body.input.type === "scroll" && body.input.distance === undefined)
+        searchScrolls++;
       return reply(response, body, {
         performed: true,
         dispatched: true,
         effect: "unknown",
+      });
+    }
+    if (route === "ui")
+      return reply(response, body, {
+        observationId: `view-${received.length}`,
+        sessionGeneration: received.length,
+        observedAt: Date.now(),
+        foregroundApp: { id: "com.example" },
+        display: { width: 100, height: 200, coordinateUnit: "px" },
+        tree: [
+          {
+            id: `node-${received.length}`,
+            resourceId: searchScrolls
+              ? "com.example:id/target"
+              : "com.example:id/row",
+            visible: true,
+            enabled: true,
+            bounds: { x: 0, y: 0, width: 100, height: 20 },
+            children: [],
+          },
+        ],
+        coverage: {
+          source: "android-accessibility",
+          complete: true,
+          warnings: [],
+        },
       });
     if (route === "events")
       return reply(response, body, {
@@ -500,6 +547,13 @@ test("Companion gestures, durable polling and acknowledgement use explicit nativ
     assert.equal(receipt.effect, "unknown");
     assert.deepEqual(received.at(-1), { route: "actions", input: action });
   }
+  const searched = await session.scrollUntil(
+    { resourceId: "com.example:id/target", direction: "down", maxScrolls: 2 },
+    { deadline: Date.now() + 3000 },
+  );
+  assert.equal(searched.scrolls, 1);
+  assert.equal(searched.node.resourceId, "com.example:id/target");
+  assert.equal(searchScrolls, 1);
   const batch = await session.events({ sinceSequence: 1 });
   assert.equal(batch.durable, true);
   assert.deepEqual(received.at(-1), {
@@ -522,12 +576,21 @@ test("Companion gestures, durable polling and acknowledgement use explicit nativ
   assert.deepEqual((await session.deviceStatus()).permissions, permissions);
   const capabilities = await session.capabilities();
   assert.equal(
+    capabilities.items.find((item) => item.id === "DEV-03").status,
+    "available",
+  );
+  assert.equal(
+    capabilities.items.find((item) => item.id === "OBS-04").constraints
+      .clockResolutionMs,
+    1000,
+  );
+  assert.equal(
     capabilities.items.find((item) => item.id === "ACT-02").status,
     "available",
   );
   assert.equal(
     capabilities.items.find((item) => item.id === "ACT-03").status,
-    "degraded",
+    "available",
   );
   assert.equal(
     capabilities.items.find((item) => item.id === "EVT-06").status,
@@ -537,6 +600,14 @@ test("Companion gestures, durable polling and acknowledgement use explicit nativ
     capabilities.items.find((item) => item.id === "EVT-01").status,
     "permission_required",
   );
+  assert.equal(
+    capabilities.items.find((item) => item.id === "EVT-06").constraints
+      .managedEventLease,
+    false,
+  );
+  await assert.rejects(session.eventSourceIdentity(), {
+    code: "MOBILE_CAPABILITY_UNAVAILABLE",
+  });
   const controlAuthorizations = [];
   const controlContext = {
     authorize: (target) => controlAuthorizations.push(target),
@@ -544,14 +615,20 @@ test("Companion gestures, durable polling and acknowledgement use explicit nativ
   assert.deepEqual(await session.getClipboard(controlContext), {
     text: "dummy-clipboard",
   });
-  assert.equal(controlAuthorizations.filter(t => t.type === "connection").at(-1).access, "clipboard.read");
+  assert.equal(
+    controlAuthorizations.filter((t) => t.type === "connection").at(-1).access,
+    "clipboard.read",
+  );
   assert.equal(controlAuthorizations.at(-1).type, "url");
   assert.equal(controlAuthorizations.at(-1).access, "read");
   assert.deepEqual(
     await session.setClipboard({ text: "dummy-clipboard" }, controlContext),
     { written: true, verified: true },
   );
-  assert.equal(controlAuthorizations.filter(t => t.type === "connection").at(-1).access, "clipboard.write");
+  assert.equal(
+    controlAuthorizations.filter((t) => t.type === "connection").at(-1).access,
+    "clipboard.write",
+  );
   assert.equal(controlAuthorizations.at(-1).type, "url");
   assert.equal(controlAuthorizations.at(-1).access, "write");
   assert.deepEqual(received.at(-1), {

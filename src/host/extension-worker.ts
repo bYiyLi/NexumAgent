@@ -3,7 +3,7 @@ import { MessagePort, parentPort, workerData } from "node:worker_threads";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
-import { isAgentError, requireCondition } from "../contracts/errors.js";
+import { AgentError, isAgentError, requireCondition } from "../contracts/errors.js";
 import { safeErrorData } from "../contracts/error-data.js";
 import { canonicalJson, isPlainRecord } from "../contracts/json.js";
 import type { Binding, JsonObject } from "../contracts/types.js";
@@ -14,6 +14,7 @@ import { restoreManagedShell } from "./sh-runtime.js";
 import { decodeGoResult, encodeGoArguments } from "./blob.js";
 import { HostPackagePolicy } from "./package-policy.js";
 import { registryOwner, registryStore } from "./registry-store.js";
+import { registryEvents, type EventSourceStop } from "./registry-events.js";
 import { callHostSync, HostAsyncRPC } from "./sync-rpc.js";
 
 /** A trusted Registry Worker receives its configuration from the Node host. */
@@ -34,6 +35,7 @@ async function start(): Promise<void> {
   const owner = registryOwner(port, instanceId, workerData.preparationId);
   const activeInput = new AsyncLocalStorage<{ runId: string; operationId: string; arguments: unknown[]; binaryInputs: unknown[] }>();
   const store = registryStore(port, root, binding, workerData.bootId, owner.scope);
+  const events = workerData.eventService === true ? registryEvents(port, owner.scope) : undefined;
   const packages = await HostPackagePolicy.open(root);
   const reserve = async (bytes: number, resourceId?: string) => {
     const scope = owner.current();
@@ -68,6 +70,7 @@ async function start(): Promise<void> {
           callHostSync(port, "extension.progress", { ...owner.current(), origin, runId, operationId, value });
         },
         storage: { reserve },
+        ...(events ? { events: events.services } : {}),
       };
     const common = { root, store, allocateOwner: owner.allocateOwner,
       releaseOwner: owner.releaseOwner, reserve,
@@ -77,6 +80,7 @@ async function start(): Promise<void> {
       : await restoreExtension({ ...common, packageName: workerData.packageName, modules, policy: packages.policy,
         approval: parseExtensionApproval(workerData.approval) });
     parent.postMessage({ type: "ready", info: runtime.info, scope: owner.current(), methods: runtime.methods,
+      eventTypes: "eventTypes" in runtime ? runtime.eventTypes : {},
       published: runtime.published(), scriptSources: runtime.scriptSources() });
     const active = new Map<string, { controller: AbortController; runId: string; done: Promise<void> }>();
     const runs = new Map<string, AbortController>();
@@ -182,6 +186,31 @@ async function start(): Promise<void> {
             parent.postMessage({type:"process.stopped",id,accepted:result.accepted});
           } catch(cause) {
             parent.postMessage({type:"process.stopped",id,code:isAgentError(cause)?cause.code:"process_stop_unconfirmed"});
+          }
+        })();
+        return;
+      }
+      if (value.type === "events.stop") {
+        const id = value.id;
+        if (typeof id !== "string" || !events || !isPlainRecord(value.input)) {
+          parent.postMessage({ type: "events.stopped", id, code: "event_source_unavailable" });
+          return;
+        }
+        void (async () => {
+          try {
+            const input = value.input as unknown as EventSourceStop;
+            events.assertStop(input);
+            const result = await runtime!.resources.disposeResource(input.resourceId, (record) => {
+              requireCondition(record.resourceId === input.resourceId &&
+                record.source.instanceId === owner.scope().sourceInstanceId &&
+                record.source.instanceId === input.sourceInstanceId,
+              "event_source_unavailable", "The exact producer controller is unavailable.");
+              events.assertStop(input);
+            }, new AgentError("permission_revoked", "The event producer's current permission was revoked."));
+            parent.postMessage({ type: "events.stopped", id, ...result });
+          } catch (cause) {
+            parent.postMessage({ type: "events.stopped", id,
+              code: isAgentError(cause) ? cause.code : "event_source_cleanup_unconfirmed" });
           }
         })();
         return;
