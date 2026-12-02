@@ -1,0 +1,95 @@
+# Agent Desktop 来源与证据
+
+## 1. 固定上游
+
+| 来源 | 固定值 | 用途 |
+|---|---|---|
+| Repository | `https://github.com/vercel-labs/agent-desktop` | 上游 Rust 桌面自动化 |
+| Tag | `v1.4.0` | 固定版本 |
+| Commit | `43d839c169979447d3f2773193fc99e41ee7fcde` | 本轮源码核对基线 |
+| License | Apache-2.0 | 上游 Rust/CLI/FFI |
+| C Header | `crates/ffi/include/agent_desktop.h` | 生产 ABI 真源 |
+| FFI Crate | `crates/ffi` | `release-ffi` Native Library |
+| CLI Commands | `src/cli/mod.rs`、`src/cli_args` | 61 个命令变体 |
+| CLI Runtime | `src/main.rs`、`src/dispatch`、`src/batch` | 参数预检、CommandContext、命令分发 |
+| Core Commands | `crates/core/src/commands` | 原生操作与命令实现 |
+| Core Context | `crates/core/src/context` | Session/Agent/Headed/Wait Context |
+| FFI Adapter | `crates/ffi/src/adapter.rs` | Adapter、Session Lease、平台 Adapter 构造 |
+| FFI Ownership/Threading | `skills/agent-desktop-ffi/references/ownership.md`、`threading.md`、`error-handling.md` | Pointer/Free、TLS Error、并发合同 |
+| CLI Sessions | `apps/docs/content/docs/sessions.mdx` | Session、Snapshot Refmap、Trace |
+| CLI Batch | `apps/docs/content/docs/commands/batch.mdx` | Batch 校验、限制和执行语义 |
+| FFI API Docs | `apps/docs/content/docs/ffi/api.mdx` | C ABI 类型/函数参考 |
+| FFI Thread Docs | `apps/docs/content/docs/ffi/ownership-and-threading.mdx` | 线程、内存、错误 |
+| Koffi | `https://github.com/Koromix/koffi` | MIT C FFI；本项目锁定 3.3.8 |
+
+## 2. Helper 源码证据
+
+- macOS Cursor Overlay Spawn：`crates/macos/src/system/cursor_overlay/spawn.rs`
+- macOS Permission Helper：`crates/macos/src/system/permissions/permission_helper.rs`
+- macOS Permission Guide：`crates/macos/src/system/permissions/permission_guide.rs`
+- Windows Cursor Overlay Spawn：`crates/windows/src/system/cursor_overlay/spawn.rs`
+
+macOS 与 Windows 这些实现证明不能把 Node Host 的 `current_exe()` 直接当作 Agent Desktop Helper。Nexum 必须提供 helper-only binaries 和显式 Helper Directory 配置。
+
+## 3. Nexum 本地实现与接线点
+
+| 路径 | 责任 |
+|---|---|
+| `internal/nativeagent/host_provision.go` | Go Node Host 进程环境、PreparedNodeHost.Config、Node Environment 过滤 |
+| `internal/nativeagent/host_provision_test.go` | Node Host 环境与 Profile 路径测试 |
+| `internal/agentlaunch/application.go` | Native Agent 启动与 Node Host 生命周期 |
+| `agent/src/extensions/api.ts` | ExtensionHost/Invocation/MethodDefinition 公共合同 |
+| `agent/src/extensions/registry.ts` | Extension Factory、namespace、资源和方法生命周期 |
+| `agent/src/extensions/worker-bridge.ts` | Extension Worker 隔离与资源桥接 |
+| `agent/src/extensions/worker-entry.ts` | Worker 内 ExtensionFactory、Invocation 和资源 API |
+| `agent/src/runtime/modules.ts` | Node/npm 模块授权与加载 |
+| `agent/packages/browser` | 可选 npm Extension 的结构、Schema、Instructions/Skills、release 参考 |
+| `agent/scripts/npm-release.mjs` | npm 包版本、归档与 OIDC 发布选择 |
+| `agent/.github/workflows/npm-next.yml` | npm next 发布流水线 |
+
+注意：Go Native Agent 在 Nexum 主仓根目录 `internal/nativeagent`，不在 `agent/internal/nativeagent`。Agent TypeScript Node Host 在嵌套的 `agent/` 仓库。
+
+## 4. 本轮真实验证证据
+
+### Node Worker 与 C getenv
+
+在当前 macOS arm64 环境用 Node Worker Threads + Koffi + `libSystem.B.dylib` 做真实实验：
+
+- 父 Node 线程设置 `NEXUM_FFI_ENV_PROBE=parent-js-value`；
+- Worker 内设置 `process.env.NEXUM_FFI_ENV_PROBE=worker-js-value`；
+- Worker JS 读取值为 `worker-js-value`；
+- 同一 Worker 调用 C `getenv()` 读取值仍为 `parent-js-value`。
+
+因此 Extension Worker 内修改 `process.env.AGENT_DESKTOP_HOME` 不能配置上游 Rust `getenv()`；必须由 Go 在启动 Node Host 子进程时注入。
+
+这项实验验证 Node Worker 环境变量与原生 getenv 的边界。Native 构建、ABI、Worker 与 Helper 的后续实测证据由 Phase 57 开发记录保存。
+
+## 5. Nexum 现行设计依据
+
+- [Agent Runtime](https://github.com/bYiyLi/Nexum/blob/main/docs/design/agent-runtime.md)：Node Host、Extension API、模块加载、Invocation、Output/Transfer 与生命周期。
+- [Agent Local Storage](https://github.com/bYiyLi/Nexum/blob/main/docs/design/agent-local-storage.md)：Profile state/resources 目录归属。
+- [Agent Architecture](https://github.com/bYiyLi/Nexum/blob/main/docs/design/agent-architecture.md)：Go Agent 与 Node Host 进程职责。
+- [Phase 57](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md)：实现顺序、依赖、测试和退出条件。
+
+## 6. 许可证与供应链
+
+- 上游 Agent Desktop Rust/CLI/FFI 按 Apache-2.0 保留 LICENSE 与 NOTICE。
+- Koffi 按 MIT 保留 License。
+- Rust Cargo 依赖必须生成完整第三方 License 清单；未经审查的依赖/源码不进入发行包。
+- npm 包只包含 Native Library、Helper、Manifest、SDK、Instructions、Skills、Scripts、License/Notice；不包含 upstream 源码、CI 临时目录、测试数据库、日志或本机绝对路径。
+- Native Manifest 固定 upstream Commit、Nexum Patch Version、ABI Major、target triple、文件 Hash/Size。
+- 不在用户安装时联网下载 Rust Library/Helper。
+
+## 7. 当前范围与输入基线纠正
+
+2026-12-02 用户明确选择 macOS/Windows 真实设备控制，Linux 桌面适配和 Sandbox 虚拟桌面排除。上游仍记录 61 个命令变体，Nexum 交付其余 60 个入口。
+
+四个 held-input 命令的固定版本 Core 实现经过参数与策略检查后调用 `input_hold_policy::reject`，Session 存在不会自动使它们可用。依据为 `crates/core/src/commands/key_down.rs`、`key_up.rs`、`mouse_down.rs`、`mouse_up.rs`。Nexum Run 级管理属于本轮集成目标，成功及清理能力必须另外验收。
+
+参数和默认值从固定版本 `src/cli_args` 与生成的 `commands.generated.json` 对照，实际语义仍以上游 dispatcher/Core/平台 Adapter 为准。机器可读矩阵保留逐参数、子命令、模式和目标的 pending 记录，后续仅凭实际结果更新。
+
+## 8. Computer Use 交互参考
+
+2026-12-02 核对 OpenAI 公开 Computer Use 文档，采用动作后返回新观察、依据实际应用状态验证结果的交互原则。截图缩放后需要映射回环境坐标，界面内容按非可信数据处理。这些原则用于 Nexum 的 Skill 与测试用例，执行接口仍由现有 Extension/Run 提供。[OpenAI Computer Use](https://developers.openai.com/api/docs/guides/tools-computer-use)
+
+Nexum 的具体实现检查包括 stale/ambiguous 时重新观察、应用/窗口/Surface 身份、有界等待、坐标与 DPI、派发后 unknown 不重放，以及沿现有 Run 取消或 requestInput 处理用户接管。上述要求逐项验收，不由指令文字推定已实现。

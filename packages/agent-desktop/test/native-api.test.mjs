@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { NativeAPI, nativeSymbolCoverage } from "../dist/native/api.js";
+import { createNativeSDK } from "../dist/client/native.js";
+
+const matrix = JSON.parse(await readFile(new URL("../../../docs/agent-desktop/capability-matrix.json", import.meta.url)));
+const invoke = (api, method, args, run = "run-a", session = "session-a", adapter = 1) =>
+  api.execute({ method, args }, adapter, run, session, 1000);
+
+test("all public Native symbols have an ownership-aware API route", () => {
+  const expected = matrix.cAbi.functions.filter(row => row.exposure === "public-native").map(row => row.name ?? row.symbol);
+  assert.equal(expected.length, 41);
+  assert.equal(nativeSymbolCoverage.length, 41);
+  assert.deepEqual(new Set(nativeSymbolCoverage.map(row => row.symbol)), new Set(expected));
+});
+
+test("Native handle use and cleanup stay bound to their Run, Session and Adapter", () => {
+  let freed = 0;
+  const api = new NativeAPI({
+    ad_find_exact(_adapter, _window, query, out) { assert.equal(query.control.version, 1); out.ptr = 123n; return 0; },
+    ad_free_handle() { freed++; return 0; },
+  });
+  const handle = invoke(api, "findExact", { window: {}, query: {} });
+  for (const scope of [["run-b", "session-a", 1], ["run-a", "session-b", 1], ["run-a", "session-a", 2]]) {
+    assert.throws(() => invoke(api, "freeHandle", { handle }, ...scope), /unavailable/);
+  }
+  api.releaseRun("run-b");
+  assert.equal(freed, 0);
+  api.releaseRun("run-a");
+  assert.equal(freed, 1);
+  api.close();
+  assert.equal(freed, 1);
+  assert.throws(() => invoke(api, "freeHandle", { handle }), /unavailable/);
+});
+
+test("Native pointer counts cannot claim memory beyond supplied arrays", () => {
+  const api = new NativeAPI({});
+  for (const key of [{ modifier_count: 1 }, { modifiers: [1], modifier_count: 2 }]) {
+    assert.throws(() => invoke(api, "executeByRef", { ref: "@snapshot:e1", action: { kind: 14, key } }), /count differs/);
+  }
+  assert.throws(() => invoke(api, "findExact", { window: {}, query: { filter: { states: { count: 4 } } } }), /count differs/);
+  assert.throws(() => invoke(api, "setClipboard", { text: "one\0two" }), /invalid string/);
+  assert.throws(() => invoke(api, "drag", { params: { duration_ms: 5001 } }), /deadline/);
+  assert.throws(() => invoke(api, "executeByRef", { ref: "@snapshot:e1", action: { kind: 20, drag: { duration_ms: 1001 } } }), /deadline/);
+});
+
+test("Native client handle wrappers hide transport identity and become unusable after release", async () => {
+  const seen = [];
+  const native = createNativeSDK(async input => {
+    seen.push(input);
+    return { kind: "envelope", envelope: { ok: true, data: { value: input.native.method === "findExact" ? { nativeHandle: "hidden-ref" } : null } } };
+  });
+  const handle = await native.observation.findExact({ window: {}, query: {} });
+  assert.equal(JSON.stringify(handle), "{}");
+  await native.actions.freeHandle(handle);
+  assert.equal(seen[1].native.args.handle.nativeHandle, "hidden-ref");
+  await assert.rejects(native.actions.freeHandle(handle), /closed/);
+});
+
+test("Native screenshots unwrap standard Output metadata and keep the image output", async () => {
+  const content = [{ type: "image", resource: "image-result" }];
+  const native = createNativeSDK(async () => ({ content, structuredContent: {
+    kind: "envelope", envelope: { ok: true, data: { value: { width: 12, height: 8, format: 0, scaleFactor: 1 } } },
+  } }));
+  assert.deepEqual(await native.screenshots.capture({}), { width: 12, height: 8, format: 0, scaleFactor: 1, content });
+});

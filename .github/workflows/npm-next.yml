@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      publish_agent_desktop:
+        description: Publish only Agent Desktop to next
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,11 +20,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  desktop-native:
     if: >-
-      github.repository == 'bYiyLi/NexumAgent' &&
+      github.repository == 'bYiyLi/NexumAgent' && github.event_name == 'workflow_dispatch' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/phase57-desktop') &&
+      inputs.publish_agent_desktop
+    uses: ./.github/workflows/agent-desktop-native.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: desktop-native
+    env:
+      NEXUM_RELEASE_AGENT_DESKTOP: ${{ inputs.publish_agent_desktop }}
+    if: >-
+      always() && github.repository == 'bYiyLi/NexumAgent' &&
+      (needs.desktop-native.result == 'success' ||
+       (needs.desktop-native.result == 'skipped' && !inputs.publish_agent_desktop)) &&
       ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+      (github.event_name == 'workflow_dispatch' &&
+       (github.ref == 'refs/heads/main' ||
+        (inputs.publish_agent_desktop && github.ref == 'refs/heads/codex/phase57-desktop'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -44,10 +65,27 @@ jobs:
       - name: Build SDK
         run: node scripts/build-extension-api.mjs
       - name: Build optional Browser and check its package
-        if: env.RELEASE_TAG == 'next'
+        if: env.RELEASE_TAG == 'next' && !inputs.publish_agent_desktop
         run: |
           pnpm --dir packages/browser install --ignore-workspace --frozen-lockfile
           pnpm --dir packages/browser check
+      - uses: actions/download-artifact@v4
+        if: inputs.publish_agent_desktop
+        with:
+          pattern: desktop-*
+          path: ${{ runner.temp }}/desktop-assets
+      - uses: actions/download-artifact@v4
+        if: inputs.publish_agent_desktop
+        with:
+          name: agent-desktop-skills
+          path: packages/agent-desktop/upstream-skills
+      - name: Assemble and verify the four-target Desktop package
+        if: inputs.publish_agent_desktop
+        run: |
+          pnpm --dir packages/agent-desktop install --ignore-workspace --frozen-lockfile
+          pnpm --dir packages/agent-desktop check
+          node packages/agent-desktop/tools/native-assets.mjs merge "$RUNNER_TEMP/desktop-assets"
+          node packages/agent-desktop/tools/native-assets.mjs verify
       - name: Verify selected npm release archives
         run: node scripts/npm-release.mjs verify
       - name: Verify no npm token is provided for OIDC

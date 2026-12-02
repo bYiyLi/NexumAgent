@@ -8,5 +8,6 @@ coverage/
 !.env.example
 .DS_Store
 native/
+!packages/agent-desktop/src/native/
 
 **/.tmp-*
