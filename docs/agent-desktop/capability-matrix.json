@@ -4214,6 +4214,12 @@
                   "caseIds": [
                     "windows.inventory.fixture"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.inventory.list-windows"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -4244,6 +4250,15 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "windows.inventory.fixture"
               }
+            },
+            {
+              "id": "dev.inventory.list-windows",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_inventory_get"
+              },
+              "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权"
             }
           ]
         }
@@ -4296,6 +4311,12 @@
                   "caseIds": [
                     "system.displays"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.inventory.list-displays"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -4326,6 +4347,15 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "system.displays"
               }
+            },
+            {
+              "id": "dev.inventory.list-displays",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_inventory_get"
+              },
+              "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权"
             }
           ]
         }
@@ -4399,6 +4429,12 @@
                   "caseIds": [
                     "apps.inventory.fixture"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.inventory.list-apps"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -4429,6 +4465,15 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "apps.inventory.fixture"
               }
+            },
+            {
+              "id": "dev.inventory.list-apps",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_inventory_get"
+              },
+              "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权"
             }
           ]
         }
@@ -5164,6 +5209,12 @@
                   "caseIds": [
                     "system.surfaces"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.inventory.list-surfaces-permission"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -5194,6 +5245,15 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "system.surfaces"
               }
+            },
+            {
+              "id": "dev.inventory.list-surfaces-permission",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_inventory_get"
+              },
+              "detail": "实际 PERM_DENIED/not_delivered 拒绝符合当前 AX denied；正向路径仍 blocked"
             }
           ]
         }
@@ -6483,6 +6543,12 @@
                   "caseIds": [
                     "system.permissions.readonly"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.inventory.permissions"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -6524,6 +6590,15 @@
                   }
                 }
               }
+            },
+            {
+              "id": "dev.inventory.permissions",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_inventory_get"
+              },
+              "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权"
             }
           ]
         }
@@ -6577,6 +6652,12 @@
                     "system.version",
                     "cli.parity.version"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.inventory.version"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -6615,6 +6696,15 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "cli.parity.version"
               }
+            },
+            {
+              "id": "dev.inventory.version",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_inventory_get"
+              },
+              "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权"
             }
           ]
         }
@@ -6698,6 +6788,14 @@
                   "caseIds": [
                     "batch.sequential"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.batch.read-only-three-sequential",
+                    "dev.batch.permission-preflight-stop",
+                    "dev.batch.permission-preflight-continue"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -6728,6 +6826,33 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "batch.sequential"
               }
+            },
+            {
+              "id": "dev.batch.read-only-three-sequential",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_inventory_get"
+              },
+              "detail": "version → status → list-displays 三项按序 completed，0 not_started，atomic=false，batch_retries=false"
+            },
+            {
+              "id": "dev.batch.permission-preflight-stop",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_batch_failure/value/stopOnError"
+              },
+              "detail": "stopOnError 在 batch_index=1/list-surfaces 权限预检阶段返回 PERM_DENIED/not_delivered，未把整批拒绝记成已运行部分条目"
+            },
+            {
+              "id": "dev.batch.permission-preflight-continue",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_batch_failure/value/continueOnError"
+              },
+              "detail": "continueOnError 同样在批执行前权限预检拒绝；不构成运行时 continue-on-error 全量验证"
             }
           ]
         }
@@ -6854,6 +6979,13 @@
                   "caseIds": [
                     "skills.list-get-path"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.inventory.skills",
+                    "dev.skill.macos-excluded-vm-content"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -6884,6 +7016,24 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "skills.list-get-path"
               }
+            },
+            {
+              "id": "dev.inventory.skills",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_inventory_get"
+              },
+              "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权"
+            },
+            {
+              "id": "dev.skill.macos-excluded-vm-content",
+              "status": "failed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_sdk_scope/value/macos/vmMentions"
+              },
+              "detail": "已安装 next.0 仍含已排除的 VM/Sandbox 指导；后继派生内容修复已本地验证，待后继源码 CI 与实际候选重建，尚未发布或安装修复"
             }
           ]
         }
@@ -7075,6 +7225,12 @@
                     "session.end",
                     "session.gc"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.overlay.own-session-config-lifecycle"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -7129,6 +7285,15 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "session.gc"
               }
+            },
+            {
+              "id": "dev.overlay.own-session-config-lifecycle",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_overlay_get"
+              },
+              "detail": "自有 Session start/enable/disable/end 成功，默认 Session 身份前后不变；rendered=false，仅为配置生命周期证据"
             }
           ]
         }
@@ -7408,6 +7573,12 @@
                     "overlay.helper-launch-exit",
                     "overlay.fixture-action"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.overlay.own-session-config-lifecycle"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -7472,6 +7643,15 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "overlay.fixture-action"
               }
+            },
+            {
+              "id": "dev.overlay.own-session-config-lifecycle",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_overlay_get"
+              },
+              "detail": "自有 Session start/enable/disable/end 成功，默认 Session 身份前后不变；rendered=false，仅为配置生命周期证据"
             }
           ]
         }
@@ -7600,6 +7780,12 @@
                     "trace.show",
                     "trace.export"
                   ]
+                },
+                {
+                  "record": "dev-independent-20261202",
+                  "caseIds": [
+                    "dev.trace.cross-context-restart-retention"
+                  ]
                 }
               ],
               "observedHeadlessResult": "passed"
@@ -7638,6 +7824,15 @@
                 "record": "mac-headless-final-20261202",
                 "caseId": "trace.export"
               }
+            },
+            {
+              "id": "dev.trace.cross-context-restart-retention",
+              "status": "passed",
+              "proof": {
+                "record": "dev-independent-20261202",
+                "jsonPointer": "/results/p57independent_trace_retention"
+              },
+              "detail": "原 Trace 资源跨 Context/Node 重启后仍可读取第 628–631/631 行"
             }
           ]
         }
@@ -8587,9 +8782,9 @@
         "agent-desktop helper: permission prompt/guide and cursor overlay"
       ],
       "ciVerification": {
-        "runId": 46848206371,
-        "jobId": 143345831844,
-        "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+        "runId": 46867509388,
+        "jobId": 143412669551,
+        "sourceCommit": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
         "conclusion": "success"
       }
     },
@@ -8603,9 +8798,9 @@
         "agent-desktop helper: permission prompt/guide and cursor overlay"
       ],
       "ciVerification": {
-        "runId": 46848206371,
-        "jobId": 143345831333,
-        "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+        "runId": 46867509388,
+        "jobId": 143412668968,
+        "sourceCommit": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
         "conclusion": "success"
       }
     },
@@ -8619,9 +8814,9 @@
         "agent-desktop.exe helper: cursor overlay"
       ],
       "ciVerification": {
-        "runId": 46848206371,
-        "jobId": 143345832016,
-        "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+        "runId": 46867509388,
+        "jobId": 143412669581,
+        "sourceCommit": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
         "conclusion": "success"
       }
     },
@@ -8635,9 +8830,9 @@
         "agent-desktop.exe helper: cursor overlay"
       ],
       "ciVerification": {
-        "runId": 46848206371,
-        "jobId": 143345831839,
-        "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+        "runId": 46867509388,
+        "jobId": 143412669342,
+        "sourceCommit": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
         "conclusion": "success"
       }
     }
@@ -8754,6 +8949,277 @@
       "rootCommit": "79a0338c8f460801216ea6bfafa4375f704878db",
       "agentCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
       "note": "与本机 mac-headless-final 98场景独立登记，权限拒绝不覆盖本机真实正向结果"
+    },
+    "dev-sdk-permissions-1917": {
+      "runId": "run_601672c41efc4723a16a5b2a569a4cfb",
+      "observedAt": "2026-12-02T11:19:36.337Z",
+      "status": "succeeded",
+      "permissions": {
+        "accessibility": "denied",
+        "automation": "unknown",
+        "screen_recording": "granted"
+      },
+      "note": "实际 Host 两次重启后仍 Accessibility denied；只请求核验的 Development 条目移除重加，尚未获用户回复"
+    },
+    "dev-native-window-png": {
+      "runId": "run_d9c1424c99ac433e7ea29a344bd53fb6",
+      "observedAt": "2026-12-02T11:19:36.151Z",
+      "status": "passed",
+      "mimeType": "image/png",
+      "width": 728,
+      "height": 660,
+      "size": 99225,
+      "sha256": "dfb6dd6677f7b3e9e1602ac2ac31ca86edb3bf9873309040bf2978a7e5ab3b5f",
+      "resourceId": "res_501a4769bda88cac48605c82bf86fd0c",
+      "note": "原生窗口截图及标准图片输出成功，未推定 AX 控制已获授权"
+    },
+    "dev-permission-preflight-parity": {
+      "runId": "run_8b2190cd9691603ba603411e284fead6",
+      "observedAt": "2026-12-02T11:25:28.428Z",
+      "runStatus": "succeeded",
+      "scope": "permission-only preflight comparison in the same Run",
+      "commandPermissions": {
+        "accessibility": "denied",
+        "screenRecording": "granted"
+      },
+      "nativeCheckPermissions": {
+        "legacyCode": -1,
+        "message": "Accessibility permission not granted",
+        "rawLegacyDisposition": {
+          "delivery": 0,
+          "retry": 0
+        },
+        "outerErrorCode": "DESKTOP_RUNTIME",
+        "outerDisposition": {
+          "delivery": "unknown",
+          "retry": "never"
+        }
+      },
+      "conclusionsAgree": true,
+      "controlActionDispatched": false,
+      "causeAttribution": "not established as cache; both current preflight paths report the same denial",
+      "deliveryInterpretation": "outer generic unknown is retained as returned metadata and does not establish an unknown-effect control action"
+    },
+    "dev-independent-20261202": {
+      "file": "nexum-phase57-dev-independent-evidence-20261202.json",
+      "sha256": "bae32298ebfbf84f4b336a98113943cb02e0143ecf8e975ff90ca7c27f67c023",
+      "scope": "Actual Nexum Dev MCP/SDK only, fixture metadata and own Session; no physical input, OS permission changes, restart, clipboard or user-app screenshots.",
+      "packageVersion": "0.0.1-next.0",
+      "rawGroupCount": 20,
+      "contextClosed": true,
+      "scenarios": [
+        {
+          "id": "dev.inventory.version",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_inventory_get"
+          },
+          "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+          "commands": [
+            "version"
+          ]
+        },
+        {
+          "id": "dev.inventory.list-apps",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_inventory_get"
+          },
+          "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+          "commands": [
+            "list-apps"
+          ]
+        },
+        {
+          "id": "dev.inventory.list-windows",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_inventory_get"
+          },
+          "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+          "commands": [
+            "list-windows"
+          ]
+        },
+        {
+          "id": "dev.inventory.list-displays",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_inventory_get"
+          },
+          "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+          "commands": [
+            "list-displays"
+          ]
+        },
+        {
+          "id": "dev.inventory.permissions",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_inventory_get"
+          },
+          "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+          "commands": [
+            "permissions"
+          ]
+        },
+        {
+          "id": "dev.inventory.skills",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_inventory_get"
+          },
+          "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+          "commands": [
+            "skills"
+          ]
+        },
+        {
+          "id": "dev.inventory.list-surfaces-permission",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_inventory_get"
+          },
+          "detail": "实际 PERM_DENIED/not_delivered 拒绝符合当前 AX denied；正向路径仍 blocked",
+          "commands": [
+            "list-surfaces"
+          ]
+        },
+        {
+          "id": "dev.batch.read-only-three-sequential",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_inventory_get"
+          },
+          "detail": "version → status → list-displays 三项按序 completed，0 not_started，atomic=false，batch_retries=false",
+          "commands": [
+            "batch"
+          ]
+        },
+        {
+          "id": "dev.batch.permission-preflight-stop",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_batch_failure/value/stopOnError"
+          },
+          "detail": "stopOnError 在 batch_index=1/list-surfaces 权限预检阶段返回 PERM_DENIED/not_delivered，未把整批拒绝记成已运行部分条目",
+          "commands": [
+            "batch"
+          ]
+        },
+        {
+          "id": "dev.batch.permission-preflight-continue",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_batch_failure/value/continueOnError"
+          },
+          "detail": "continueOnError 同样在批执行前权限预检拒绝；不构成运行时 continue-on-error 全量验证",
+          "commands": [
+            "batch"
+          ]
+        },
+        {
+          "id": "dev.native.version",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_native_inventory_get"
+          },
+          "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+        },
+        {
+          "id": "dev.native.listDisplays",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_native_inventory_get"
+          },
+          "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+        },
+        {
+          "id": "dev.native.listWindowsExact",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_native_inventory_get"
+          },
+          "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+        },
+        {
+          "id": "dev.native.run-normal-cleanup",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_native_inventory_get"
+          },
+          "detail": "Run succeeded；desktop-run status=closed，cleanup.closed=1，unconfirmed=[]"
+        },
+        {
+          "id": "dev.native.registered-scope-cancel-cleanup",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_cancel_final"
+          },
+          "detail": "Native Version 先执行成功，之后 runtime.sleep 期间取消；desktop-run closed，cleanup.closed=1/unconfirmed=[]，不构成 Native 在途取消"
+        },
+        {
+          "id": "dev.overlay.own-session-config-lifecycle",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_overlay_get"
+          },
+          "detail": "自有 Session start/enable/disable/end 成功，默认 Session 身份前后不变；rendered=false，仅为配置生命周期证据",
+          "commands": [
+            "session",
+            "cursor-overlay"
+          ]
+        },
+        {
+          "id": "dev.trace.cross-context-restart-retention",
+          "status": "passed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_trace_retention"
+          },
+          "detail": "原 Trace 资源跨 Context/Node 重启后仍可读取第 628–631/631 行",
+          "commands": [
+            "trace"
+          ]
+        },
+        {
+          "id": "dev.cli.same-host-parity",
+          "status": "blocked",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_cli_get"
+          },
+          "detail": "sh.exec path_not_allowed，未绕过平台路径授权，未形成该 Dev Host 的 CLI 对照证据"
+        },
+        {
+          "id": "dev.skill.macos-excluded-vm-content",
+          "status": "failed",
+          "proof": {
+            "record": "dev-independent-20261202",
+            "jsonPointer": "/results/p57independent_sdk_scope/value/macos/vmMentions"
+          },
+          "detail": "已安装 next.0 仍含已排除的 VM/Sandbox 指导；四文件派生/Notice 修复、五项回归及四份真实资源已本地验证，待后继源码 CI 与实际候选重建，尚未发布或安装修复",
+          "commands": [
+            "skills"
+          ]
+        }
+      ]
     }
   },
   "nativeAcceptance": [
@@ -9442,23 +9908,68 @@
         "record": "mac-headless-final-20261202",
         "caseId": "native.fixture-lifecycle"
       }
+    },
+    {
+      "id": "dev.native.version",
+      "status": "passed",
+      "proof": {
+        "record": "dev-independent-20261202",
+        "jsonPointer": "/results/p57independent_native_inventory_get"
+      },
+      "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+    },
+    {
+      "id": "dev.native.listDisplays",
+      "status": "passed",
+      "proof": {
+        "record": "dev-independent-20261202",
+        "jsonPointer": "/results/p57independent_native_inventory_get"
+      },
+      "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+    },
+    {
+      "id": "dev.native.listWindowsExact",
+      "status": "passed",
+      "proof": {
+        "record": "dev-independent-20261202",
+        "jsonPointer": "/results/p57independent_native_inventory_get"
+      },
+      "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+    },
+    {
+      "id": "dev.native.run-normal-cleanup",
+      "status": "passed",
+      "proof": {
+        "record": "dev-independent-20261202",
+        "jsonPointer": "/results/p57independent_native_inventory_get"
+      },
+      "detail": "Run succeeded；desktop-run status=closed，cleanup.closed=1，unconfirmed=[]"
+    },
+    {
+      "id": "dev.native.registered-scope-cancel-cleanup",
+      "status": "passed",
+      "proof": {
+        "record": "dev-independent-20261202",
+        "jsonPointer": "/results/p57independent_cancel_final"
+      },
+      "detail": "Native Version 先执行成功，之后 runtime.sleep 期间取消；desktop-run closed，cleanup.closed=1/unconfirmed=[]，不构成 Native 在途取消"
     }
   ],
   "ciVerification": {
-    "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
-    "runId": 46848206371,
-    "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46848206371",
+    "sourceCommit": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
+    "runId": 46867509388,
+    "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46867509388",
     "status": "completed",
     "conclusion": "success",
-    "nativeApiUnitTests": 8,
+    "nativeApiUnitTests": 11,
     "targets": {
       "darwin-x64": {
-        "jobId": 143345831333,
+        "jobId": 143412668968,
         "status": "completed",
         "conclusion": "success",
         "package": {
-          "total": 23,
-          "passed": 22,
+          "total": 26,
+          "passed": 25,
           "failed": 0,
           "skipped": 1
         },
@@ -9471,12 +9982,12 @@
         "defaultCursorRegression": "passed"
       },
       "win32-x64": {
-        "jobId": 143345831839,
+        "jobId": 143412669342,
         "status": "completed",
         "conclusion": "success",
         "package": {
-          "total": 23,
-          "passed": 23,
+          "total": 26,
+          "passed": 26,
           "failed": 0,
           "skipped": 0
         },
@@ -9489,12 +10000,12 @@
         "defaultCursorRegression": "passed"
       },
       "win32-arm64": {
-        "jobId": 143345832016,
+        "jobId": 143412669581,
         "status": "completed",
         "conclusion": "success",
         "package": {
-          "total": 23,
-          "passed": 23,
+          "total": 26,
+          "passed": 26,
           "failed": 0,
           "skipped": 0
         },
@@ -9507,12 +10018,12 @@
         "defaultCursorRegression": "passed"
       },
       "darwin-arm64": {
-        "jobId": 143345831844,
+        "jobId": 143412669551,
         "status": "completed",
         "conclusion": "success",
         "package": {
-          "total": 23,
-          "passed": 22,
+          "total": 26,
+          "passed": 25,
           "failed": 0,
           "skipped": 1
         },
@@ -9525,18 +10036,24 @@
         "defaultCursorRegression": "passed"
       }
     },
-    "scope": "构建、符号/布局与真实原生生命周期等 runner 检查，真实用户桌面保持逐命令 acceptance 状态"
+    "scope": "构建、符号/布局与真实原生生命周期等 runner 检查，真实用户桌面保持逐命令 acceptance 状态",
+    "recordRole": "historical successful b87 native CI before Trace P1 and Skills followup fixes",
+    "nativeApiUnitTestsScope": "actual b87 source has 11 tests; earlier recorded 8 belongs to an older source subset"
   },
   "deliveryStatus": {
     "phase": "in_progress",
     "macDesktop": "partial",
     "windowsDesktop": "deferred",
-    "fourTargetCi": "passed",
+    "fourTargetCi": "successor-source-ci-pending",
     "npmNext": "published-latest-cleanup-pending",
     "devLifecycle": "partial",
-    "chatgptAcceptance": "blocked-live-host-os-permissions",
+    "chatgptAcceptance": "blocked-live-host-accessibility-permission",
     "fourTargetPack": "prepared",
-    "devCloudNative": "deployed-verified"
+    "devCloudNative": "deployed-verified",
+    "nextCandidate": "local-full-checks-passed-await-successor-source-ci-and-actual-rebuild",
+    "lastPassedFourTargetCi": "2ff01947babb232b3aab85d64528ce849fd73d1e",
+    "genericCi": "historical-2ff-mac-intel-test-race-failure-successor-gate-pending",
+    "bundledSkills": "implemented-local-verified-successor-package-pending"
   },
   "defaultSession": {
     "cursor": true,
@@ -9601,34 +10118,35 @@
     }
   },
   "genericCiVerification": {
-    "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
-    "runId": 46848206355,
-    "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46848206355",
+    "sourceCommit": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
+    "runId": 46867509591,
+    "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46867509591",
     "status": "completed",
     "conclusion": "success",
     "jobs": {
       "windows-2025": {
-        "jobId": 143345830867,
+        "jobId": 143412669829,
         "total": 704,
         "passed": 675,
         "failed": 0,
         "skipped": 29
       },
       "ubuntu-24.04": {
-        "jobId": 143345831349,
+        "jobId": 143412669433,
         "total": 702,
         "passed": 673,
         "failed": 0,
         "skipped": 29
       },
       "macos-15-intel": {
-        "jobId": 143345831373,
+        "jobId": 143412670191,
         "total": 702,
         "passed": 673,
         "failed": 0,
         "skipped": 29
       }
-    }
+    },
+    "recordRole": "last completed successful generic CI, before committed Trace P1 fix"
   },
   "sourceBinding": {
     "rootCommit": "79a0338c8f460801216ea6bfafa4375f704878db",
@@ -9723,12 +10241,31 @@
     "onlyNext": false,
     "latestCleanup": {
       "status": "pending",
-      "reason": "首次包发布后的 latest 标签仍存在；CLI challenge 在临时轮询 GET 修复后过期，后续清理结果待回读"
+      "reason": "公开 next.0 后 latest 标签仍指向 next.0；后续清理结果待回读"
     },
     "proof": {
       "file": "verified.json",
       "sha256": "0e135eab65dc5521574eba8bf4454f36d1ae8e62c2c9d940d90bd6dc04c50d8e"
-    }
+    },
+    "registryMetadataModifiedAt": "2026-12-02T10:03:37.860Z",
+    "publishedVersions": [
+      {
+        "version": "0.0.0-stage",
+        "publishedAt": "2026-12-02T10:00:58.146Z",
+        "fileCount": 2,
+        "unpackedSize": 346,
+        "role": "staging placeholder",
+        "desktopAcceptanceArtifact": false
+      },
+      {
+        "version": "0.0.1-next.0",
+        "publishedAt": "2026-12-02T10:03:37.578Z",
+        "fileCount": 60,
+        "role": "complete four-target desktop artifact",
+        "desktopAcceptanceArtifact": true
+      }
+    ],
+    "stageModification": "not performed; deletion/deprecation not authorized"
   },
   "devMaintenance": {
     "profile": "development",
@@ -9767,7 +10304,7 @@
     "permissions": {
       "accessibility": "denied",
       "automation": "unknown",
-      "screen_recording": "denied"
+      "screen_recording": "granted"
     },
     "proof": {
       "file": "nexum-phase57-dev-sdk-evidence-20261202.json",
@@ -9865,8 +10402,775 @@
     "osGuide": {
       "authorized": true,
       "runId": "run_9266d0b69b9206fcba9ef6e15bdcb1f8",
-      "state": "started-waiting-user-os-password",
-      "positiveDesktopAcceptance": "blocked"
+      "state": "rechecked-accessibility-still-denied",
+      "positiveDesktopAcceptance": "blocked",
+      "screenRecording": "granted",
+      "accessibility": "denied",
+      "restartsBeforeRecheck": 2,
+      "accessibilityEntry": {
+        "position": 1,
+        "enabled": true,
+        "profile": "development",
+        "binaryRelativeToProfile": "bin/nexum-agent",
+        "exactPathMatched": true,
+        "observation": "CUA readback by executing agent"
+      },
+      "requestedEntryReAdd": {
+        "scope": "only the verified Development nexum-agent entry",
+        "approval": "pending-user-reply",
+        "removed": false,
+        "reAdded": false
+      }
+    },
+    "initialPermissions": {
+      "accessibility": "denied",
+      "automation": "unknown",
+      "screen_recording": "denied"
+    },
+    "currentPermissions": {
+      "accessibility": "denied",
+      "automation": "unknown",
+      "screen_recording": "granted"
+    },
+    "permissionsObservedAt": "2026-12-02T11:19:36.337Z",
+    "permissionsProof": {
+      "runId": "run_601672c41efc4723a16a5b2a569a4cfb",
+      "runStatus": "succeeded",
+      "command": "permissions",
+      "observation": "retained Run result readback"
+    },
+    "screenshotDelivery": {
+      "status": "passed",
+      "entrypoint": "native window screenshot",
+      "runId": "run_d9c1424c99ac433e7ea29a344bd53fb6",
+      "runStatus": "succeeded",
+      "observedAt": "2026-12-02T11:19:36.151Z",
+      "mimeType": "image/png",
+      "width": 728,
+      "height": 660,
+      "size": 99225,
+      "sha256": "dfb6dd6677f7b3e9e1602ac2ac31ca86edb3bf9873309040bf2978a7e5ab3b5f",
+      "resourceId": "res_501a4769bda88cac48605c82bf86fd0c",
+      "proof": "retained Run value and image Output metadata"
+    },
+    "typedNativeFacade": {
+      "status": "fixed-in-uninstalled-candidate",
+      "sourceCommit": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
+      "candidateVersion": "0.0.1-next.1",
+      "fix": "Host Output wrapper unwrapping",
+      "liveVerification": "pending"
+    },
+    "nodeHostPidObservation": "initial post-install SDK receipt; latest permission-only Runs do not reverify the current PID",
+    "permissionPreflightParity": {
+      "runId": "run_8b2190cd9691603ba603411e284fead6",
+      "observedAt": "2026-12-02T11:25:28.428Z",
+      "runStatus": "succeeded",
+      "scope": "permission-only preflight comparison in the same Run",
+      "commandPermissions": {
+        "accessibility": "denied",
+        "screenRecording": "granted"
+      },
+      "nativeCheckPermissions": {
+        "legacyCode": -1,
+        "message": "Accessibility permission not granted",
+        "rawLegacyDisposition": {
+          "delivery": 0,
+          "retry": 0
+        },
+        "outerErrorCode": "DESKTOP_RUNTIME",
+        "outerDisposition": {
+          "delivery": "unknown",
+          "retry": "never"
+        }
+      },
+      "conclusionsAgree": true,
+      "controlActionDispatched": false,
+      "causeAttribution": "not established as cache; both current preflight paths report the same denial",
+      "deliveryInterpretation": "outer generic unknown is retained as returned metadata and does not establish an unknown-effect control action"
+    }
+  },
+  "deployedSourceCi": {
+    "agentCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+    "nativeCiRunId": 46848206371,
+    "genericCiRunId": 46848206355,
+    "conclusion": "success"
+  },
+  "nextCandidateVerification": {
+    "state": "invalidated-do-not-publish",
+    "package": "@nexum-hub/agent-desktop",
+    "version": "0.0.1-next.1",
+    "distTag": "next",
+    "sourceCommit": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
+    "sourceTree": "c309ca788be7ba15e9d7c50c05c2b370dac98d9b",
+    "sourceMode": "git archive into isolated temporary directory",
+    "verifiedAt": "2026-12-02T11:16:36.494145+00:00",
+    "nativeCi": {
+      "run": 46867509388,
+      "conclusion": "success",
+      "jobCount": 4
+    },
+    "genericCi": {
+      "run": 46867509591,
+      "conclusion": "success",
+      "jobCount": 3
+    },
+    "desktopTests": {
+      "total": 26,
+      "pass": 25,
+      "fail": 0,
+      "skipped": 1,
+      "skipReason": "Windows native ACL test on macOS"
+    },
+    "node": "24.22.1",
+    "koffi": "3.3.8",
+    "ffiAbiMajor": 7,
+    "ffiPatchVersion": 1,
+    "filename": "nexum-hub-agent-desktop-0.0.1-next.1.tgz",
+    "size": 12179605,
+    "unpackedSize": 27965922,
+    "sha256": "5b6bc2bd7284c23c11224a1db1c5d64db3cb2a50e5a8cae1999951f205d45687",
+    "integrity": "sha512-AT+ewAhet/9R94YQjVfMQUlROvznAPs4jV2f94SF02eluFuj9DvSqgKdafkovjj/ut+ILpoXxiB//Lle2K6rPw==",
+    "fileCount": 60,
+    "nativeCount": 9,
+    "published": false,
+    "installed": false,
+    "fix": "typed Native facade correctly unwraps Host Output results",
+    "proof": {
+      "file": "candidate-receipt.json",
+      "sha256": "52473b3b3fdf97f1548e6f85e1668de6147c1ab45cd489ad3890e9dbd7885dca"
+    },
+    "publishable": false,
+    "invalidation": {
+      "reason": "Trace P1 minimal fix changes three files after frozen b87 tarball",
+      "sourceCommit": "2ff01947babb232b3aab85d64528ce849fd73d1e",
+      "newCommitRequired": false,
+      "newCiRequired": true,
+      "rebuildRequired": true,
+      "desktopCheck": {
+        "total": 27,
+        "passed": 26,
+        "failed": 0,
+        "skipped": 1,
+        "skipReason": "Windows-only test on macOS"
+      },
+      "hostTargetedCheck": {
+        "total": 3,
+        "passed": 3,
+        "failed": 0
+      },
+      "fullAgentCheck": {
+        "file": "verification-receipt.json",
+        "sha256": "af460f558bb5d7a3ef274ba72ce8d0ac188f7287f647f572e65e2e43e10a2757",
+        "snapshotContentSha256": "59acd265af1b2784e93d9ac18ccd3474dc059966ea46f8b12a4f6c75e4d9fd80",
+        "snapshotSource": "fixed b87 archive plus the three recorded trace-fix files",
+        "verifiedAt": "2026-12-02T11:26:36.097757+00:00",
+        "command": "pnpm check",
+        "exitCode": 0,
+        "node": "24.22.1",
+        "sourceFilesUnchangedAfterCheck": true,
+        "total": 703,
+        "passed": 674,
+        "failed": 0,
+        "skipped": 29,
+        "logFile": "agent-pnpm-check.log",
+        "logSha256": "89f7741af8a708ba9c28ba065b9ec08f7d1c6d48ca1e2f331e1bac8ff626a8e5"
+      },
+      "newCommitPushed": true,
+      "ci": {
+        "sourceCommit": "2ff01947babb232b3aab85d64528ce849fd73d1e",
+        "native": {
+          "runId": 46871469531,
+          "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46871469531",
+          "status": "completed",
+          "conclusion": "success",
+          "targets": {
+            "win32-arm64": {
+              "jobId": 143426460991,
+              "status": "completed",
+              "conclusion": "success"
+            },
+            "darwin-arm64": {
+              "jobId": 143426461464,
+              "status": "completed",
+              "conclusion": "success"
+            },
+            "win32-x64": {
+              "jobId": 143426461659,
+              "status": "completed",
+              "conclusion": "success"
+            },
+            "darwin-x64": {
+              "jobId": 143426461845,
+              "status": "completed",
+              "conclusion": "success"
+            }
+          }
+        },
+        "generic": {
+          "runId": 46871469536,
+          "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46871469536",
+          "status": "completed",
+          "conclusion": "failure",
+          "jobs": {
+            "macos-15-intel": {
+              "jobId": 143426466097,
+              "status": "completed",
+              "conclusion": "failure",
+              "total": 703,
+              "passed": 673,
+              "failed": 1,
+              "skipped": 29,
+              "failure": {
+                "test": "an invalid isolated method contract is rejected before publication and its real factory is disposed",
+                "testFile": "test/registry.test.mjs",
+                "testLine": 1347,
+                "assertionLine": 1364,
+                "code": "ENOENT",
+                "file": "disposed-invalid-schema.txt",
+                "cause": "causally reproduced test race: prepare may reject while cleanup is still stopping after cleanupTimeoutMs=25; immediate marker read can precede actual Worker dispose completion",
+                "remediation": "target test awaits the Promise from Registry-requested real Worker dispose before retaining the original marker assertion; no production cleanup change"
+              }
+            },
+            "ubuntu-24.04": {
+              "jobId": 143426466322,
+              "status": "completed",
+              "conclusion": "success",
+              "total": 703,
+              "passed": 674,
+              "failed": 0,
+              "skipped": 29
+            },
+            "windows-2025": {
+              "jobId": 143426466637,
+              "status": "completed",
+              "conclusion": "success",
+              "total": 705,
+              "passed": 676,
+              "failed": 0,
+              "skipped": 29
+            }
+          }
+        },
+        "acceptance": "Historical 2ff Native CI passed all four targets; Generic CI Mac Intel failure retained. Five-file followup requires successor-source CI and regenerated Skills package.",
+        "recordRole": "historical CI of committed Trace P1 source 2ff01947; successor-source gate is tracked in followupFixes"
+      },
+      "rebuildStatus": "awaiting successor-source CI and actual candidate rebuild; previous archive remains invalidated"
+    }
+  },
+  "traceFix": {
+    "status": "trace-fix-committed-ci-test-race-reproduced-successor-gate-pending",
+    "changedFileCount": 3,
+    "sourceBase": "b87a593a66709ac1e7687cc7ac079a30b21bbc0c",
+    "sourceCommit": "2ff01947babb232b3aab85d64528ce849fd73d1e",
+    "ci": "historical native four-target pass and generic Mac Intel test-race failure; successor source CI required",
+    "checks": {
+      "total": 27,
+      "passed": 26,
+      "failed": 0,
+      "skipped": 1,
+      "skipReason": "Windows-only test on macOS"
+    },
+    "hostTargetedCheck": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "fullAgentCheck": {
+      "file": "verification-receipt.json",
+      "sha256": "af460f558bb5d7a3ef274ba72ce8d0ac188f7287f647f572e65e2e43e10a2757",
+      "snapshotContentSha256": "59acd265af1b2784e93d9ac18ccd3474dc059966ea46f8b12a4f6c75e4d9fd80",
+      "snapshotSource": "fixed b87 archive plus the three recorded trace-fix files",
+      "verifiedAt": "2026-12-02T11:26:36.097757+00:00",
+      "command": "pnpm check",
+      "exitCode": 0,
+      "node": "24.22.1",
+      "sourceFilesUnchangedAfterCheck": true,
+      "total": 703,
+      "passed": 674,
+      "failed": 0,
+      "skipped": 29,
+      "logFile": "agent-pnpm-check.log",
+      "logSha256": "89f7741af8a708ba9c28ba065b9ec08f7d1c6d48ca1e2f331e1bac8ff626a8e5"
+    },
+    "committed": true,
+    "pushed": true,
+    "remoteCommitVerified": true,
+    "nativeApiUnitTests": 12
+  },
+  "devIndependentVerification": {
+    "state": "partial",
+    "date": "2026-12-02",
+    "packageVersion": "0.0.1-next.0",
+    "rawGroupCount": 20,
+    "proof": {
+      "file": "nexum-phase57-dev-independent-evidence-20261202.json",
+      "sha256": "bae32298ebfbf84f4b336a98113943cb02e0143ecf8e975ff90ca7c27f67c023"
+    },
+    "scope": "Actual Nexum Dev MCP/SDK only, fixture metadata and own Session; no physical input, OS permission changes, restart, clipboard or user-app screenshots.",
+    "contextClosed": true,
+    "agentConfirmed": true,
+    "inventoryRunId": "run_e868b30c066d34480d011908a2fabb0b",
+    "nativeRunId": "run_7fab298d8322576a8299d47543465109",
+    "nativeRunCleanup": {
+      "runStatus": "succeeded",
+      "kind": "desktop-run",
+      "resourceStatus": "closed",
+      "closed": 1,
+      "unconfirmed": []
+    },
+    "cancelRunId": "run_b7f05c4bedcdf8568a5d386bfdfdc2eb",
+    "cancelCleanup": {
+      "runStatus": "cancelled",
+      "nativeCallCompletedBeforeCancel": true,
+      "cancelDuring": "runtime.sleep after successful Native Version",
+      "kind": "desktop-run",
+      "resourceStatus": "closed",
+      "closed": 1,
+      "unconfirmed": [],
+      "nativeInFlightCancellation": "not verified"
+    },
+    "overlay": {
+      "runId": "run_602a7e7edf9ca8ba24b310abe2f5bf0b",
+      "configLifecycle": "passed",
+      "rendered": false,
+      "visualAcceptance": false,
+      "defaultSessionUnchanged": true,
+      "helperObservation": "Existing helper was preserved. No helper attributed to this config-only Session remained."
+    },
+    "traceRetention": {
+      "runId": "run_24a695bccbdd485555adb3e3b45207d5",
+      "resourceId": "res_2323084c92aaa3f2be1bd42d0dbe1ad5",
+      "readLines": [
+        628,
+        631
+      ],
+      "totalLines": 631,
+      "crossContextAndNodeRestart": "passed"
+    },
+    "cliParity": {
+      "status": "blocked",
+      "runId": "run_7dcbffa505fd3069bcee3f412d703eb6",
+      "code": "permission_denied",
+      "reason": "path_not_allowed"
+    },
+    "scenarios": [
+      {
+        "id": "dev.inventory.version",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_inventory_get"
+        },
+        "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+        "commands": [
+          "version"
+        ]
+      },
+      {
+        "id": "dev.inventory.list-apps",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_inventory_get"
+        },
+        "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+        "commands": [
+          "list-apps"
+        ]
+      },
+      {
+        "id": "dev.inventory.list-windows",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_inventory_get"
+        },
+        "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+        "commands": [
+          "list-windows"
+        ]
+      },
+      {
+        "id": "dev.inventory.list-displays",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_inventory_get"
+        },
+        "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+        "commands": [
+          "list-displays"
+        ]
+      },
+      {
+        "id": "dev.inventory.permissions",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_inventory_get"
+        },
+        "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+        "commands": [
+          "permissions"
+        ]
+      },
+      {
+        "id": "dev.inventory.skills",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_inventory_get"
+        },
+        "detail": "非 AX 清单、权限或发现读取成功；不代表 AX 控制已获授权",
+        "commands": [
+          "skills"
+        ]
+      },
+      {
+        "id": "dev.inventory.list-surfaces-permission",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_inventory_get"
+        },
+        "detail": "实际 PERM_DENIED/not_delivered 拒绝符合当前 AX denied；正向路径仍 blocked",
+        "commands": [
+          "list-surfaces"
+        ]
+      },
+      {
+        "id": "dev.batch.read-only-three-sequential",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_inventory_get"
+        },
+        "detail": "version → status → list-displays 三项按序 completed，0 not_started，atomic=false，batch_retries=false",
+        "commands": [
+          "batch"
+        ]
+      },
+      {
+        "id": "dev.batch.permission-preflight-stop",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_batch_failure/value/stopOnError"
+        },
+        "detail": "stopOnError 在 batch_index=1/list-surfaces 权限预检阶段返回 PERM_DENIED/not_delivered，未把整批拒绝记成已运行部分条目",
+        "commands": [
+          "batch"
+        ]
+      },
+      {
+        "id": "dev.batch.permission-preflight-continue",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_batch_failure/value/continueOnError"
+        },
+        "detail": "continueOnError 同样在批执行前权限预检拒绝；不构成运行时 continue-on-error 全量验证",
+        "commands": [
+          "batch"
+        ]
+      },
+      {
+        "id": "dev.native.version",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_native_inventory_get"
+        },
+        "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+      },
+      {
+        "id": "dev.native.listDisplays",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_native_inventory_get"
+        },
+        "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+      },
+      {
+        "id": "dev.native.listWindowsExact",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_native_inventory_get"
+        },
+        "detail": "通过 native command route 回读原始 envelope；已安装 next.0 typed facade wrapper 回归仍待新包安装"
+      },
+      {
+        "id": "dev.native.run-normal-cleanup",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_native_inventory_get"
+        },
+        "detail": "Run succeeded；desktop-run status=closed，cleanup.closed=1，unconfirmed=[]"
+      },
+      {
+        "id": "dev.native.registered-scope-cancel-cleanup",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_cancel_final"
+        },
+        "detail": "Native Version 先执行成功，之后 runtime.sleep 期间取消；desktop-run closed，cleanup.closed=1/unconfirmed=[]，不构成 Native 在途取消"
+      },
+      {
+        "id": "dev.overlay.own-session-config-lifecycle",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_overlay_get"
+        },
+        "detail": "自有 Session start/enable/disable/end 成功，默认 Session 身份前后不变；rendered=false，仅为配置生命周期证据",
+        "commands": [
+          "session",
+          "cursor-overlay"
+        ]
+      },
+      {
+        "id": "dev.trace.cross-context-restart-retention",
+        "status": "passed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_trace_retention"
+        },
+        "detail": "原 Trace 资源跨 Context/Node 重启后仍可读取第 628–631/631 行",
+        "commands": [
+          "trace"
+        ]
+      },
+      {
+        "id": "dev.cli.same-host-parity",
+        "status": "blocked",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_cli_get"
+        },
+        "detail": "sh.exec path_not_allowed，未绕过平台路径授权，未形成该 Dev Host 的 CLI 对照证据"
+      },
+      {
+        "id": "dev.skill.macos-excluded-vm-content",
+        "status": "failed",
+        "proof": {
+          "record": "dev-independent-20261202",
+          "jsonPointer": "/results/p57independent_sdk_scope/value/macos/vmMentions"
+        },
+        "detail": "已安装 next.0 仍含已排除的 VM/Sandbox 指导；四文件派生/Notice 修复、五项回归及四份真实资源已本地验证，待后继源码 CI 与实际候选重建，尚未发布或安装修复",
+        "commands": [
+          "skills"
+        ]
+      }
+    ]
+  },
+  "devBundledSkillScope": {
+    "status": "failed-current-package-scope",
+    "packageVersion": "0.0.1-next.0",
+    "skill": "agent-desktop-macos",
+    "proof": {
+      "record": "dev-independent-20261202",
+      "jsonPointer": "/results/p57independent_sdk_scope/value/macos/vmMentions"
+    },
+    "finding": "VM/Sandbox setup and troubleshooting guidance remained in the bundled macOS Skill, although sandbox command is excluded",
+    "publicCommandCount": 60,
+    "sandboxExposed": false,
+    "remediation": "implemented in four persistent packaging/derivation/Notice files; five regressions and four actual derived resources verified; await successor-source CI and rebuilt package",
+    "publishedFix": false,
+    "installedFix": false,
+    "sourceFixState": "implemented-local-verified"
+  },
+  "traceFixSourceCi": {
+    "sourceCommit": "2ff01947babb232b3aab85d64528ce849fd73d1e",
+    "native": {
+      "runId": 46871469531,
+      "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46871469531",
+      "status": "completed",
+      "conclusion": "success",
+      "targets": {
+        "win32-arm64": {
+          "jobId": 143426460991,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        "darwin-arm64": {
+          "jobId": 143426461464,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        "win32-x64": {
+          "jobId": 143426461659,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        "darwin-x64": {
+          "jobId": 143426461845,
+          "status": "completed",
+          "conclusion": "success"
+        }
+      }
+    },
+    "generic": {
+      "runId": 46871469536,
+      "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46871469536",
+      "status": "completed",
+      "conclusion": "failure",
+      "jobs": {
+        "macos-15-intel": {
+          "jobId": 143426466097,
+          "status": "completed",
+          "conclusion": "failure",
+          "total": 703,
+          "passed": 673,
+          "failed": 1,
+          "skipped": 29,
+          "failure": {
+            "test": "an invalid isolated method contract is rejected before publication and its real factory is disposed",
+            "testFile": "test/registry.test.mjs",
+            "testLine": 1347,
+            "assertionLine": 1364,
+            "code": "ENOENT",
+            "file": "disposed-invalid-schema.txt",
+            "cause": "causally reproduced test race: prepare may reject while cleanup is still stopping after cleanupTimeoutMs=25; immediate marker read can precede actual Worker dispose completion",
+            "remediation": "target test awaits the Promise from Registry-requested real Worker dispose before retaining the original marker assertion; no production cleanup change"
+          }
+        },
+        "ubuntu-24.04": {
+          "jobId": 143426466322,
+          "status": "completed",
+          "conclusion": "success",
+          "total": 703,
+          "passed": 674,
+          "failed": 0,
+          "skipped": 29
+        },
+        "windows-2025": {
+          "jobId": 143426466637,
+          "status": "completed",
+          "conclusion": "success",
+          "total": 705,
+          "passed": 676,
+          "failed": 0,
+          "skipped": 29
+        }
+      }
+    },
+    "acceptance": "Historical 2ff Native CI passed all four targets; Generic CI Mac Intel failure retained. Five-file followup requires successor-source CI and regenerated Skills package.",
+    "recordRole": "historical CI of committed Trace P1 source 2ff01947; successor-source gate is tracked in followupFixes"
+  },
+  "followupFixes": {
+    "scope": "four persistent Skills packaging files plus one registry test-only case on fixed 2ff01947 source",
+    "baseCommit": "2ff01947babb232b3aab85d64528ce849fd73d1e",
+    "snapshotContentSha256": "1a29dcd4b7320e67b7d03a95830de060eaf8b0ba3de04aa60722b513b9425acf",
+    "sourceFileCountChanged": 5,
+    "deliveryGate": "await successor-source four-target CI and actual candidate rebuild",
+    "fullSnapshotChecks": {
+      "agent": {
+        "status": "passed",
+        "exitCode": 0,
+        "total": 703,
+        "passed": 674,
+        "failed": 0,
+        "skipped": 29,
+        "logFile": "agent-pnpm-check.log",
+        "logSha256": "f0e324e6e15f0aef671ce16f2c49d5e9c0017f5cecd91989948ac14b663549b8"
+      },
+      "desktop": {
+        "status": "passed",
+        "exitCode": 0,
+        "total": 32,
+        "passed": 31,
+        "failed": 0,
+        "skipped": 1,
+        "logFile": "desktop-pnpm-check.log",
+        "logSha256": "750be2cabe2ecb0582afca2f34612d9ff4a5c17e6627ddbc316954897a991389"
+      }
+    },
+    "skills": {
+      "status": "implemented-local-verified-successor-gate-pending",
+      "files": [
+        "packages/agent-desktop/tools/build-native.mjs",
+        "packages/agent-desktop/tools/skill-content.mjs",
+        "packages/agent-desktop/test/skill-content.test.mjs",
+        "packages/agent-desktop/THIRD_PARTY_NOTICES.md"
+      ],
+      "derivationRegressionTests": 5,
+      "desktopCheck": {
+        "total": 32,
+        "passed": 31,
+        "failed": 0,
+        "skipped": 1,
+        "skipReason": "Windows-only test on macOS"
+      },
+      "upstreamCommit": "43d839c169979447d3f2773193fc99e41ee7fcde",
+      "derivedResources": [
+        {
+          "path": "agent-desktop/SKILL.md",
+          "size": 13127,
+          "sha256": "7f80682c69d3d4604c91f2243fe1027084b9b433de0f3bfabc1fe815de56ceb6"
+        },
+        {
+          "path": "agent-desktop-macos/SKILL.md",
+          "size": 7839,
+          "sha256": "fc0f8344741bfc7fda1e9dd2557125cac8c4231fdc105e8188ea8a44a768abbd"
+        },
+        {
+          "path": "agent-desktop-windows/SKILL.md",
+          "size": 8314,
+          "sha256": "13a3caaccbb07cc3787af6403456283ac570465f4da7afddd75105ca49f27abf"
+        },
+        {
+          "path": "agent-desktop-ffi/references/error-handling.md",
+          "size": 9076,
+          "sha256": "47a0337ae79cad08ae077a6e040fe781722f14abf8a42bcdc04f2f96d1421eee"
+        }
+      ],
+      "excludedOperationalGuidanceAbsent": true,
+      "retained": [
+        "macOS Accessibility and Screen Recording guidance",
+        "AX identity",
+        "Headless behavior",
+        "clipboard helper validation",
+        "Windows Sandbox unavailable fact",
+        "AD_RESULT_ERR_SANDBOX_NOT_FOUND = -17 ABI constant"
+      ],
+      "noticeUpdated": true,
+      "published": false,
+      "installed": false
+    },
+    "registryTestRace": {
+      "status": "causally-reproduced-targeted-fix-passed",
+      "file": "test/registry.test.mjs",
+      "case": "an invalid isolated method contract is rejected before publication and its real factory is disposed",
+      "addedLines": 22,
+      "deletedLines": 3,
+      "cleanupTimeoutMs": 25,
+      "reproduction": {
+        "realWorkerDisposeDelayMs": 150,
+        "oldCase": "failed ENOENT at immediate marker read",
+        "fixedCase": "passed after Registry-requested actual dispose Promise settled"
+      },
+      "fix": "wrap the actual isolated instance dispose, await its Promise before reading marker, await started cleanup in finally",
+      "assertionRetained": true,
+      "productionCleanupChanged": false,
+      "productionFilesChanged": false,
+      "proof": {
+        "file": "registry-dispose-wait.patch",
+        "sha256": "44d9fb9246fc8317866b9498323efcd636b88d66f8eacf4559815629d200b396"
+      }
+    },
+    "proof": {
+      "file": "verification-receipt.json",
+      "sha256": "01d6d0290ed795cb9d8daf537392afd80c16bebc77dcf15e00cc395f99e7c89d",
+      "verifiedAt": "2026-12-02T11:43:41.367826+00:00",
+      "node": "24.22.1",
+      "sourceFilesUnchangedAfterChecks": true,
+      "copiedSourceStillMatches": true,
+      "registryPatchStillMatches": true,
+      "extraOverlays": []
     }
   }
 }

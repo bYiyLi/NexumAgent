@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { targets, upstream, patchVersion } from "../dist/native/artifacts.js";
 import bindingData from "../dist/native/abi.generated.json" with { type: "json" };
 import { protectWindowsPath } from "./windows-private-path.mjs";
+import { deriveSkillContent } from "./skill-content.mjs";
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 const lock = JSON.parse(await readFile(new URL("../upstream/source.lock.json", import.meta.url), "utf8"));
@@ -80,11 +81,8 @@ async function stageSkills() {
       assert.match(file, /^(?:references\/)?[A-Za-z0-9-]+\.md$/);
       const destination = join(packageRoot, "upstream-skills", skill.name, file);
       await mkdir(dirname(destination), { recursive: true });
-      let content = await readFile(join(source, "skills", skill.name, file), "utf8");
-      if (skill.name === "agent-desktop" && file === "SKILL.md") {
-        content = content.replace(/^## Sandboxes\r?\n[\s\S]*?(?=^## |$(?![\s\S]))/m, "");
-      }
-      await writeFile(destination, content);
+      const original = await readFile(join(source, "skills", skill.name, file), "utf8");
+      await writeFile(destination, deriveSkillContent(skill.name, file, original));
     }
   }
 }
