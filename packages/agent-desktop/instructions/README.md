@@ -6,3 +6,6 @@
 
 
 用户要求保留自己的鼠标和前台操作时保持 Headless。需要显示 AI 目标时使用现有 Session cursor/Overlay 配置，按 label、ripple 和 highlight 观察 AI 工作。Overlay 的展示不改变动作的输入策略。Headless 缺少语义能力时保留系统限制，不自动改成 Headed。
+
+
+高级 Native pointer 的 drag、mouseEvent、mouseEventWithModifiers、mouseWheel 使用原生物理输入，需在 args 内提供 `headed: true`。普通 command 的前台选项仍是 `options.headed`。用户要求保留自己鼠标操作时继续使用 Headless 语义路径。

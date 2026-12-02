@@ -207,7 +207,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "observe.snapshot.options"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -226,7 +234,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "observe.snapshot.options",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "observe.snapshot.options"
+              }
+            }
+          ]
         }
       },
       {
@@ -474,7 +492,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "observe.find.identity"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -493,7 +519,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "observe.find.identity",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "observe.find.identity"
+              }
+            }
+          ]
         }
       },
       {
@@ -580,22 +616,17 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": [],
-              "subcases": {
-                "overlay.native-display-png": {
-                  "report": "nexum-phase57-overlay-acceptance.json",
-                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
-                  "finishedAt": "2026-12-02T08:13:13.242Z",
-                  "status": "passed"
-                },
-                "overlay.fixture-screenshot": {
-                  "report": "nexum-phase57-overlay-acceptance.json",
-                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
-                  "finishedAt": "2026-12-02T08:13:13.242Z",
-                  "status": "failed",
-                  "reason": "CLI 窗口 screencapture 返回 could not create image from window"
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "observe.screenshot.pixels",
+                    "overlay.fixture-screenshot",
+                    "overlay.native-display-png"
+                  ]
                 }
-              }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -614,7 +645,33 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "observe.screenshot.pixels",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "observe.screenshot.pixels"
+              }
+            },
+            {
+              "id": "overlay.fixture-screenshot",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "overlay.fixture-screenshot"
+              }
+            },
+            {
+              "id": "overlay.native-display-png",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "overlay.native-display-png"
+              }
+            }
+          ]
         }
       },
       {
@@ -681,7 +738,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "observe.get.value"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -700,7 +765,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "observe.get.value",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "observe.get.value"
+              }
+            }
+          ]
         }
       },
       {
@@ -767,7 +842,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "observe.is.enabled"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -786,7 +869,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "observe.is.enabled",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "observe.is.enabled"
+              }
+            }
+          ]
         }
       },
       {
@@ -853,7 +946,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.click.headless"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -872,7 +973,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.click.headless",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.click.headless"
+              }
+            }
+          ]
         }
       },
       {
@@ -939,7 +1050,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.double-click.headed"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -958,7 +1077,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.double-click.headed",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.double-click.headed"
+              }
+            }
+          ]
         }
       },
       {
@@ -1025,7 +1155,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.triple-click.headed"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1044,7 +1182,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.triple-click.headed",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.triple-click.headed"
+              }
+            }
+          ]
         }
       },
       {
@@ -1111,7 +1260,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.right-click"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1130,7 +1287,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.right-click",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.right-click"
+              }
+            }
+          ]
         }
       },
       {
@@ -1216,7 +1384,16 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.type.headless",
+                    "actions.type.interval"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1235,7 +1412,25 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.type.headless",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.type.headless"
+              }
+            },
+            {
+              "id": "actions.type.interval",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.type.interval"
+              }
+            }
+          ]
         }
       },
       {
@@ -1312,7 +1507,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.set-value"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1331,7 +1534,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.set-value",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.set-value"
+              }
+            }
+          ]
         }
       },
       {
@@ -1398,7 +1611,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.clear"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1417,7 +1638,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.clear",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.clear"
+              }
+            }
+          ]
         }
       },
       {
@@ -1484,7 +1715,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.focus"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1503,7 +1742,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.focus",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.focus"
+              }
+            }
+          ]
         }
       },
       {
@@ -1580,7 +1829,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.select"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1599,7 +1856,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.select",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.select"
+              }
+            }
+          ]
         }
       },
       {
@@ -1666,7 +1934,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.toggle"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1685,7 +1961,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.toggle",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.toggle"
+              }
+            }
+          ]
         }
       },
       {
@@ -1752,7 +2038,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.check"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1771,7 +2065,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.check",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.check"
+              }
+            }
+          ]
         }
       },
       {
@@ -1838,7 +2142,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.uncheck"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1857,7 +2169,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.uncheck",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.uncheck"
+              }
+            }
+          ]
         }
       },
       {
@@ -1924,7 +2246,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.expand"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -1943,7 +2273,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.expand",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.expand"
+              }
+            }
+          ]
         }
       },
       {
@@ -2010,7 +2350,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.collapse"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2029,7 +2377,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.collapse",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.collapse"
+              }
+            }
+          ]
         }
       },
       {
@@ -2118,7 +2476,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.scroll"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2137,7 +2503,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.scroll",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.scroll"
+              }
+            }
+          ]
         }
       },
       {
@@ -2204,7 +2580,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.scroll-to"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2223,7 +2607,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.scroll-to",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.scroll-to"
+              }
+            }
+          ]
         }
       },
       {
@@ -2309,7 +2703,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "actions.press.targeted"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2328,7 +2730,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "actions.press.targeted",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "actions.press.targeted"
+              }
+            }
+          ]
         }
       },
       {
@@ -2402,7 +2815,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "held-input.key-down-up"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2421,7 +2842,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "held-input.key-down-up",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "held-input.key-down-up"
+              }
+            }
+          ]
         }
       },
       {
@@ -2495,7 +2927,16 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "held-input.key-up",
+                    "held-input.run-dispose"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2514,7 +2955,27 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "held-input.key-up",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "held-input.key-up"
+              }
+            },
+            {
+              "id": "held-input.run-dispose",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "held-input.run-dispose"
+              }
+            }
+          ]
         }
       },
       {
@@ -2601,7 +3062,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "pointer.hover"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2620,7 +3089,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "pointer.hover",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "pointer.hover"
+              }
+            }
+          ]
         }
       },
       {
@@ -2751,7 +3231,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "pointer.drag"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2770,7 +3258,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "pointer.drag",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "pointer.drag"
+              }
+            }
+          ]
         }
       },
       {
@@ -2826,7 +3325,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "pointer.move"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2845,7 +3352,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "pointer.move",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "pointer.move"
+              }
+            }
+          ]
         }
       },
       {
@@ -2933,7 +3451,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "pointer.click"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -2952,7 +3478,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "pointer.click",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "pointer.click"
+              }
+            }
+          ]
         }
       },
       {
@@ -3039,7 +3576,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "held-input.mouse-down-up"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3058,7 +3603,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "held-input.mouse-down-up",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "held-input.mouse-down-up"
+              }
+            }
+          ]
         }
       },
       {
@@ -3145,7 +3701,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "held-input.mouse-up"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3164,7 +3728,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "held-input.mouse-up",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "held-input.mouse-up"
+              }
+            }
+          ]
         }
       },
       {
@@ -3261,7 +3836,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "pointer.wheel"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3280,7 +3863,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "pointer.wheel",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "pointer.wheel"
+              }
+            }
+          ]
         }
       },
       {
@@ -3407,7 +4001,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "apps.launch-existing"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3426,7 +4028,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "apps.launch-existing",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "apps.launch-existing"
+              }
+            }
+          ]
         }
       },
       {
@@ -3492,7 +4105,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "apps.close-fixture"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3511,7 +4132,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "apps.close-fixture",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "apps.close-fixture"
+              }
+            }
+          ]
         }
       },
       {
@@ -3577,7 +4208,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "windows.inventory.fixture"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3596,7 +4235,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "windows.inventory.fixture",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "windows.inventory.fixture"
+              }
+            }
+          ]
         }
       },
       {
@@ -3641,7 +4290,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "system.displays"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3660,7 +4317,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "system.displays",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "system.displays"
+              }
+            }
+          ]
         }
       },
       {
@@ -3726,7 +4393,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "apps.inventory.fixture"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3745,7 +4420,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "apps.inventory.fixture",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "apps.inventory.fixture"
+              }
+            }
+          ]
         }
       },
       {
@@ -3821,7 +4506,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "windows.focus"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3840,7 +4533,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "windows.focus",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "windows.focus"
+              }
+            }
+          ]
         }
       },
       {
@@ -3926,7 +4630,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "windows.resize"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -3945,7 +4657,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "windows.resize",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "windows.resize"
+              }
+            }
+          ]
         }
       },
       {
@@ -4031,7 +4753,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "windows.move"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4050,7 +4780,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "windows.move",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "windows.move"
+              }
+            }
+          ]
         }
       },
       {
@@ -4116,7 +4856,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "windows.minimize"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4135,7 +4883,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "windows.minimize",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "windows.minimize"
+              }
+            }
+          ]
         }
       },
       {
@@ -4201,7 +4960,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "windows.maximize"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4220,7 +4987,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "windows.maximize",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "windows.maximize"
+              }
+            }
+          ]
         }
       },
       {
@@ -4286,7 +5064,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "windows.restore"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4305,7 +5091,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "windows.restore",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "windows.restore"
+              }
+            }
+          ]
         }
       },
       {
@@ -4361,7 +5158,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "system.surfaces"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4380,7 +5185,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "system.surfaces",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "system.surfaces"
+              }
+            }
+          ]
         }
       },
       {
@@ -4455,7 +5270,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "system.open-surface"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4474,7 +5297,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "system.open-surface",
+              "status": "blocked",
+              "message": "Requires an isolated shell desktop and restoration oracle for darwin system surfaces",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "system.open-surface"
+              }
+            }
+          ]
         }
       },
       {
@@ -4550,7 +5384,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "notifications.list-notifications"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4569,7 +5411,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "notifications.list-notifications",
+              "status": "blocked",
+              "message": "Requires fixture-owned OS notification with a verified action and dismissal oracle",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "notifications.list-notifications"
+              }
+            }
+          ]
         }
       },
       {
@@ -4655,7 +5508,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "notifications.dismiss-notification"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4674,7 +5535,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "notifications.dismiss-notification",
+              "status": "blocked",
+              "message": "Requires fixture-owned OS notification with a verified action and dismissal oracle",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "notifications.dismiss-notification"
+              }
+            }
+          ]
         }
       },
       {
@@ -4730,7 +5602,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "notifications.dismiss-all-notifications"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4749,7 +5629,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "notifications.dismiss-all-notifications",
+              "status": "blocked",
+              "message": "Requires fixture-owned OS notification with a verified action and dismissal oracle",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "notifications.dismiss-all-notifications"
+              }
+            }
+          ]
         }
       },
       {
@@ -4835,7 +5726,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "notifications.notification-action"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4854,7 +5753,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "notifications.notification-action",
+              "status": "blocked",
+              "message": "Requires fixture-owned OS notification with a verified action and dismissal oracle",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "notifications.notification-action"
+              }
+            }
+          ]
         }
       },
       {
@@ -4920,7 +5830,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "clipboard.text.clipboard-get"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -4939,7 +5857,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "clipboard.text.clipboard-get",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "clipboard.text.clipboard-get"
+              }
+            }
+          ]
         }
       },
       {
@@ -5015,7 +5944,16 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "clipboard.backup",
+                    "clipboard.text.clipboard-set"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5034,7 +5972,27 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "clipboard.backup",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "clipboard.backup"
+              }
+            },
+            {
+              "id": "clipboard.text.clipboard-set",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "clipboard.text.clipboard-set"
+              }
+            }
+          ]
         }
       },
       {
@@ -5079,7 +6037,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "clipboard.text.clipboard-clear"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "blocked"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5098,7 +6064,18 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "clipboard.text.clipboard-clear",
+              "status": "blocked",
+              "message": "Requires --headed with the user desktop available for physical input or foreground changes",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "clipboard.text.clipboard-clear"
+              }
+            }
+          ]
         }
       },
       {
@@ -5305,7 +6282,16 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "wait.fixture-text",
+                    "cancellation.queued-and-dispatched"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5324,7 +6310,25 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "wait.fixture-text",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "wait.fixture-text"
+              }
+            },
+            {
+              "id": "cancellation.queued-and-dispatched",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "cancellation.queued-and-dispatched"
+              }
+            }
+          ]
         }
       },
       {
@@ -5370,7 +6374,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "system.status.profile"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5389,7 +6401,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "system.status.profile",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "system.status.profile"
+              }
+            }
+          ]
         }
       },
       {
@@ -5455,7 +6477,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "system.permissions.readonly"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5474,7 +6504,28 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "system.permissions.readonly",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "system.permissions.readonly",
+                "observation": {
+                  "accessibility": {
+                    "state": "granted"
+                  },
+                  "automation": {
+                    "state": "unknown"
+                  },
+                  "screen_recording": {
+                    "state": "granted"
+                  }
+                }
+              }
+            }
+          ]
         }
       },
       {
@@ -5519,7 +6570,16 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "system.version",
+                    "cli.parity.version"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5538,7 +6598,25 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "system.version",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "system.version"
+              }
+            },
+            {
+              "id": "cli.parity.version",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "cli.parity.version"
+              }
+            }
+          ]
         }
       },
       {
@@ -5614,7 +6692,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "batch.sequential"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5633,7 +6719,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "batch.sequential",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "batch.sequential"
+              }
+            }
+          ]
         }
       },
       {
@@ -5752,7 +6848,15 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "skills.list-get-path"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5771,7 +6875,17 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "skills.list-get-path",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "skills.list-get-path"
+              }
+            }
+          ]
         }
       },
       {
@@ -5952,7 +7066,18 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "session.start.trace",
+                    "session.list",
+                    "session.end",
+                    "session.gc"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -5971,7 +7096,41 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "session.start.trace",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "session.start.trace"
+              }
+            },
+            {
+              "id": "session.list",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "session.list"
+              }
+            },
+            {
+              "id": "session.end",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "session.end"
+              }
+            },
+            {
+              "id": "session.gc",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "session.gc"
+              }
+            }
+          ]
         }
       },
       {
@@ -6240,47 +7399,18 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": [],
-              "subcases": {
-                "overlay.headless-no-interference": {
-                  "report": "nexum-phase57-overlay-acceptance.json",
-                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
-                  "finishedAt": "2026-12-02T08:13:13.242Z",
-                  "status": "passed",
-                  "checks": [
-                    "fixture click count increased",
-                    "frontmost PID unchanged",
-                    "physical pointer unchanged"
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "overlay.headless-no-interference",
+                    "overlay.rendered-pixels",
+                    "overlay.helper-launch-exit",
+                    "overlay.fixture-action"
                   ]
-                },
-                "overlay.native-display-png": {
-                  "report": "nexum-phase57-overlay-acceptance.json",
-                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
-                  "finishedAt": "2026-12-02T08:13:13.242Z",
-                  "status": "passed",
-                  "checks": [
-                    "real display screenshot",
-                    "PNG decoded and nonempty"
-                  ]
-                },
-                "overlay.helper-launch-exit": {
-                  "report": "nexum-phase57-overlay-acceptance.json",
-                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
-                  "finishedAt": "2026-12-02T08:13:13.242Z",
-                  "status": "passed",
-                  "checks": [
-                    "new Helper PID observed",
-                    "PID absent after overlay disable and Session end"
-                  ]
-                },
-                "overlay.rendered-pixels": {
-                  "report": "nexum-phase57-overlay-acceptance.json",
-                  "reportSha256": "beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8",
-                  "finishedAt": "2026-12-02T08:13:13.242Z",
-                  "status": "blocked",
-                  "reason": "仍需受控图像 oracle 识别虚拟光标、label、ripple 和 highlight 像素"
                 }
-              }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -6299,7 +7429,51 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "overlay.headless-no-interference",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "overlay.headless-no-interference"
+              }
+            },
+            {
+              "id": "overlay.rendered-pixels",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "overlay.rendered-pixels",
+                "observation": {
+                  "baselinePixels": 0,
+                  "renderedPixels": 446,
+                  "region": {
+                    "x": 324,
+                    "y": 237,
+                    "width": 160,
+                    "height": 160
+                  }
+                }
+              }
+            },
+            {
+              "id": "overlay.helper-launch-exit",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "overlay.helper-launch-exit"
+              }
+            },
+            {
+              "id": "overlay.fixture-action",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "overlay.fixture-action"
+              }
+            }
+          ]
         }
       },
       {
@@ -6419,7 +7593,16 @@
             "darwin-arm64": {
               "headless": "pending",
               "headed": "pending",
-              "evidence": []
+              "evidence": [
+                {
+                  "record": "mac-headless-final-20261202",
+                  "caseIds": [
+                    "trace.show",
+                    "trace.export"
+                  ]
+                }
+              ],
+              "observedHeadlessResult": "passed"
             },
             "darwin-x64": {
               "headless": "pending",
@@ -6438,7 +7621,25 @@
               "reason": "用户确认当前无可用 Windows 真机，真机测试后续进行，代码与 CI 构建继续",
               "evidence": []
             }
-          }
+          },
+          "scenarios": [
+            {
+              "id": "trace.show",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "trace.show"
+              }
+            },
+            {
+              "id": "trace.export",
+              "status": "passed",
+              "proof": {
+                "record": "mac-headless-final-20261202",
+                "caseId": "trace.export"
+              }
+            }
+          ]
         }
       },
       {
@@ -7471,5 +8672,741 @@
     ],
     "completion": "每个行为参数、子命令、上游支持的输入模式和目标有通过结果或上游限制证据，缺失和跳过保留待验收",
     "currentPriority": "先完成 macOS 实测，Windows 实现和 CI 构建继续，用户因当前无机器将 Windows 真机验收延期；Phase 整体在 Windows 必验项完成前保持 in_progress"
-  }
+  },
+  "evidenceRecords": {
+    "mac-headless-final-20261202": {
+      "report": "nexum-phase57-mac-headless-final.json",
+      "reportSha256": "4e49803e8556f5d47c50db384ab6985cfdd32f604f06c2b16d8679c9ebec9f73",
+      "target": "darwin-arm64",
+      "mode": "headless",
+      "node": "v24.22.1",
+      "koffi": "3.3.8",
+      "upstreamCommit": "43d839c169979447d3f2773193fc99e41ee7fcde",
+      "patchVersion": 1,
+      "nativeLibrary": {
+        "path": "libagent_desktop_ffi.dylib",
+        "size": 5372112,
+        "sha256": "befaebdfac2eb00934c36dd9c3c9998cdee2c96b0b3edf43fcd002f13582a53b"
+      },
+      "helpers": [
+        {
+          "path": "agent-desktop-macos-helper",
+          "size": 1164176,
+          "sha256": "87a1501063e053d5e9e8733d8f4ec2ea76c5e83caa155e5a15d713fb9e240059"
+        }
+      ],
+      "startedAt": "2026-12-02T08:42:22.140Z",
+      "finishedAt": "2026-12-02T08:42:46.829Z",
+      "sourceCommit": null,
+      "sourceIdentityNote": "真实运行报告未记录完整源码提交，Native 制品以经过实际 SHA-256 核对的 Library/Helper 标识，候选 Git 提交另记于 Phase 57",
+      "permissions": {
+        "accessibility": {
+          "state": "granted"
+        },
+        "automation": {
+          "state": "unknown"
+        },
+        "screen_recording": {
+          "state": "granted"
+        }
+      },
+      "coverageSummary": {
+        "passed": 33,
+        "blocked": 27
+      },
+      "caseSummary": {
+        "passed": 68,
+        "blocked": 30
+      },
+      "overallPassed": false
+    }
+  },
+  "nativeAcceptance": [
+    {
+      "method": "snapshot",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.snapshot",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.snapshot"
+          }
+        }
+      ]
+    },
+    {
+      "method": "executeByRef",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.executeByRef",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.executeByRef"
+          }
+        }
+      ]
+    },
+    {
+      "method": "executeByRefTimeout",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.executeByRefTimeout",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.executeByRefTimeout"
+          }
+        }
+      ]
+    },
+    {
+      "method": "executeAction",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.executeAction",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.executeAction"
+          }
+        }
+      ]
+    },
+    {
+      "method": "executeActionWithPolicy",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.executeActionWithPolicy",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.executeActionWithPolicy"
+          }
+        }
+      ]
+    },
+    {
+      "method": "checkPermissions",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.checkPermissions",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.checkPermissions"
+          }
+        }
+      ]
+    },
+    {
+      "method": "closeApp",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "launchAppExact",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "listApps",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.listApps",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.listApps"
+          }
+        }
+      ]
+    },
+    {
+      "method": "status",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.status",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.status"
+          }
+        }
+      ]
+    },
+    {
+      "method": "traceExport",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "traceShow",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "version",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.version",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.version"
+          }
+        }
+      ]
+    },
+    {
+      "method": "wait",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.wait",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.wait"
+          }
+        }
+      ]
+    },
+    {
+      "method": "listDisplays",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.listDisplays",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.listDisplays"
+          }
+        }
+      ]
+    },
+    {
+      "method": "getClipboard",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "setClipboard",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "clearClipboard",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "drag",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "mouseEvent",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "mouseEventWithModifiers",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "mouseWheel",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "notificationAction",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "dismissNotification",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "dismissAllNotifications",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "listNotifications",
+      "observedHeadlessResult": "blocked",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.notification-inventory",
+          "status": "blocked",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.notification-inventory"
+          },
+          "message": "Upstream requires Notification Center to be already open for headless observation; positive notification inventory remains pending"
+        }
+      ]
+    },
+    {
+      "method": "findExact",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.findExact",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.findExact"
+          }
+        }
+      ]
+    },
+    {
+      "method": "get",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.get",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.get"
+          }
+        }
+      ]
+    },
+    {
+      "method": "isExact",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.isExact",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.isExact"
+          }
+        }
+      ]
+    },
+    {
+      "method": "freeHandle",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.freeHandle",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.freeHandle"
+          }
+        }
+      ]
+    },
+    {
+      "method": "screenshot",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.screenshot-display",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.screenshot-display"
+          }
+        }
+      ]
+    },
+    {
+      "method": "screenshotWindowExact",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.screenshot-window",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.screenshot-window"
+          }
+        }
+      ]
+    },
+    {
+      "method": "listSurfacesExact",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.listSurfacesExact",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.listSurfacesExact"
+          }
+        }
+      ]
+    },
+    {
+      "method": "getTreeExact",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.getTreeExact",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.getTreeExact"
+          }
+        }
+      ]
+    },
+    {
+      "method": "focusWindowExact",
+      "observedHeadlessResult": "not_run",
+      "overall": "pending",
+      "cases": []
+    },
+    {
+      "method": "listWindowsExact",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.listWindowsExact",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.listWindowsExact"
+          }
+        }
+      ]
+    },
+    {
+      "method": "windowOpExact",
+      "observedHeadlessResult": "passed",
+      "overall": "pending",
+      "cases": [
+        {
+          "id": "native.windowOpExact.resize-move",
+          "status": "passed",
+          "proof": {
+            "record": "mac-headless-final-20261202",
+            "caseId": "native.windowOpExact.resize-move"
+          }
+        }
+      ]
+    }
+  ],
+  "cursorEvidence": {
+    "proof": {
+      "record": "mac-headless-final-20261202",
+      "caseId": "overlay.rendered-pixels"
+    },
+    "pixelComparison": {
+      "region": {
+        "x": 324,
+        "y": 237,
+        "width": 160,
+        "height": 160
+      },
+      "displayBounds": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 1080
+      },
+      "targetBounds": {
+        "height": 32,
+        "width": 222,
+        "x": 273,
+        "y": 281
+      },
+      "baseline": {
+        "height": 1080,
+        "matchingPixels": 0,
+        "nearestDistance": 127,
+        "nearestPoint": [
+          387,
+          296
+        ],
+        "nearestRGB": [
+          128,
+          128,
+          128
+        ],
+        "sampleStep": 1,
+        "tolerance": 20,
+        "width": 1920
+      },
+      "captured": {
+        "height": 1080,
+        "matchingPixels": 446,
+        "nearestDistance": 15,
+        "nearestPoint": [
+          383,
+          296
+        ],
+        "nearestRGB": [
+          0,
+          250,
+          182
+        ],
+        "sampleStep": 1,
+        "tolerance": 20,
+        "width": 1920
+      }
+    },
+    "timingMs": {
+      "captureStartedMs": 151,
+      "captureFinishedMs": 307,
+      "actionFinishedMs": 764
+    },
+    "remaining": [
+      "label/ripple/highlight 全部外观参数逐项验收",
+      "不同窗口遮挡关系下 AI 指示的可理解性",
+      "darwin-x64 和 Windows 真机"
+    ]
+  },
+  "nativeAcceptanceScenarios": [
+    {
+      "id": "native.checkPermissions",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.checkPermissions"
+      }
+    },
+    {
+      "id": "native.version",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.version"
+      }
+    },
+    {
+      "id": "native.status",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.status"
+      }
+    },
+    {
+      "id": "native.listApps",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.listApps"
+      }
+    },
+    {
+      "id": "native.listWindowsExact",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.listWindowsExact"
+      }
+    },
+    {
+      "id": "native.findExact",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.findExact"
+      }
+    },
+    {
+      "id": "native.get",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.get"
+      }
+    },
+    {
+      "id": "native.isExact",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.isExact"
+      }
+    },
+    {
+      "id": "native.executeAction",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.executeAction"
+      }
+    },
+    {
+      "id": "native.executeActionWithPolicy",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.executeActionWithPolicy"
+      }
+    },
+    {
+      "id": "native.freeHandle",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.freeHandle"
+      }
+    },
+    {
+      "id": "native.snapshot",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.snapshot"
+      }
+    },
+    {
+      "id": "native.executeByRef",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.executeByRef"
+      }
+    },
+    {
+      "id": "native.executeByRefTimeout",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.executeByRefTimeout"
+      }
+    },
+    {
+      "id": "native.getTreeExact",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.getTreeExact"
+      }
+    },
+    {
+      "id": "native.listDisplays",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.listDisplays"
+      }
+    },
+    {
+      "id": "native.listSurfacesExact",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.listSurfacesExact"
+      }
+    },
+    {
+      "id": "native.wait",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.wait"
+      }
+    },
+    {
+      "id": "native.screenshot-window",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.screenshot-window"
+      }
+    },
+    {
+      "id": "native.screenshot-display",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.screenshot-display"
+      }
+    },
+    {
+      "id": "native.windowOpExact.resize-move",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.windowOpExact.resize-move"
+      }
+    },
+    {
+      "id": "native.notification-headless-refusal",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.notification-headless-refusal"
+      }
+    },
+    {
+      "id": "native.notification-inventory",
+      "status": "blocked",
+      "message": "Upstream requires Notification Center to be already open for headless observation; positive notification inventory remains pending",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.notification-inventory"
+      }
+    },
+    {
+      "id": "native.fixture-lifecycle",
+      "status": "passed",
+      "proof": {
+        "record": "mac-headless-final-20261202",
+        "caseId": "native.fixture-lifecycle"
+      }
+    }
+  ]
 }

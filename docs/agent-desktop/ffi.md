@@ -149,3 +149,6 @@ Koffi 同步调用在专属 Native Worker 线程执行：
 - 对两个 unsupported API 验证仍返回上游规定错误；
 - 对 `ad_test_panic_boundary` 验证 release 制品中不存在；
 - License、Notice、upstream Commit、Patch Version 和 SHA-256 必须随包保存。
+
+
+高级 Native pointer wrapper 在进入原生调用前要求 `args.headed: true`，覆盖 drag、mouseEvent、mouseEventWithModifiers、mouseWheel。该显式意图沿 wrapper Schema 和 preflight 校验，普通命令沿已有 `options.headed`。两条入口默认均保留 Headless 策略。

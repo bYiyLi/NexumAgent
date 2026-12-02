@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ assert.deepEqual({ repository: lock.repository, tag: lock.tag, commit: lock.comm
 assert.equal(lock.patchVersion, patchVersion);
 assert.equal(process.versions.node, "24.22.1");
 
-const scratch = await mkdtemp(join(tmpdir(), "nexum-desktop-release-"));
+const scratch = await mkdtemp(join(await realpath(tmpdir()), "nexum-desktop-release-"));
 const source = join(scratch, "upstream");
 const environment = { ...process.env, CARGO_TARGET_DIR: join(scratch, "target"),
   AGENT_DESKTOP_HOME: join(scratch, "state"), RUSTUP_AUTO_INSTALL: "0", CARGO_TERM_COLOR: "never" };

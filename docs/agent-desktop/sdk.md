@@ -81,3 +81,6 @@ Skill 说明真实设备观察、定位、动作、等待与验证，保留权�
 现有 `desktop.sessions.start({ cursor: true })` 和 `desktop.cursorOverlay.enable(...)` 控制上游展示光标，参数沿用 label、外观、ripple/highlight 与移动时序。配置仍为显式可选。默认 Headless 操作使用平台支持的语义通道，用户系统指针和前台应用的稳定性在真实测试中核对。
 
 用户要求保留真实鼠标操作时，继续使用 Headless，按平台返回的策略/能力结果决定下一步。Headed 的真实物理输入沿用上游行为，Overlay 不增加独立物理指针能力。
+
+
+高级 Native pointer 接口的物理输入在 `args` 内显式要求 `headed: true`。例如 `desktop.native.pointer.drag({ headed: true, params: { from: { x: 100, y: 100 }, to: { x: 200, y: 100 } } })`。mouseEvent、mouseEventWithModifiers、mouseWheel 同样要求 `args.headed`，普通 command 仍使用 `options.headed`。用户要求不争用真实鼠标时不选择这些物理输入分支，平台支持的 Headless 语义动作继续使用原入口。

@@ -76,4 +76,6 @@ Mac/Windows 复用上游 Overlay，分别验证 label、动作目标位置、rip
 
 后台不干扰性使用系统侧读回证明。对同一测试控件操作前后比较实际系统指针位置与前台应用 PID，同时确认控件状态已改变。用户同时移动鼠标或切换前台造成变化时保留不可归因状态，不能把并发用户操作归因给 AI。
 
-当前 Mac arm64 最新专项报告 `nexum-phase57-overlay-acceptance.json` 中 `overlay.headless-no-interference`、`overlay.native-display-png` 和 `overlay.helper-launch-exit` 通过。已确认后台 click 达到 fixture、前台 PID 与物理指针相同，实际捕获显示器 PNG，观测到新 Helper PID 并确认其在 disable/session end 后退出。`overlay.rendered-pixels` 保持 blocked，CLI 窗口截图仍返回 screencapture 错误。Windows 真机专项依用户决定延期。
+当前 Mac arm64 最新完整 Headless 报告 `nexum-phase57-mac-headless-final.json` 中，后台点击不干扰、显示器/窗口 PNG、Overlay 颜色像素、实际 Helper 启动/退出均通过。目标区域配置颜色像素从基线 0 增至 446，动作后控件状态发生预期变化，物理指针与前台 PID 保持相同。全部 label/ripple/highlight 外观参数与不同遮挡条件仍需逐项验收。Windows 真机专项依用户决定延期。
+
+该报告共 98 项场景，68 passed、30 blocked、0 failed。60 个命令的已执行场景汇总为 33 passed、27 blocked。参数/模式完整门槛继续保持 pending，blocked 包括当前用户正在使用桌面的物理输入与前台操作、剪贴板、系统界面与通知正向场景。

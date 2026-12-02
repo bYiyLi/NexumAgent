@@ -106,3 +106,8 @@ Mac 后台 fixture 实测报告 `nexum-phase57-headless-desktop-acceptance-2.jso
 最新 Overlay 专项报告 `nexum-phase57-overlay-acceptance.json` 完成于 2026-12-02 16:13 上海时间，SHA-256 为 `beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8`。该报告中不干扰性、原生显示器 PNG 和实际 Helper 启动/退出通过，CLI 窗口截图失败、Overlay 像素身份 blocked。
 
 Native fixture 后续报告 `nexum-phase57-native-fixture-acceptance-final.json` 的 SHA-256 为 `8a12bf253b66c36393e9bd23b83a4f6af9a43730f91cf13b10f5d670c00110e7`。Native fixture 生命周期、20ms wait 和原生显示器截图通过，原生窗口截图与 Headless 通知读取仍记录失败，整体报告保留未通过状态。
+
+
+最新完整 Mac Headless 报告 `nexum-phase57-mac-headless-final.json` 完成于 2026-12-02 16:42 上海时间，SHA-256 为 `4e49803e8556f5d47c50db384ab6985cfdd32f604f06c2b16d8679c9ebec9f73`。实际使用 Node `v24.22.1`、Koffi `3.3.8`、上游 Commit `43d839c169979447d3f2773193fc99e41ee7fcde`，Library SHA-256 为 `befaebdfac2eb00934c36dd9c3c9998cdee2c96b0b3edf43fcd002f13582a53b`。报告未记录完整源码 Commit，不能用随后推送的候选 SHA 代替运行源码身份。
+
+该次 98 项场景中 68 passed、30 blocked、0 failed。Overlay 像素、真实动作、不干扰和 Helper 回收通过，CLI/Hosted/Native 窗口截图通过。此前截图失败诊断为 Stage Manager 将测试窗口折叠成缩略图，修正 fixture 的 NSWindow collectionBehavior 后复验通过。修正位于测试 fixture，产品控制实现保持其既有执行路径。
