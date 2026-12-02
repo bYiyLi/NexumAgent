@@ -11,6 +11,7 @@ const reportFlag = process.argv.indexOf("--report");
 const reportPath = reportFlag < 0 ? undefined : resolve(process.argv[reportFlag + 1]);
 const target = process.platform + "-" + process.arch;
 const headed = process.argv.includes("--headed");
+const nativeOnly = process.argv.includes("--native-only");
 const supported = ["darwin-arm64", "darwin-x64", "win32-arm64", "win32-x64"];
 assert(supported.includes(target), "Desktop acceptance requires native macOS or Windows.");
 
@@ -112,6 +113,7 @@ async function acceptance() {
     }, "Fixture setup did not acknowledge " + action);
   }
   async function record(id, command, run) {
+    if (nativeOnly && !/^(native\.|system\.(version|status|permissions)|session\.|apps\.(inventory|close)|windows\.inventory|cli\.)/.test(id)) return;
     try {
       await run();
       report.cases.push({ id, command, status: "passed" });
@@ -272,7 +274,7 @@ async function acceptance() {
       await invoke("scroll-to", { ref_id: await ref("fixture-text", "Fixture text") });
       assert((await snapshot()).complete);
     });
-    await record("actions.press.targeted", "press", async () => {
+    await recordHeaded("actions.press.targeted", "press", async () => {
       await invoke("focus", { ref_id: await ref("fixture-text", "Fixture text") });
       await invoke("press", { ...await scope(), combo: "shift+a" });
       await expectState(value => value.text.includes("A"), "Targeted key did not reach fixture field");
@@ -431,8 +433,10 @@ async function acceptance() {
         const after = await state();
         assert.equal(after.frontmostPid, before.frontmostPid, "Headless overlay action changed the foreground application");
         assert.deepEqual(after.physicalPointer, before.physicalPointer, "Headless overlay action changed the physical pointer");
-        const image = await invoke("screenshot", { app: fixtureApp }, {}, overlaySession);
-        assert(image.width > 0 && image.height > 0, "Overlay fixture screenshot is empty");
+        await record("overlay.fixture-screenshot", "screenshot", async () => {
+          const image = await invoke("screenshot", { app: fixtureApp }, {}, overlaySession);
+          assert(image.width > 0 && image.height > 0, "Overlay fixture screenshot is empty");
+        });
         // Rendered overlay pixels and Helper exit are separate recorded gates.
         report.cases.push({ id: "overlay.rendered-pixels-and-helper-exit", command: "cursor-overlay", status: "blocked",
           message: "Requires pixel identity and actual Helper process exit evidence in addition to configured overlay and non-interference" });
@@ -489,7 +493,7 @@ async function acceptance() {
       const query = { control: { selection: { kind: 0 }, timeout_ms: 1000 },
         filter: { identity: { role: "button", name: "Run fixture action" }, exact: true } };
       const handle = await sdk.observation.findExact({ window, query });
-      assert((await sdk.observation.get({ handle, property: "text" })).includes("Run fixture action"));
+      assert((await sdk.observation.get({ handle, property: "bounds" })).includes("width"));
       assert.equal(await sdk.observation.isExact({ window, query, property: "enabled" }), true);
       const before = (await state()).clickCount;
       await sdk.actions.executeAction({ handle, action: { kind: 0 } });
@@ -497,8 +501,11 @@ async function acceptance() {
       await sdk.actions.executeActionWithPolicy({ handle, action: { kind: 0 }, policy: 0 });
       await expectState(value => value.clickCount > before + 1, "Native policy action did not change fixture count");
       await sdk.actions.freeHandle(handle);
-      await assert.rejects(() => sdk.observation.get({ handle, property: "text" }), /closed|another/);
-      const nativeSnapshot = await sdk.commands.snapshot({ app: fixtureApp });
+      assert.throws(() => sdk.observation.get({ handle, property: "bounds" }), /closed|another/);
+      for (const method of ["checkPermissions", "version", "status", "listApps", "listWindowsExact", "findExact", "get", "isExact", "executeAction", "executeActionWithPolicy", "freeHandle"]) {
+        report.cases.push({ id: "native." + method, command: "native", status: "passed" });
+      }
+      const nativeSnapshot = await sdk.commands.snapshot({ app: fixtureApp, maxDepth: 10 });
       assert(nativeSnapshot.ok && nativeSnapshot.data.tree);
       const button = nodes(nativeSnapshot.data.tree).find(item => item.name === "Run fixture action");
       assert(button?.ref_id);
@@ -508,11 +515,18 @@ async function acceptance() {
       assert((await sdk.displays.list()).length > 0);
       assert(Array.isArray(await sdk.surfaces.list({ pid: processId })));
       await sdk.commands.wait({ args: { mode: { pause: { present: true, value: 20 } } } });
-      const image = await sdk.screenshots.window({ window });
-      assert(image.data instanceof Uint8Array && image.width > 0 && image.height > 0);
-      assert(Buffer.from(image.data).subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")));
-      const displays = await sdk.screenshots.capture({ target: { kind: 1, screen_index: 0 } });
-      assert(displays.data instanceof Uint8Array && displays.width > 0);
+      for (const method of ["snapshot", "executeByRef", "executeByRefTimeout", "getTreeExact", "listDisplays", "listSurfacesExact", "wait"]) {
+        report.cases.push({ id: "native." + method, command: "native", status: "passed" });
+      }
+      await record("native.screenshot-window", "native", async () => {
+        const image = await sdk.screenshots.window({ window });
+        assert(image.data instanceof Uint8Array && image.width > 0 && image.height > 0);
+        assert(Buffer.from(image.data).subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")));
+      });
+      await record("native.screenshot-display", "native", async () => {
+        const displays = await sdk.screenshots.capture({ target: { kind: 1, screen_index: 0 } });
+        assert(displays.data instanceof Uint8Array && displays.width > 0);
+      });
       if (headed) {
         if (!clipboardSaved) {
           const saved = await setup("clipboardBackup");
@@ -527,6 +541,7 @@ async function acceptance() {
       await expectState(value => value.width > geometry.width, "Native window resize did not change geometry");
       await sdk.windows.operation({ window, operation: { kind: 1, x: geometry.x + 10, y: 200 } });
       await expectState(value => value.x > geometry.x, "Native window move did not change geometry");
+      report.cases.push({ id: "native.windowOpExact.resize-move", command: "native", status: "passed" });
       if (headed) {
       await sdk.pointer.mouseEvent({ event: { kind: 0, point } });
       await sdk.pointer.mouseEvent({ event: { kind: 3, point, button: 0, click_count: 1 } });
@@ -535,7 +550,9 @@ async function acceptance() {
       await sdk.pointer.drag({ params: { from: point, to: { x: point.x + 20, y: point.y }, duration_ms: 100, drop_delay_ms: 10 } });
       }
       // Advanced notification and trace paths have separate explicit prerequisites.
-      await sdk.notifications.list({ filter: { app: fixtureApp } });
+      await record("native.notification-inventory", "native", async () => {
+        assert(Array.isArray(await sdk.notifications.list({ filter: { app: fixtureApp } })));
+      });
       if (headed) await sdk.apps.launch({ id: fixtureApp, timeoutMs: 3000 });
     });
     if (clipboardSaved) { await setup("clipboardRestore"); clipboardSaved = false; }

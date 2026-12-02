@@ -110,6 +110,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate, NSOutlin
         } else {
             window.orderBack(nil)
         }
+        window.contentView?.display()
+        window.displayIfNeeded()
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
         tick()
     }

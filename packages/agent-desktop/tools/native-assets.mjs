@@ -133,7 +133,7 @@ async function verify() {
   assert.deepEqual((await readdir(root)).filter(name => name !== "manifest.json").sort(), Object.keys(targets).sort());
 }
 
-if (process.argv[1] && await realpath(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && await realpath(process.argv[1]) === await realpath(fileURLToPath(import.meta.url))) {
   const [command, input] = process.argv.slice(2);
   if (command === "stage" && input) await stage(resolve(input));
   else if (command === "merge" && input) await merge(resolve(input));

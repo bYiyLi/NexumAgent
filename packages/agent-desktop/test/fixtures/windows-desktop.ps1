@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$StatePath,
-    [Parameter(Mandatory = $true)][string]$CommandPath
+    [Parameter(Mandatory = $true)][string]$CommandPath,
+    [switch]$Headed
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,10 +25,26 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
+public sealed class FixtureWindow : Form
+{
+    public bool Headed { get; set; }
+    protected override bool ShowWithoutActivation { get { return !Headed; } }
+}
+
 public static class FixtureForeground
 {
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    public static uint ForegroundProcessId()
+    {
+        uint processId;
+        GetWindowThreadProcessId(GetForegroundWindow(), out processId);
+        return processId;
+    }
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -103,7 +120,8 @@ $script:lastCommandId = $null
 $script:mouseClickTimes = @()
 $script:lastMouseButton = $null
 
-$form = New-Object Windows.Forms.Form
+$form = New-Object FixtureWindow
+$form.Headed = [bool]$Headed
 $form.Text = $script:state.windowTitle
 $form.Name = 'fixture-window'
 $form.AccessibleName = $script:state.windowTitle
@@ -236,6 +254,8 @@ function Write-FixtureState {
     $script:state.windowState = ([string]$form.WindowState).ToLowerInvariant()
     $script:state.shiftHeld = ([Windows.Forms.Control]::ModifierKeys -band [Windows.Forms.Keys]::Shift) -ne 0
     $script:state.leftMouseHeld = ([Windows.Forms.Control]::MouseButtons -band [Windows.Forms.MouseButtons]::Left) -ne 0
+    $script:state.frontmostPid = [FixtureForeground]::ForegroundProcessId()
+    $script:state.physicalPointer = @{ x = [Windows.Forms.Cursor]::Position.X; y = [Windows.Forms.Cursor]::Position.Y }
     $script:state.focused = $form.ContainsFocus
     $script:state.status = $statusLabel.Text
     $point = $pointer.PointToScreen((New-Object Drawing.Point(0, 0)))

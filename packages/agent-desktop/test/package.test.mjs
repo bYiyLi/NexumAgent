@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { inputSchema } from "../dist/extension/index.js";
 import { createDesktopSDK } from "../dist/client/index.js";
 import bindings from "../dist/native/abi.generated.json" with { type: "json" };
@@ -13,7 +14,7 @@ test("the published method schema covers the pinned command matrix", () => {
   assert.deepEqual(new Set(names), new Set(matrix.cli.commands.filter(item => item.command !== "sandbox").map(item => item.command)));
   assert.equal(Object.keys(bindings.functions).length, 94);
   assert(!Object.hasOwn(bindings.functions, "ad_test_panic_boundary"));
-  execFileSync(process.execPath, [new URL("../tools/generate-sdk.mjs", import.meta.url).pathname, "--check"]);
+  execFileSync(process.execPath, [fileURLToPath(new URL("../tools/generate-sdk.mjs", import.meta.url)), "--check"]);
 });
 
 test("convenience methods retain native names and use the one command entry", async () => {
