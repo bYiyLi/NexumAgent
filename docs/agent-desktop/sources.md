@@ -100,26 +100,6 @@ Nexum 的具体实现检查包括 stale/ambiguous 时重新观察、应用/窗�
 
 OpenAI 的 2026-04-16 产品说明公开描述 Mac 上的自有光标及多个 Agent 后台工作。当前 Computer Use 用户文档说明 Windows 在活动桌面执行并使用前台输入。这些公开行为作为产品交互参考，Nexum 的实际语义和平台承诺以本项目采用的上游实现与真实验收为准。[Codex 产品说明](https://openai.com/index/codex-for-almost-everything/) · [Computer Use 用户文档](https://learn.chatgpt.com/docs/computer-use)
 
-Mac 后台 fixture 实测报告 `nexum-phase57-headless-desktop-acceptance-2.json`，SHA-256 为 `c5d2c40aafffeb15a60a9d99e8f5f649be62cbe75ec14bbf235c6e464716a371`，其中不干扰性通过。其后由最新 Overlay 专项报告补充显示器 PNG 与 Helper 启动/退出证据，Overlay 像素身份仍待验收。测试入口为 `packages/agent-desktop/test/desktop.acceptance.mjs`，fixture 从系统读取前台 PID 和物理指针。
+## 10. 实测与交付证据归属
 
-
-最新 Overlay 专项报告 `nexum-phase57-overlay-acceptance.json` 完成于 2026-12-02 16:13 上海时间，SHA-256 为 `beaeae3e51cd0d77f2dc6effd6c58cb74e1070ac196d9038520f9214c0da58b8`。该报告中不干扰性、原生显示器 PNG 和实际 Helper 启动/退出通过，CLI 窗口截图失败、Overlay 像素身份 blocked。
-
-Native fixture 后续报告 `nexum-phase57-native-fixture-acceptance-final.json` 的 SHA-256 为 `8a12bf253b66c36393e9bd23b83a4f6af9a43730f91cf13b10f5d670c00110e7`。Native fixture 生命周期、20ms wait 和原生显示器截图通过，原生窗口截图与 Headless 通知读取仍记录失败，整体报告保留未通过状态。
-
-
-最新完整 Mac Headless 报告 `nexum-phase57-mac-headless-final.json` 完成于 2026-12-02 16:42 上海时间，SHA-256 为 `4e49803e8556f5d47c50db384ab6985cfdd32f604f06c2b16d8679c9ebec9f73`。实际使用 Node `v24.22.1`、Koffi `3.3.8`、上游 Commit `43d839c169979447d3f2773193fc99e41ee7fcde`，Library SHA-256 为 `befaebdfac2eb00934c36dd9c3c9998cdee2c96b0b3edf43fcd002f13582a53b`。报告未记录完整源码 Commit，不能用随后推送的候选 SHA 代替运行源码身份。
-
-该次 98 项场景中 68 passed、30 blocked、0 failed。Overlay 像素、真实动作、不干扰和 Helper 回收通过，CLI/Hosted/Native 窗口截图通过。此前截图失败诊断为 Stage Manager 将测试窗口折叠成缩略图，修正 fixture 的 NSWindow collectionBehavior 后复验通过。修正位于测试 fixture，产品控制实现保持其既有执行路径。
-
-
-## 10. 四目标 CI 最终证据
-
-已回读提交 `d89657aa155387701e5614f6181bfa9e06ca1f3f` 的 CI Run 46844904892 和四个 job 日志，整体与各 job 均 completed/success。Windows x64/arm64 包检查各 23 passed，Mac x64/arm64 各 22 passed、1 条件跳过。各目标真实 Native runner 均 5 passed、0 failed、0 skipped。Native API 纯逻辑测试数为 8。[四目标 CI](https://github.com/bYiyLi/NexumAgent/actions/runs/46844904892)
-
-用户随后确认默认显示 AI 光标，默认受管 Session 使用 cursor=true/no-trace，继续 Headless。此前实测报告的 Overlay 为显式启用。默认开启变更已通过真实 Native runner 回归，5/5 passed、0 skipped，约 2160ms。session.json 证实 trace=off、cursor_overlay.enabled=true，显式 disable 后 status 保持关闭，end 后 status 重建开启 cursor 的默认 Session，dispose 后新 Session 已有 ended_at。Windows 真机、npm/Dev/ChatGPT 交付状态保持各自验收记录。
-
-
-默认 cursor 回归使用 `tools/test-native.mjs` 的单并发模式 `--test-concurrency=1`，真实 Native runner 5/5 passed、0 skipped。验证 `Extension default Session enables the presentation cursor, preserves explicit disable, and closes` 中的 Session manifest、disable/status、end/status 重建与 dispose 结束事实。该后续变更尚待新源码提交，四目标 CI 已通过结果仍绑定 d89657aa。
-
-四目标资产已下载、merge/verify 成功，本地 0.0.1 候选包校验日志记录 `Verified @nexum-hub/agent-desktop@0.0.1: 60 files`。日志 SHA-256 为 `f956aba2b0ae7bcec79b86b8f53e9fb18e32eb468661d7ec2a5466f47403d65b`，状态 prepared，尚未 npm 发布。
+[Phase 57 验收与交付账本](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md) 和 [机器可读矩阵](capability-matrix.json) 保存真实桌面报告、制品 Hash、CI Commit/Run/job、冻结 npm 候选、干净安装与部署结果。来源文档保留上游语义和接线依据，实际交付以账本对应结果为准。

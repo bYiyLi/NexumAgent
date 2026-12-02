@@ -74,4 +74,4 @@ Snapshot/Find/Get/Is 返回结构化数据，截图交付标准 image，Trace �
 
 用户要求不争用系统鼠标时，保持 Headless。平台缺少对应语义动作时保留准确策略错误。虚拟光标的存在不提供另一套物理输入通道，物理动作仍受上游 Interaction Policy 与交互锁控制。
 
-配置和动作成功需要分别核验显示像素、目标系统状态、系统指针/前台稳定性和 Helper 清理。Mac 当前已通过后台控件动作、不干扰性、显示器/窗口 PNG、Overlay 配置颜色像素识别和 Helper 启动/退出检查。全部外观参数、物理模式与其他目标继续逐项验收。固定语义依据见 [来源](sources.md)。
+配置和动作成功需要分别核验显示像素、目标系统状态、系统指针/前台稳定性和 Helper 清理。逐项实测、构建和交付结果由 [Phase 57 验收与交付账本](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md) 与 [能力矩阵](capability-matrix.json) 记录。固定语义依据见 [来源](sources.md)。

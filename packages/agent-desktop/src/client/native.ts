@@ -18,9 +18,23 @@ export function createNativeSDK(command: (input: { command: "native"; native: Na
   const handles = new WeakMap<NativeHandle, HandleReference>();
   const call = async <K extends NativeMethod>(method: K, args: NativeArgs[K]): Promise<SDKResults[K]> => {
     const response = await command({ command: "native", native: { method, args } as NativeRequest });
-    const wrapped = response as { structuredContent?: CommandResult; content?: readonly unknown[] };
-    const result = (wrapped.structuredContent ?? response) as CommandResult;
-    if (result.kind !== "envelope") throw new Error("Native call returned an invalid envelope");
+    if (!response || typeof response !== "object" || Array.isArray(response)) {
+      throw new Error("Native call returned an invalid envelope");
+    }
+    const returned = response as { kind?: unknown; value?: unknown };
+    const body = returned.kind === "result" ? returned.value : response;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new Error("Native call returned an invalid envelope");
+    }
+    const wrapped = body as { structuredContent?: CommandResult; content?: readonly unknown[] };
+    const hasOutput = returned.kind === "result" || Object.hasOwn(body, "structuredContent");
+    if (hasOutput && (!Array.isArray(wrapped.content) || !Object.hasOwn(body, "structuredContent"))) {
+      throw new Error("Native call returned an invalid envelope");
+    }
+    const result = (hasOutput ? wrapped.structuredContent : body) as CommandResult | undefined;
+    if (!result || result.kind !== "envelope" || !result.envelope || typeof result.envelope.ok !== "boolean") {
+      throw new Error("Native call returned an invalid envelope");
+    }
     if (!result.envelope.ok) throw new DesktopNativeError(result.envelope.error ?? {});
     const value = result.envelope.data?.value;
     if ((method === "screenshot" || method === "screenshotWindowExact") && wrapped.content && value && typeof value === "object") {

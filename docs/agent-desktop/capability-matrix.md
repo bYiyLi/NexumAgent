@@ -111,7 +111,6 @@ JSON 的每个纳入命令都有 acceptance，记录 SDK 入口、生成 Schema 
 
 当前验收优先完成 macOS，Mac 验收结果可以单独记录。Windows 真机测试延期，Phase 整体在其必验项完成前保持 in_progress。
 
-
 ## 6. 当前构建与交付状态
 
-提交 `d89657aa155387701e5614f6181bfa9e06ca1f3f` 的四目标 CI 46844904892 全通过，机器可读矩阵的 ciVerification 单独记录各目标 package 与真实 Native runner 结果。Mac 正向完整参数/模式与 Windows 真实用户桌面状态继续沿各命令 acceptance，Windows 真机为 deferred。四目标本地 0.0.1 候选包 merge/verify 与 60 文件检查通过，状态 prepared。npm next、Dev 与 ChatGPT 联验待完成。[四目标 CI](https://github.com/bYiyLi/NexumAgent/actions/runs/46844904892)
+机器可读矩阵的 ciVerification、genericCiVerification、packVerification、defaultSession 和 deliveryStatus 保存当前证据，详细记录见 [Phase 57 验收与交付账本](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md)。

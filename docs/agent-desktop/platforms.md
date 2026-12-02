@@ -61,5 +61,4 @@ Mac/Windows 的 AI 可视指示复用上游 Agent Cursor Overlay，支持 Sessio
 
 上游 Windows Overlay 仅随 Headless 语义动作显示，Headed 输入期间抑制 renderer。macOS 与 Windows 仍需各自证明渲染、动作目标、不干扰性和 Helper 回收。用户要求不争用真实鼠标时，语义路径不足按上游策略拒绝并报告限制。
 
-
-当前四目标构建与原生检查已在 CI Run 46844904892 全通过。Windows 包检查 23/23 passed，Mac 包检查 22 passed、1 项 Windows ACL 条件跳过，各目标真实 Native runner 5/5 passed。Windows 真实桌面测试仍 deferred。[四目标 CI](https://github.com/bYiyLi/NexumAgent/actions/runs/46844904892)
+[Phase 57 验收与交付账本](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md) 记录各目标 CI、真机验收与已发布制品身份。

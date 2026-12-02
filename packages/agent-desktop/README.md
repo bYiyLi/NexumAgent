@@ -23,5 +23,4 @@ Nexum 提供除 Sandbox 虚拟桌面外的 60 个上游命令入口。低层 com
 
 [控制技能](skills/desktop-control/SKILL.md) · [能力与验收设计](../../docs/agent-desktop/README.md)
 
-
-当前四目标原生 CI 已通过，四目标本地 0.0.1 候选 tarball 的 60 文件检查通过。npm next、Dev 生命周期和 ChatGPT 联验尚待交付。默认受管 Session 开启 AI 可视光标并保持 no-trace/Headless，用户可沿现有 Overlay disable 关闭显示。显式 Session 配置继续按上游参数执行。
+默认受管 Session 开启 AI 可视光标并保持 no-trace/Headless，可通过现有 Overlay disable 关闭，显式 Session 配置继续遵循上游。候选版本、安装与平台验收结果由 [Phase 57](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md) 保存。

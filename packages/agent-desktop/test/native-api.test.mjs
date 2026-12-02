@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { NativeAPI, nativeSymbolCoverage } from "../dist/native/api.js";
-import { createNativeSDK } from "../dist/client/native.js";
+import { createNativeSDK, DesktopNativeError } from "../dist/client/native.js";
 
 const matrix = JSON.parse(await readFile(new URL("../../../docs/agent-desktop/capability-matrix.json", import.meta.url)));
 const invoke = (api, method, args, run = "run-a", session = "session-a", adapter = 1) =>
@@ -113,4 +113,42 @@ test("missing Native action discriminants and pointer geometry cannot dispatch d
     ["drag", { headed: true, params: {} }],
     ["drag", { headed: true, params: { from: { x: 2, y: 3 }, to: { x: 4 } } }],
   ]) assert.throws(() => invoke(api, method, args), /requires/);
+});
+
+test("Native screenshots consume the real Host OutputIntent result wrapper", async () => {
+  const content = [{ kind: "image", value: { data: new Uint8Array([137, 80, 78, 71]), mimeType: "image/png" }, options: {} }];
+  const metadata = { width: 728, height: 660, format: 0, scaleFactor: 1 };
+  // Matches the OutputIntent returned inside a real Node Host Run before final result conversion.
+  const response = { kind: "result", value: { content, structuredContent: {
+    kind: "envelope", envelope: { version: "2.7", command: "native", ok: true, data: { value: metadata } },
+  } }, options: {} };
+  const native = createNativeSDK(async () => response);
+  for (const capture of [() => native.screenshots.capture({}), () => native.screenshots.window({ window: {} })]) {
+    const image = await capture();
+    assert.deepEqual(image, { ...metadata, content });
+    assert.strictEqual(image.content, content);
+  }
+});
+
+test("Native result unwrapping rejects malformed Host and standard Output wrappers", async () => {
+  const envelope = { kind: "envelope", envelope: { ok: true, data: { value: {} } } };
+  for (const response of [
+    null, undefined, [], { kind: "result" }, { kind: "result", value: null },
+    { kind: "result", value: { content: [] } },
+    { kind: "result", value: { content: "invalid", structuredContent: envelope } },
+    { content: [], structuredContent: { kind: "envelope", envelope: null } },
+    { content: [], structuredContent: { kind: "envelope", envelope: { ok: "yes" } } },
+    { structuredContent: envelope },
+  ]) {
+    const native = createNativeSDK(async () => response);
+    await assert.rejects(native.screenshots.capture({}), /invalid envelope/);
+  }
+});
+
+test("Native Host Output wrappers retain upstream business errors", async () => {
+  const error = { code: "PERM_DENIED", message: "Accessibility denied", disposition: { delivery: "not_delivered" } };
+  const native = createNativeSDK(async () => ({ kind: "result", value: {
+    content: [], structuredContent: { kind: "envelope", envelope: { ok: false, error } },
+  }, options: {} }));
+  await assert.rejects(native.screenshots.capture({}), cause => cause instanceof DesktopNativeError && cause.error === error);
 });

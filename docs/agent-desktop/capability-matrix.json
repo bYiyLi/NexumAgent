@@ -8587,9 +8587,9 @@
         "agent-desktop helper: permission prompt/guide and cursor overlay"
       ],
       "ciVerification": {
-        "runId": 46844904892,
-        "jobId": 143334595317,
-        "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+        "runId": 46848206371,
+        "jobId": 143345831844,
+        "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
         "conclusion": "success"
       }
     },
@@ -8603,9 +8603,9 @@
         "agent-desktop helper: permission prompt/guide and cursor overlay"
       ],
       "ciVerification": {
-        "runId": 46844904892,
-        "jobId": 143334594819,
-        "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+        "runId": 46848206371,
+        "jobId": 143345831333,
+        "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
         "conclusion": "success"
       }
     },
@@ -8619,9 +8619,9 @@
         "agent-desktop.exe helper: cursor overlay"
       ],
       "ciVerification": {
-        "runId": 46844904892,
-        "jobId": 143334595243,
-        "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+        "runId": 46848206371,
+        "jobId": 143345832016,
+        "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
         "conclusion": "success"
       }
     },
@@ -8635,9 +8635,9 @@
         "agent-desktop.exe helper: cursor overlay"
       ],
       "ciVerification": {
-        "runId": 46844904892,
-        "jobId": 143334595166,
-        "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+        "runId": 46848206371,
+        "jobId": 143345831839,
+        "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
         "conclusion": "success"
       }
     }
@@ -8743,6 +8743,17 @@
         "blocked": 30
       },
       "overallPassed": false
+    },
+    "dev-sdk-20261202": {
+      "report": "nexum-phase57-dev-sdk-evidence-20261202.json",
+      "reportSha256": "3ea7ee54ae1120c304bd7a60badc3c152a7e296f357e65d1916ff92188bf832b",
+      "scope": "真实 Dev MCP/SDK；自建测试窗口；Headless；无物理输入或剪贴板",
+      "hostVersion": "1.1.8-next.2026120201",
+      "resultsGroupCount": 18,
+      "status": "partial",
+      "rootCommit": "79a0338c8f460801216ea6bfafa4375f704878db",
+      "agentCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+      "note": "与本机 mac-headless-final 98场景独立登记，权限拒绝不覆盖本机真实正向结果"
     }
   },
   "nativeAcceptance": [
@@ -9434,15 +9445,15 @@
     }
   ],
   "ciVerification": {
-    "sourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
-    "runId": 46844904892,
-    "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46844904892",
+    "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+    "runId": 46848206371,
+    "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46848206371",
     "status": "completed",
     "conclusion": "success",
     "nativeApiUnitTests": 8,
     "targets": {
       "darwin-x64": {
-        "jobId": 143334594819,
+        "jobId": 143345831333,
         "status": "completed",
         "conclusion": "success",
         "package": {
@@ -9456,10 +9467,11 @@
           "passed": 5,
           "failed": 0,
           "skipped": 0
-        }
+        },
+        "defaultCursorRegression": "passed"
       },
       "win32-x64": {
-        "jobId": 143334595166,
+        "jobId": 143345831839,
         "status": "completed",
         "conclusion": "success",
         "package": {
@@ -9473,10 +9485,11 @@
           "passed": 5,
           "failed": 0,
           "skipped": 0
-        }
+        },
+        "defaultCursorRegression": "passed"
       },
       "win32-arm64": {
-        "jobId": 143334595243,
+        "jobId": 143345832016,
         "status": "completed",
         "conclusion": "success",
         "package": {
@@ -9490,10 +9503,11 @@
           "passed": 5,
           "failed": 0,
           "skipped": 0
-        }
+        },
+        "defaultCursorRegression": "passed"
       },
       "darwin-arm64": {
-        "jobId": 143334595317,
+        "jobId": 143345831844,
         "status": "completed",
         "conclusion": "success",
         "package": {
@@ -9507,7 +9521,8 @@
           "passed": 5,
           "failed": 0,
           "skipped": 0
-        }
+        },
+        "defaultCursorRegression": "passed"
       }
     },
     "scope": "构建、符号/布局与真实原生生命周期等 runner 检查，真实用户桌面保持逐命令 acceptance 状态"
@@ -9517,50 +9532,341 @@
     "macDesktop": "partial",
     "windowsDesktop": "deferred",
     "fourTargetCi": "passed",
-    "npmNext": "pending",
-    "devLifecycle": "pending",
-    "chatgptAcceptance": "pending",
-    "fourTargetPack": "prepared"
+    "npmNext": "published-latest-cleanup-pending",
+    "devLifecycle": "partial",
+    "chatgptAcceptance": "blocked-live-host-os-permissions",
+    "fourTargetPack": "prepared",
+    "devCloudNative": "deployed-verified"
   },
   "defaultSession": {
     "cursor": true,
     "no_trace": true,
     "inputPolicy": "headless",
     "regression": "passed",
-    "note": "真实 Native runner 5/5 passed、0 skipped，约2160ms；单并发核对默认cursor/no-trace、显式disable保持、end后重建默认及dispose结束",
+    "note": "默认 cursor/no-trace、显式 disable 保持、end 后重建默认与 dispose 结束已通过真实回归及0412四目标CI",
     "proof": {
-      "sourceCommit": null,
-      "sourceIdentityNote": "默认 cursor 后续源码变更尚待新提交，四目标 CI 仍绑定 d89657aa",
+      "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+      "sourceIdentityNote": "实际四目标 CI 的 headSha 为0412，逐job确认默认 Session 测试通过；本机较早2160ms观察另存 localRegression",
       "runner": "tools/test-native.mjs --test-concurrency=1",
       "test": "Extension default Session enables the presentation cursor, preserves explicit disable, and closes",
       "total": 5,
       "passed": 5,
       "skipped": 0,
-      "durationMsApprox": 2160,
       "checks": [
         "session.json trace off",
         "session.json cursor_overlay.enabled true",
         "explicit disable survives status",
         "end then status recreates default cursor Session",
         "dispose writes replacement Session ended_at"
-      ]
+      ],
+      "ciRunId": 46848206371
+    },
+    "localRegression": {
+      "status": "passed",
+      "sourceCommit": null,
+      "sourceIdentityNote": "本机较早回归未记录完整源提交，保留当时5/5、0skip、约2160ms观察",
+      "total": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "durationMsApprox": 2160
     }
   },
   "packVerification": {
-    "state": "prepared",
+    "state": "published-verified",
     "package": "@nexum-hub/agent-desktop",
-    "version": "0.0.1",
+    "version": "0.0.1-next.0",
+    "filename": "nexum-hub-agent-desktop-0.0.1-next.0.tgz",
     "fileCount": 60,
+    "size": 12179463,
+    "sha256": "a8df4e447bd364dc1d79d02dc7907e310806c22c7903a6c9bdc9c7ffd2c228b3",
+    "integrity": "sha512-Ko6Pgp6biZNtwJST+WEVKdM5QAhfBwLsKOXVq8R1E6opR+dRvO7BND7/EZsy8JKgUE1LrZyQPZHCnriO2L+OSw==",
     "assetMerge": "passed",
     "assetVerify": "passed",
     "tarballVerify": "passed",
-    "published": false,
-    "sourceCommit": null,
-    "nativeAssetsCiRunId": 46844904892,
-    "nativeAssetsSourceCommit": "d89657aa155387701e5614f6181bfa9e06ca1f3f",
+    "published": true,
+    "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+    "nativeAssetsCiRunId": 46848206371,
+    "nativeAssetsSourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+    "provenance": "冻结候选 source.json、pack.json 与实际 tgz size/SHA-256/SRI 已回读一致",
+    "cleanInstall": {
+      "status": "passed",
+      "hostVersion": "1.1.6-next.2026120201",
+      "test": "TestRealNodeDesktopExtension",
+      "testDurationSeconds": 10.94,
+      "proof": {
+        "log": "nexum-phase57-next-clean-install.log",
+        "logSha256": "b001d8a2957de49ef326684c7eab1b4c47f6ae19e0750ea4ce12339e86ce18cd"
+      }
+    }
+  },
+  "genericCiVerification": {
+    "sourceCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+    "runId": 46848206355,
+    "url": "https://github.com/bYiyLi/NexumAgent/actions/runs/46848206355",
+    "status": "completed",
+    "conclusion": "success",
+    "jobs": {
+      "windows-2025": {
+        "jobId": 143345830867,
+        "total": 704,
+        "passed": 675,
+        "failed": 0,
+        "skipped": 29
+      },
+      "ubuntu-24.04": {
+        "jobId": 143345831349,
+        "total": 702,
+        "passed": 673,
+        "failed": 0,
+        "skipped": 29
+      },
+      "macos-15-intel": {
+        "jobId": 143345831373,
+        "total": 702,
+        "passed": 673,
+        "failed": 0,
+        "skipped": 29
+      }
+    }
+  },
+  "sourceBinding": {
+    "rootCommit": "79a0338c8f460801216ea6bfafa4375f704878db",
+    "agentCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+    "rootGitlinkVerified": true,
+    "pushed": true
+  },
+  "devRelease": {
+    "version": "1.1.8-next.2026120201",
+    "rootCommit": "79a0338c8f460801216ea6bfafa4375f704878db",
+    "agentCommit": "0412ace21a49b19f2d1594a6317c9280954dc872",
+    "sourceArchiveSha256": "7d04ab38d4867f10da697f9ac5eaf3ba169942e2cdefbdfaacd5377e8fd9689b",
+    "packageVersionStamp": "1.1.8-next.2026120201",
+    "state": "deployed-verified",
+    "imageBuilt": true,
+    "registryPushed": true,
+    "registryDigestVerified": true,
+    "imageTag": "1.1.8-next.2026120201-79a0338c",
+    "imageDigest": "sha256:42a6f0f9b6d4ff9c721e1b499d17b8016219d101193ae2f34e10b855e647af6b",
+    "deploymentImage": "docker.y2l.top/y2l/nexum@sha256:42a6f0f9b6d4ff9c721e1b499d17b8016219d101193ae2f34e10b855e647af6b",
+    "deployed": true,
+    "serverHealth": "healthy",
+    "databaseRestoreVerification": {
+      "status": "passed",
+      "evidenceSha256": "65bee92c76ce0efbbfd6a4381d7611ae2388897899430a8ea941d76a00e2827c"
+    },
+    "supportingServices": {
+      "postgres": "unchanged",
+      "logto": "unchanged"
+    },
+    "httpArtifacts": {
+      "status": "passed",
+      "expected": 13,
+      "passed": 13,
+      "manifestUnchangedDuringVerification": true,
+      "observedAt": "2026-12-02T09:56:38.239Z"
+    },
+    "mac": {
+      "profile": "development",
+      "serverUrl": "https://nexum-dev.y2l.top/",
+      "nativeVersion": "1.1.8-next.2026120201",
+      "hostVersion": "1.1.8-next.2026120201",
+      "nodeVersion": "v24.22.1",
+      "automaticUpgrade": "passed",
+      "cloudOnline": true,
+      "jsReady": true,
+      "postInstallRestart": {
+        "required": true,
+        "runId": "run_e93978c4b862bb3a276c68354a479b54",
+        "nativePid": 89720,
+        "nodeHostPid": 89801,
+        "status": "passed"
+      },
+      "productionProcessPid": 40599,
+      "productionProcessUnchanged": true
+    },
     "proof": {
-      "log": "nexum-phase57-four-target-pack-verify.log",
-      "logSha256": "f956aba2b0ae7bcec79b86b8f53e9fb18e32eb468661d7ec2a5466f47403d65b"
+      "releaseResult": {
+        "file": "release-result.json",
+        "sha256": "d4506c5f9cd122019d3ed01c3460f9da114af3a53bc0e2ce7e07a652a30bdda7"
+      },
+      "image": {
+        "file": "image.json",
+        "sha256": "71e8f3db4f997ab8895980685ca2df717fb6e66eb67157cd3e96afc02ec9fb94"
+      },
+      "httpArtifacts": {
+        "file": "served-artifacts-verified.json",
+        "sha256": "1b6ce0a46f5e30aa7b7256d468227985bf16ac7a9645b3af4d219962729f07ac"
+      }
+    }
+  },
+  "unimplementedInteractionFeatures": [
+    "target-window PiP",
+    "local Stop UI",
+    "Headed human-input priority arbitration"
+  ],
+  "npmPublication": {
+    "package": "@nexum-hub/agent-desktop",
+    "version": "0.0.1-next.0",
+    "status": "indexed-tarball-verified",
+    "checkedAt": "2026-12-02T10:05:39.106640+00:00",
+    "sha256": "a8df4e447bd364dc1d79d02dc7907e310806c22c7903a6c9bdc9c7ffd2c228b3",
+    "integrity": "sha512-Ko6Pgp6biZNtwJST+WEVKdM5QAhfBwLsKOXVq8R1E6opR+dRvO7BND7/EZsy8JKgUE1LrZyQPZHCnriO2L+OSw==",
+    "fileCount": 60,
+    "nativeFileCount": 9,
+    "tarballBytesMatchFrozenCandidate": true,
+    "observedDistTags": {
+      "latest": "0.0.1-next.0",
+      "next": "0.0.1-next.0"
+    },
+    "distTagsObservedAt": "2026-12-02T10:42:54.189280+00:00",
+    "onlyNext": false,
+    "latestCleanup": {
+      "status": "pending",
+      "reason": "首次包发布后的 latest 标签仍存在；CLI challenge 在临时轮询 GET 修复后过期，后续清理结果待回读"
+    },
+    "proof": {
+      "file": "verified.json",
+      "sha256": "0e135eab65dc5521574eba8bf4454f36d1ae8e62c2c9d940d90bd6dc04c50d8e"
+    }
+  },
+  "devMaintenance": {
+    "profile": "development",
+    "package": "@nexum-hub/agent-desktop",
+    "version": "0.0.1-next.0",
+    "install": {
+      "requestId": "maint_req_631dbf8c79e72260450df932601d3c28e8c6f183be9ee354",
+      "approval": "approved",
+      "execution": "succeeded",
+      "installedVersion": "0.0.1-next.0"
+    },
+    "enable": {
+      "requestId": "maint_req_a778f1aee46efdd3b2263c62af90bc0b705426245284eb4d",
+      "approval": "approved",
+      "execution": "succeeded",
+      "state": "enabled",
+      "activeVersion": "0.0.1-next.0"
+    },
+    "update": "pending",
+    "remove": "pending",
+    "reEnable": "pending",
+    "stopSuite": "pending",
+    "restartRequired": true,
+    "restartRunId": "run_e93978c4b862bb3a276c68354a479b54"
+  },
+  "devSdkVerification": {
+    "status": "partial",
+    "profile": "development",
+    "hostVersion": "1.1.8-next.2026120201",
+    "nodeHostPid": 89801,
+    "packageVersion": "0.0.1-next.0",
+    "discovery": "passed",
+    "stateRoot": "<AgentProfile>/state/agent-desktop",
+    "stateRootMatchesDevelopmentProfile": true,
+    "stateRootPrivacyOk": true,
+    "permissions": {
+      "accessibility": "denied",
+      "automation": "unknown",
+      "screen_recording": "denied"
+    },
+    "proof": {
+      "file": "nexum-phase57-dev-sdk-evidence-20261202.json",
+      "sha256": "3ea7ee54ae1120c304bd7a60badc3c152a7e296f357e65d1916ff92188bf832b"
+    },
+    "permissionBoundaries": {
+      "snapshot": {
+        "businessError": "PERM_DENIED",
+        "delivery": "not_delivered",
+        "positiveControl": "blocked",
+        "proof": {
+          "record": "dev-sdk-20261202",
+          "group": "p57dev_snapshot_boundary_result",
+          "runId": "run_b3f002dd706c6d597f58534b3f222c0b"
+        }
+      },
+      "find": {
+        "businessError": "PERM_DENIED",
+        "delivery": "not_delivered",
+        "positiveControl": "blocked",
+        "proof": {
+          "record": "dev-sdk-20261202",
+          "group": "p57dev_snapshot_boundary_result",
+          "runId": "run_b3f002dd706c6d597f58534b3f222c0b"
+        }
+      },
+      "screenshot": {
+        "businessError": "PERM_DENIED",
+        "delivery": "not_delivered",
+        "positiveControl": "blocked",
+        "proof": {
+          "record": "dev-sdk-20261202",
+          "group": "p57dev_screenshot_result",
+          "runId": "run_3a05107a546bb72db9e4686bbf38eb8e"
+        }
+      },
+      "nativeWait": {
+        "businessError": "PERM_DENIED",
+        "delivery": "not_delivered",
+        "nativeCancellation": "unverified",
+        "proof": {
+          "record": "dev-sdk-20261202",
+          "group": "p57dev_cancel_pre_result",
+          "runId": "run_57c1f870e2a06102e632c13956ebbddc"
+        }
+      }
+    },
+    "runtimeSleepCancellation": {
+      "status": "passed",
+      "runId": "run_526789d0c53eaf6d7bac56d0272035fc",
+      "observedFinalStatus": "cancelled",
+      "nativeCancellationProof": false,
+      "proof": {
+        "record": "dev-sdk-20261202",
+        "group": "p57dev_runtime_cancel_final",
+        "runId": "run_526789d0c53eaf6d7bac56d0272035fc"
+      }
+    },
+    "trace": {
+      "status": "passed",
+      "bytes": 24954,
+      "events": 2,
+      "topLevelOutput": true,
+      "resourceMimeType": "text/html",
+      "resourceRead": {
+        "status": "succeeded",
+        "linesRead": [
+          1,
+          3
+        ],
+        "totalLines": 631,
+        "htmlHeaderVerified": true
+      },
+      "explicitTraceSessionsEnded": true,
+      "defaultNoTraceSessionPreserved": true,
+      "proof": [
+        {
+          "record": "dev-sdk-20261202",
+          "group": "p57dev_trace_delivery_result",
+          "runId": "run_b266fd7f3cfd701feead7e0eefebc123"
+        },
+        {
+          "record": "dev-sdk-20261202",
+          "group": "p57dev_trace_resource_read",
+          "runId": "run_9bb2130c49a85784e45b1c471a749360"
+        },
+        {
+          "record": "dev-sdk-20261202",
+          "group": "p57dev_final_state",
+          "runId": "run_f2e51440990c60c2dba35f7de53cc320"
+        }
+      ]
+    },
+    "contextClosed": true,
+    "osGuide": {
+      "authorized": true,
+      "runId": "run_9266d0b69b9206fcba9ef6e15bdcb1f8",
+      "state": "started-waiting-user-os-password",
+      "positiveDesktopAcceptance": "blocked"
     }
   }
 }
