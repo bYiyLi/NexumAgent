@@ -937,6 +937,8 @@ function extensionHarness(t, options = {}) {
           },
         },
         async poll(input) {
+          assert.equal(Object.values(input).some(value => value === undefined), false,
+            "Core consumer requests must contain only actual JSON values");
           lifecycle.push(["core-poll", input]);
           return corePage;
         },

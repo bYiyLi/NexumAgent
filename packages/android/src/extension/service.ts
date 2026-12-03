@@ -403,8 +403,8 @@ export class MobileService {
       if (input.sinceSequence !== undefined) this.#invalidEventMode();
       const page = await this.#events(call).poll({
         sourceId,
-        cursor: input.cursor,
-        limit: input.limit,
+        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+        ...(input.limit === undefined ? {} : { limit: input.limit }),
       });
       return { ...page, sourceId };
     }
