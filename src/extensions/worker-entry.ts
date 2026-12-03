@@ -15,6 +15,10 @@ import type {
 import type {
   ManagedResource, ResourceRef, ResourceService,
 } from "./resources.js";
+import {
+  compileEventCatalog,
+  type EventConsumerService, type EventPublisher, type EventSourceService,
+} from "./events.js";
 
 const port = parentPort;
 if (!port) throw new Error("The extension Worker must have an original Core port.");
@@ -46,6 +50,7 @@ interface WorkerMethod {
   validateInput?: (value: unknown) => void;
 }
 const methods = new Map<string, WorkerMethod>();
+let eventCatalog = compileEventCatalog(undefined);
 function registeredMethod(name: string): WorkerMethod {
   const method = methods.get(name);
   requireCondition(method, "extension_worker_method_missing",
@@ -359,6 +364,46 @@ function nativeStorage(owner: "host" | "call", callId?: string) {
   });
 }
 
+function nativeEventSources(): EventSourceService {
+  return Object.freeze<EventSourceService>({
+    async register(input) {
+      const response = await rpc("host", "events.register", [input]);
+      requireCondition(isPlainRecord(response) && typeof response.token === "string" &&
+        typeof response.sourceId === "string" && Number.isSafeInteger(response.acceptedThroughSequence),
+      "extension_worker_event_invalid", "Core did not issue an actual event publisher.");
+      const token = response.token;
+      return Object.freeze<EventPublisher>({
+        sourceId: response.sourceId,
+        acceptedThroughSequence: Number(response.acceptedThroughSequence),
+        authorize(target) { rpc("host", "events.authorize", [token, target]); },
+        async publish(event) {
+          const fixed = eventCatalog.validate(event);
+          return await rpc("host", "events.publish", [token, fixed]) as
+            Awaited<ReturnType<EventPublisher["publish"]>>;
+        },
+        async reportGap(input) {
+          return await rpc("host", "events.gap", [token, input]) as
+            Awaited<ReturnType<EventPublisher["reportGap"]>>;
+        },
+        async checkpoint(input) { await rpc("host", "events.checkpoint", [token, input]); },
+      });
+    },
+  });
+}
+function nativeEventConsumer(callId: string): EventConsumerService {
+  return Object.freeze<EventConsumerService>({
+    sources: Object.freeze({ async list() {
+      return await rpc("call", "events.sources.list", [], callId) as
+        Awaited<ReturnType<EventConsumerService["sources"]["list"]>>;
+    } }),
+    async poll(input) {
+      return await rpc("call", "events.poll", [input], callId) as
+        Awaited<ReturnType<EventConsumerService["poll"]>>;
+    },
+    async ack(input) { await rpc("call", "events.ack", [input], callId); },
+  });
+}
+
 function invocation(id: string, payload: Record<string, unknown>): Invocation {
   const controller = new AbortController();
   callControllers.set(id, controller);
@@ -403,6 +448,7 @@ function invocation(id: string, payload: Record<string, unknown>): Invocation {
     state,
     transfer,
     maintenance,
+    ...(payload.hasEvents ? { events: nativeEventConsumer(id) } : {}),
     ...(hostRequests ? { hostRequests } : {}),
     authorize: (target: AccessTarget) => method("authorize", [target]),
     log: (value: LogEntry) => method("log", [value]),
@@ -421,6 +467,7 @@ async function initialize(payload: Record<string, unknown>) {
     signal: new AbortController().signal,
     resources: nativeResources("host"),
     storage: nativeStorage("host"),
+    ...(payload.hasEvents ? { events: nativeEventSources() } : {}),
     authorize: (target: AccessTarget) => rpc("host", "authorize", [target]),
     log: (entry: LogEntry) => { rpc("host", "log", [entry]); },
   });
@@ -440,6 +487,10 @@ async function initialize(payload: Record<string, unknown>) {
   requireCondition(initialized && isPlainRecord(initialized.methods),
     "extension_worker_contract_invalid",
     "The extension must return a real method table.");
+  const eventDeclaration = Object.getOwnPropertyDescriptor(initialized, "eventTypes");
+  requireCondition(!eventDeclaration || "value" in eventDeclaration,
+    "invalid_event_catalog", "Event declarations must be stable data properties.");
+  eventCatalog = compileEventCatalog(eventDeclaration?.value);
   const declarations: object[] = [];
   for (const [name, value] of Object.entries(initialized.methods)) {
     requireCondition(value && typeof value.handle === "function" &&
@@ -469,7 +520,7 @@ async function initialize(payload: Record<string, unknown>) {
       normalizes: typeof value.normalize === "function",
     });
   }
-  send({ type: "ready", methods: declarations });
+  send({ type: "ready", methods: declarations, eventTypes: eventCatalog.definitions });
 }
 
 function normalize(payload: Record<string, unknown>): unknown {

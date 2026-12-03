@@ -47,6 +47,11 @@ export type {
   ApiUpdateOptions,
 } from "./extensions/maintenance.js";
 export type {
+  EventTypeDefinition, EventSourceRegistration, ExtensionEvent, EventReceipt,
+  EventGap, EventPublisher, EventSourceService, EventSourceSnapshot, EventRecord,
+  EventPage, EventConsumerService,
+} from "./extensions/events.js";
+export type {
   OutputAPI,
   OutputIntent,
   OutputOptions,

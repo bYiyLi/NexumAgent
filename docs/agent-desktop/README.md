@@ -1,6 +1,6 @@
 # Nexum Agent Desktop
 
-状态为**实施和验收中**。当前代码包含共享 Rust Runtime、平台 Helper、Node Worker 与可选扩展。真实平台、测试、候选和交付结果统一由 [Phase 57 验收与交付账本](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md) 与 [能力矩阵](capability-matrix.json) 记录。
+状态为**已搁置，未完成交付**。2026-12-03 用户决定停止本包开发，保留现有代码与资料。当前代码包含共享 Rust Runtime、平台 Helper、Node Worker 与可选扩展；后续开发、测试及候选发布暂停。历史平台、测试、候选和交付结果由 [Phase 57 验收与交付账本](https://github.com/bYiyLi/Nexum/blob/main/docs/development/57-agent-desktop-automation/README.md) 与 [能力矩阵](capability-matrix.json) 保留。
 
 Nexum Agent Desktop 将上游 Rust 桌面控制引擎通过 Koffi 接入现有 Node Host。AI 在受管 Run 中观察用户真实设备的桌面、定位控件、执行动作、等待并核对结果，使用现有 Output/Transfer 交付截图、Trace 和文件。
 

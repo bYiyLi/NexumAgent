@@ -60,6 +60,7 @@ import type {
   ManagedResource, ResourceRef, ResourceService, ResourceSnapshot, ResourceQuery,
   OutputAPI, OutputIntent, McpResourceReader, McpReadScope, McpResultOptions,
   TransferService, TransferSnapshot, SchemaDialect, JsonObject,
+  EventPublisher, EventTypeDefinition, EventConsumerService,
 } from "@nexum/node-host/extension-api";
 import type { ExtensionFactory as RootFactory } from "@nexum/node-host";
 // @ts-expect-error Core manager is not part of the extension protocol.
@@ -87,6 +88,21 @@ class Connection implements McpResourceReader, ManagedResource {
     return {contents:[{uri,mimeType:"text/plain",text:"external resource"}]};
   }
   dispose(): void { this.#stopped = true; this.#done.resolve(); }
+}
+
+async function beginEventSource(host: ExtensionHost, call: Invocation, resource: ResourceRef<Connection>): Promise<EventPublisher> {
+  if (!host.events) throw new Error("Managed events unavailable");
+  const declaration: EventTypeDefinition = { description:"Counter", schemaDialect:"draft7", inputSchema:{type:"object"} };
+  const publisher = await host.events.register({key:"installation:stream",resourceId:resource.id,eventTypes:["changed"],
+    backgroundTargets:[{type:"connection",value:"device",access:"read"}]});
+  publisher.authorize({type:"connection",value:"device",access:"read"});
+  await publisher.publish({eventId:"one",sequence:1,type:"changed",occurredAt:1,data:{count:1}});
+  await publisher.checkpoint({producedThroughSequence:1});
+  await call.resources.handoff(resource.id);
+  const events: EventConsumerService | undefined = call.events;
+  if(events){const page=await events.poll({sourceId:publisher.sourceId});for(const gap of page.gaps) String(gap.reason);}
+  void declaration;
+  return publisher;
 }
 
 const createExtension: ExtensionFactory = async (host: ExtensionHost): Promise<ExtensionInstance> => {

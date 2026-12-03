@@ -2,7 +2,7 @@
 
 `@nexum-hub/agent-desktop` 是 Nexum 的可选桌面控制扩展。它在 macOS 和 Windows 上通过受管 Node Host 24.22.1、Koffi 3.3.8 和 Agent Desktop v1.4.0 Rust 库控制当前用户的真实桌面。
 
-安装和启用走 Nexum npm Maintenance。当前处于 Phase 57 实施和验收期，各能力的可用性以目标平台的验收证据为准。
+开发已于 2026-12-03 按用户决定搁置，现有实现、文档和历史验收保留，Phase 57 尚未完成交付。以下安装、调用与验证说明作为代码快照资料保留，后续开发、测试和候选发布暂停。
 
 ## Agent Run 调用
 

@@ -42,6 +42,11 @@ import {
 } from "../sdk/output.js";
 import { unavailableState, type StateService } from "./state.js";
 import { unavailableTransfer, type TransferService } from "./transfer.js";
+import {
+  compileEventCatalog, eventJSON, eventRegistration, eventTarget,
+  type EventConsumerService, type EventPublisher, type EventSourceService,
+  type EventTypeDefinition, type RegistryEventServices,
+} from "./events.js";
 import { snapshotBlob } from "../results/artifacts.js";
 import {
   mcpResult,
@@ -86,6 +91,7 @@ export interface ExtensionHandle {
   readonly id: string;
   readonly origin: ContributionOrigin;
   readonly methods: readonly JsonObject[];
+  readonly eventTypes: Readonly<Record<string, EventTypeDefinition>>;
 }
 /** Core-only proof of one prepared successor; never passed to an extension host. */
 export interface ExtensionReplacement {
@@ -108,6 +114,7 @@ export interface RegistryOptions {
   permissions: ReadonlySet<string>;
   /** Core's profile retention service. Only the narrow facade enters SDK code. */
   storage?: StorageService;
+  events?: RegistryEventServices;
   hostRequests?(binding: HostRequestBinding): HostRequestServices | undefined;
   maintenance?(binding: MaintenanceScope): MaintenanceService;
   state?(binding: {
@@ -165,6 +172,7 @@ interface Entry {
   storagePending: Set<Promise<unknown>>;
   storageDone?: AbortController;
   methods: Method[];
+  eventCatalog: ReturnType<typeof compileEventCatalog>;
   state:
     "preparing" | "ready" | "published" | "stopping" | "failed" | "disabled";
   calls: number;
@@ -515,6 +523,7 @@ export class ExtensionRegistry {
       id: newId("extension"),
       origin: source.origin,
       methods: [] as JsonObject[],
+      eventTypes: {} as Readonly<Record<string, EventTypeDefinition>>,
     };
     const preparation = Promise.withResolvers<ExtensionHandle>();
     void preparation.promise.catch(() => {});
@@ -527,6 +536,7 @@ export class ExtensionRegistry {
       calls: 0,
       scripts: 0,
       methods: [],
+      eventCatalog: compileEventCatalog(undefined),
       protected: new WeakSet(),
       storage: new Set(),
       storagePending: new Set(),
@@ -571,6 +581,7 @@ export class ExtensionRegistry {
       method.output = undefined;
     }
     entry.methods = [];
+    entry.eventCatalog = compileEventCatalog(undefined);
     if (entry.replaces?.replacement === entry)
       entry.replaces.replacement = undefined;
     entry.replaces = undefined;
@@ -864,9 +875,136 @@ export class ExtensionRegistry {
     for (const method of Object.values(api)) entry.protected.add(method);
     return api;
   }
+  #eventSources(entry: Entry): EventSourceService {
+    const current = () => {
+      this.#instance(entry);
+      requireCondition(entry.state === "published", "event_source_not_published",
+        "An event source can start only after its complete extension is published.");
+      requireCondition(entry.source.permissions.includes("resource"), "undeclared_permission",
+        "An event producer must declare resource permission.");
+    };
+    const inner = this.#options.events!.source({ sourceInstanceId: entry.resources.id,
+      signal: entry.controller.signal, assertCurrent: current });
+    requireCondition(inner && typeof inner === "object" && !types.isProxy(inner) &&
+      !types.isPromise(inner) && typeof inner.register === "function",
+    "event_service_configuration", "Core must supply an actual event source service.");
+    const api: EventSourceService = Object.freeze<EventSourceService>({
+      register: async (input) => {
+        current();
+        const fixed = eventRegistration(input, entry.eventCatalog.definitions);
+        const publisher = await inner.register(fixed);
+        current();
+        requireCondition(publisher && typeof publisher === "object" && !types.isProxy(publisher) &&
+          segment(publisher.sourceId) && Number.isSafeInteger(publisher.acceptedThroughSequence) &&
+          publisher.acceptedThroughSequence >= 0 &&
+          ["authorize", "publish", "reportGap", "checkpoint"].every((name) =>
+            typeof Reflect.get(publisher, name) === "function"),
+        "event_service_configuration", "Core did not return an actual event publisher.");
+        const wrapped: EventPublisher = Object.freeze<EventPublisher>({
+          sourceId: publisher.sourceId,
+          acceptedThroughSequence: publisher.acceptedThroughSequence,
+          authorize: (target) => {
+            current();
+            const result = publisher.authorize(eventTarget(target));
+            requireCondition(result === undefined, "event_service_configuration",
+              "Event authorization must finish synchronously in Core.");
+            current();
+          },
+          publish: async (event) => {
+            current();
+            const value = entry.eventCatalog.validate(event);
+            requireCondition(fixed.eventTypes.includes(value.type), "invalid_extension_event",
+              "The event type was not registered for this source.");
+            const receipt = await publisher.publish(value);
+            current();
+            return eventJSON(receipt, 4096);
+          },
+          reportGap: async (input) => {
+            current();
+            const value = eventJSON(input, 4096);
+            requireCondition(isPlainRecord(value) &&
+              Object.keys(value).every((key) => ["fromSequence", "toSequence", "reason"].includes(key)) &&
+              Number.isSafeInteger(value.fromSequence) && value.fromSequence > 0 &&
+              Number.isSafeInteger(value.toSequence) && value.toSequence >= value.fromSequence &&
+              ["upstream_retention", "upstream_overflow", "upstream_already_consumed", "upstream_unavailable"].includes(value.reason),
+            "invalid_extension_event", "A gap needs its exact sequence range and reason.");
+            const receipt = await publisher.reportGap(value);
+            current();
+            return eventJSON(receipt, 4096);
+          },
+          checkpoint: async (input) => {
+            current();
+            const value = eventJSON(input, 4096);
+            requireCondition(isPlainRecord(value) && Object.keys(value).length === 1 &&
+              Number.isSafeInteger(value.producedThroughSequence) && value.producedThroughSequence >= 0,
+            "invalid_extension_event", "A checkpoint needs the observed stream high-water mark.");
+            await publisher.checkpoint(value);
+            current();
+          },
+        });
+        entry.protected.add(publisher);
+        entry.protected.add(wrapped);
+        for (const value of Object.values(wrapped))
+          if (typeof value === "function") entry.protected.add(value);
+        return wrapped;
+      },
+    });
+    entry.protected.add(inner);
+    entry.protected.add(api);
+    entry.protected.add(api.register);
+    return api;
+  }
+  #eventConsumer(entry: Entry, runId: string, signal: AbortSignal,
+    current: () => void, permissions: readonly string[]): EventConsumerService | undefined {
+    if (!this.#options.events) return undefined;
+    const allowed = () => {
+      current();
+      requireCondition(permissions.includes("resource"), "undeclared_permission",
+        "Event consumption requires declared resource permission.");
+    };
+    const inner = this.#options.events.consumer({ sourceInstanceId: entry.resources.id,
+      runId, signal, assertCurrent: allowed });
+    requireCondition(inner && typeof inner === "object" && !types.isProxy(inner) &&
+      !types.isPromise(inner) && inner.sources && typeof inner.sources.list === "function" &&
+      typeof inner.poll === "function" && typeof inner.ack === "function",
+    "event_service_configuration", "Core must supply an actual event consumer service.");
+    const api: EventConsumerService = Object.freeze<EventConsumerService>({
+      sources: Object.freeze({ list: async () => {
+        allowed();
+        const result = await inner.sources.list();
+        allowed();
+        return eventJSON(result, 60 * 1024);
+      } }),
+      poll: async (input) => {
+        allowed();
+        const value = eventJSON(input, 16 * 1024);
+        requireCondition(isPlainRecord(value) && segment(value.sourceId) &&
+          Object.keys(value).every((key) => ["sourceId", "cursor", "limit"].includes(key)) &&
+          (value.cursor === undefined || segment(value.cursor)) &&
+          (value.limit === undefined || (Number.isSafeInteger(value.limit) && value.limit >= 1 && value.limit <= 100)),
+        "invalid_extension_event", "Poll needs one current source and a bounded cursor/page size.");
+        const result = await inner.poll(value);
+        allowed();
+        return eventJSON(result, 60 * 1024);
+      },
+      ack: async (input) => {
+        allowed();
+        const value = eventJSON(input, 16 * 1024);
+        requireCondition(isPlainRecord(value) && Object.keys(value).length === 2 &&
+          segment(value.sourceId) && segment(value.cursor), "invalid_extension_event",
+        "ACK needs the exact source and Core-issued cursor.");
+        await inner.ack(value);
+        allowed();
+      },
+    });
+    for (const value of [inner, api, api.sources, ...Object.values(api), api.sources.list])
+      if (value && (typeof value === "object" || typeof value === "function")) entry.protected.add(value);
+    return api;
+  }
   async #initialize(entry: Entry): Promise<ExtensionHandle> {
     const audit = new NativePromiseAudit();
     const root = this.resources.store.root;
+    const eventSources = this.#options.events ? this.#eventSources(entry) : undefined;
     const host: ExtensionHost = Object.freeze({
       context: json({
         agentId: this.resources.store.binding.agentId,
@@ -887,6 +1025,7 @@ export class ExtensionRegistry {
           permissions: ["storage.reserve"],
         }),
       ),
+      ...(eventSources ? { events: eventSources } : {}),
       authorize: (target: AccessTarget) => {
         this.#instance(entry);
         const fixed = json(target) as unknown as AccessTarget;
@@ -922,6 +1061,10 @@ export class ExtensionRegistry {
       );
       entry.instance = candidate;
       entry.protected.add(candidate);
+      const eventDeclaration = Object.getOwnPropertyDescriptor(candidate, "eventTypes");
+      requireCondition(!eventDeclaration || "value" in eventDeclaration,
+        "invalid_event_catalog", "Event declarations must be stable data properties.");
+      entry.eventCatalog = compileEventCatalog(eventDeclaration?.value);
       let prototype: object | null = candidate;
       while (prototype) {
         requireCondition(
@@ -1075,6 +1218,7 @@ export class ExtensionRegistry {
       entry.methods = methods;
       Object.assign(entry.handle, {
         methods: Object.freeze(methods.map((method) => method.metadata)),
+        eventTypes: entry.eventCatalog.definitions,
       });
       Object.freeze(entry.handle);
       entry.state = "ready";
@@ -1629,6 +1773,8 @@ export class ExtensionRegistry {
             for (const value of Object.values(hostRequests))
               if (typeof value === "function") entry.protected.add(value);
           }
+          const events = this.#eventConsumer(entry, services.runId, services.signal,
+            current, method.permissions);
           const call: Invocation = Object.freeze({
             context: services.context,
             operationId,
@@ -1658,6 +1804,7 @@ export class ExtensionRegistry {
             state,
             transfer,
             maintenance,
+            ...(events ? { events } : {}),
             ...(hostRequests ? { hostRequests } : {}),
             log: (value: LogEntry) => {
               current();

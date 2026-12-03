@@ -89,6 +89,7 @@ export async function restoreExtension(options: ExtensionRuntimeOptions) {
     resources,
     info,
     methods,
+    eventTypes: catalog.eventTypes,
     withPackageChanges: <T>(action: () => Promise<T>) => extensions.withPackageChanges(action),
     published: () => materials.published(),
     scriptSources: () => materials.scriptSources(),

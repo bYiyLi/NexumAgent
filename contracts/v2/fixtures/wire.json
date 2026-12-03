@@ -6311,5 +6311,856 @@
         "limit": 5
       }
     }
+  },
+  {
+    "name": "extension event batch keeps frozen descriptor",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.batch",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "batchId": "batch_a",
+        "routeRevision": 1,
+        "items": [
+          {
+            "receiptId": "receipt_a",
+            "source": {
+              "sourceId": "source_a",
+              "streamKeyDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "extensionObjectId": "pkg_a",
+              "origin": {
+                "type": "extension",
+                "owner": "sample",
+                "namespace": "sample",
+                "version": "1.0.0",
+                "revision": "revision_a"
+              },
+              "catalog": {
+                "changed": {
+                  "description": "Device metadata changed",
+                  "inputSchema": {
+                    "type": "object"
+                  }
+                }
+              },
+              "catalogDigest": "sha256:af0b048563c66dbbcf0e8b79c7f87db905a1bc6e3f36b2da17e5053b4823ba1c",
+              "approvalRevision": "approval_a",
+              "revision": 1,
+              "state": "active",
+              "acceptedThroughSequence": 1,
+              "retainedFloor": 0,
+              "lossCount": 0
+            },
+            "eventId": "event_a",
+            "sequence": 1,
+            "type": "changed",
+            "occurredAt": 1,
+            "data": {
+              "count": 1
+            },
+            "acceptedAt": 2,
+            "digest": "sha256:1afba71421da105f387e0a0ca7cafafd713fc797d48a2ab6ce0fccef044a2825"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "extension event sync has separate type fence",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.sync",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "revision": 1,
+        "routes": [
+          {
+            "sourceId": "source_a",
+            "approvalRevision": "approval_a",
+            "catalogDigest": "sha256:af0b048563c66dbbcf0e8b79c7f87db905a1bc6e3f36b2da17e5053b4823ba1c",
+            "types": [
+              {
+                "type": "changed",
+                "startAfterSequence": 0
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "extension event empty sync revokes routes",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.sync",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "revision": 2,
+        "routes": []
+      }
+    }
+  },
+  {
+    "name": "extension event exact receipt acknowledgement",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.ack",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "batchId": "batch_a",
+        "routeRevision": 1,
+        "items": [
+          {
+            "receiptId": "receipt_a",
+            "sourceId": "source_a",
+            "sequence": 1,
+            "digest": "sha256:1afba71421da105f387e0a0ca7cafafd713fc797d48a2ab6ce0fccef044a2825",
+            "status": "accepted"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "extension event source snapshot is authenticated",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "invoke",
+      "id": "rpc_a",
+      "operation": "extension.events.source.snapshot",
+      "context": {
+        "caller": {
+          "principalId": "user_a",
+          "clientId": "client_a",
+          "grantId": "grant_a",
+          "hostRef": "host_a",
+          "hostCapabilities": {
+            "sampling": true,
+            "elicitation": false,
+            "roots": true
+          }
+        },
+        "authorization": {
+          "agentId": "agent_a",
+          "allowedRoots": [
+            "/tmp/work"
+          ],
+          "budgets": {
+            "imageBytes": 10485760
+          },
+          "revision": "policy_1"
+        },
+        "connection": {
+          "agentId": "agent_a",
+          "profile": "development",
+          "bootId": "boot_a",
+          "cloudEnvironment": "development",
+          "connectionId": "conn_a"
+        }
+      },
+      "input": {
+        "sourceId": "source_a"
+      }
+    }
+  },
+  {
+    "name": "extension event source snapshot result",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "result",
+      "id": "rpc_a",
+      "operation": "extension.events.source.snapshot",
+      "output": {
+        "sourceId": "source_a",
+        "streamKeyDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "extensionObjectId": "pkg_a",
+        "catalogDigest": "sha256:af0b048563c66dbbcf0e8b79c7f87db905a1bc6e3f36b2da17e5053b4823ba1c",
+        "approvalRevision": "approval_a",
+        "revision": 1,
+        "state": "active",
+        "eventTypes": [
+          "changed"
+        ],
+        "acceptedThroughSequence": 1,
+        "producedThroughSequence": 1,
+        "caughtUp": true,
+        "retainedFloor": 0,
+        "lossCount": 0
+      }
+    }
+  },
+  {
+    "name": "extension event producer cannot select owner",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.batch",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "batchId": "batch_a",
+        "routeRevision": 1,
+        "items": [
+          {
+            "receiptId": "receipt_a",
+            "source": {
+              "sourceId": "source_a",
+              "streamKeyDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "extensionObjectId": "pkg_a",
+              "origin": {
+                "type": "extension",
+                "owner": "sample",
+                "namespace": "sample",
+                "version": "1.0.0",
+                "revision": "revision_a"
+              },
+              "catalog": {
+                "changed": {
+                  "description": "Device metadata changed",
+                  "inputSchema": {
+                    "type": "object"
+                  }
+                }
+              },
+              "catalogDigest": "sha256:af0b048563c66dbbcf0e8b79c7f87db905a1bc6e3f36b2da17e5053b4823ba1c",
+              "approvalRevision": "approval_a",
+              "revision": 1,
+              "state": "active",
+              "acceptedThroughSequence": 1,
+              "retainedFloor": 0,
+              "lossCount": 0
+            },
+            "eventId": "event_a",
+            "sequence": 1,
+            "type": "changed",
+            "occurredAt": 1,
+            "data": {
+              "count": 1
+            },
+            "acceptedAt": 2,
+            "digest": "sha256:1afba71421da105f387e0a0ca7cafafd713fc797d48a2ab6ce0fccef044a2825"
+          }
+        ],
+        "ownerId": "forged"
+      }
+    }
+  },
+  {
+    "name": "extension event unsafe sequence is rejected",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.batch",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "batchId": "batch_a",
+        "routeRevision": 1,
+        "items": [
+          {
+            "receiptId": "receipt_a",
+            "source": {
+              "sourceId": "source_a",
+              "streamKeyDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "extensionObjectId": "pkg_a",
+              "origin": {
+                "type": "extension",
+                "owner": "sample",
+                "namespace": "sample",
+                "version": "1.0.0",
+                "revision": "revision_a"
+              },
+              "catalog": {
+                "changed": {
+                  "description": "Device metadata changed",
+                  "inputSchema": {
+                    "type": "object"
+                  }
+                }
+              },
+              "catalogDigest": "sha256:af0b048563c66dbbcf0e8b79c7f87db905a1bc6e3f36b2da17e5053b4823ba1c",
+              "approvalRevision": "approval_a",
+              "revision": 1,
+              "state": "active",
+              "acceptedThroughSequence": 1,
+              "retainedFloor": 0,
+              "lossCount": 0
+            },
+            "eventId": "event_a",
+            "sequence": 9007199254740992,
+            "type": "changed",
+            "occurredAt": 1,
+            "data": {
+              "count": 1
+            },
+            "acceptedAt": 2,
+            "digest": "sha256:1afba71421da105f387e0a0ca7cafafd713fc797d48a2ab6ce0fccef044a2825"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "extension event changed content cannot reuse digest",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.batch",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "batchId": "batch_a",
+        "routeRevision": 1,
+        "items": [
+          {
+            "receiptId": "receipt_a",
+            "source": {
+              "sourceId": "source_a",
+              "streamKeyDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "extensionObjectId": "pkg_a",
+              "origin": {
+                "type": "extension",
+                "owner": "sample",
+                "namespace": "sample",
+                "version": "1.0.0",
+                "revision": "revision_a"
+              },
+              "catalog": {
+                "changed": {
+                  "description": "Device metadata changed",
+                  "inputSchema": {
+                    "type": "object"
+                  }
+                }
+              },
+              "catalogDigest": "sha256:af0b048563c66dbbcf0e8b79c7f87db905a1bc6e3f36b2da17e5053b4823ba1c",
+              "approvalRevision": "approval_a",
+              "revision": 1,
+              "state": "active",
+              "acceptedThroughSequence": 1,
+              "retainedFloor": 0,
+              "lossCount": 0
+            },
+            "eventId": "event_a",
+            "sequence": 1,
+            "type": "changed",
+            "occurredAt": 1,
+            "data": {
+              "count": 2
+            },
+            "acceptedAt": 2,
+            "digest": "sha256:1afba71421da105f387e0a0ca7cafafd713fc797d48a2ab6ce0fccef044a2825"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "extension event duplicate type fence is rejected",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.sync",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "revision": 1,
+        "routes": [
+          {
+            "sourceId": "source_a",
+            "approvalRevision": "approval_a",
+            "catalogDigest": "sha256:af0b048563c66dbbcf0e8b79c7f87db905a1bc6e3f36b2da17e5053b4823ba1c",
+            "types": [
+              {
+                "type": "changed",
+                "startAfterSequence": 0
+              },
+              {
+                "type": "changed",
+                "startAfterSequence": 9
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "extension event rejection needs fixed reason",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "event",
+      "name": "agent.extension.events.ack",
+      "connection": {
+        "agentId": "agent_a",
+        "profile": "development",
+        "bootId": "boot_a",
+        "cloudEnvironment": "development",
+        "connectionId": "conn_a"
+      },
+      "data": {
+        "batchId": "batch_a",
+        "routeRevision": 1,
+        "items": [
+          {
+            "receiptId": "receipt_a",
+            "sourceId": "source_a",
+            "sequence": 1,
+            "digest": "sha256:1afba71421da105f387e0a0ca7cafafd713fc797d48a2ab6ce0fccef044a2825",
+            "status": "rejected"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "extension event page has explicit empty gaps",
+    "contract": "wire.type:ExtensionEventPage",
+    "valid": true,
+    "value": {
+      "events": [],
+      "gaps": [],
+      "retainedFloor": 0,
+      "lossCount": 0
+    }
+  },
+  {
+    "name": "extension event page retains upstream unavailable gap",
+    "contract": "wire.type:ExtensionEventPage",
+    "valid": true,
+    "value": {
+      "events": [],
+      "gaps": [
+        {
+          "fromSequence": 1,
+          "toSequence": 2,
+          "reason": "upstream_unavailable"
+        }
+      ],
+      "retainedFloor": 2,
+      "lossCount": 2
+    }
+  },
+  {
+    "name": "extension event page requires gaps field",
+    "contract": "wire.type:ExtensionEventPage",
+    "valid": false,
+    "value": {
+      "events": [],
+      "retainedFloor": 0,
+      "lossCount": 0
+    }
+  },
+  {
+    "name": "extension event page rejects reversed gap",
+    "contract": "wire.type:ExtensionEventPage",
+    "valid": false,
+    "value": {
+      "events": [],
+      "gaps": [
+        {
+          "fromSequence": 2,
+          "toSequence": 1,
+          "reason": "upstream_unavailable"
+        }
+      ],
+      "retainedFloor": 2,
+      "lossCount": 2
+    }
+  },
+  {
+    "name": "extension source authorization has no stale roots",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "invoke",
+      "id": "rpc_source_authority",
+      "operation": "extension.events.source.authorize",
+      "context": {
+        "caller": {
+          "principalId": "user_a",
+          "clientId": "client_a",
+          "grantId": "grant_a",
+          "source": "mcp"
+        },
+        "authorization": {
+          "agentId": "agent_a",
+          "allowedRoots": [],
+          "budgets": {},
+          "revision": "source_authority_locator_v1"
+        },
+        "connection": {
+          "agentId": "agent_a",
+          "profile": "development",
+          "bootId": "boot_a",
+          "cloudEnvironment": "development",
+          "connectionId": "conn_a"
+        }
+      },
+      "input": {
+        "mode": "publisher",
+        "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceId": "source_a",
+        "publisherId": "publisher_a",
+        "sourceInstanceId": "instance_a",
+        "resourceId": "resource_a",
+        "extensionObjectId": "pkg_a",
+        "approvalRevision": "approval_a",
+        "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "creatorDigest": "sha256:4caaa6c734e878717cd3f6cd4a7e43236636619bb592367e8d3fd091a7b77af3",
+        "target": {
+          "type": "url",
+          "value": "http://127.0.0.1:12345",
+          "access": "read"
+        }
+      }
+    }
+  },
+  {
+    "name": "extension source authorization returns current policy",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "result",
+      "id": "rpc_source_authority",
+      "operation": "extension.events.source.authorize",
+      "output": {
+        "mode": "publisher",
+        "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceId": "source_a",
+        "publisherId": "publisher_a",
+        "creatorDigest": "sha256:4caaa6c734e878717cd3f6cd4a7e43236636619bb592367e8d3fd091a7b77af3",
+        "targetDigest": "sha256:c6823fe99043d5a306903af4154f9106149ff3fae6053b58102604774d1262f7",
+        "context": {
+          "caller": {
+            "principalId": "user_a",
+            "clientId": "client_a",
+            "grantId": "grant_a",
+            "hostRef": "host_a",
+            "hostCapabilities": {
+              "sampling": true,
+              "elicitation": false,
+              "roots": true
+            }
+          },
+          "authorization": {
+            "agentId": "agent_a",
+            "allowedRoots": [
+              "/tmp/work"
+            ],
+            "budgets": {
+              "imageBytes": 10485760
+            },
+            "revision": "policy_1"
+          },
+          "connection": {
+            "agentId": "agent_a",
+            "profile": "development",
+            "bootId": "boot_a",
+            "cloudEnvironment": "development",
+            "connectionId": "conn_a"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "extension source historical delivery cannot revive publisher",
+    "contract": "wire",
+    "valid": true,
+    "value": {
+      "type": "invoke",
+      "id": "rpc_source_authority",
+      "operation": "extension.events.source.authorize",
+      "context": {
+        "caller": {
+          "principalId": "user_a",
+          "clientId": "client_a",
+          "grantId": "grant_a",
+          "source": "mcp"
+        },
+        "authorization": {
+          "agentId": "agent_a",
+          "allowedRoots": [],
+          "budgets": {},
+          "revision": "source_authority_locator_v1"
+        },
+        "connection": {
+          "agentId": "agent_a",
+          "profile": "development",
+          "bootId": "boot_a",
+          "cloudEnvironment": "development",
+          "connectionId": "conn_a"
+        }
+      },
+      "input": {
+        "mode": "delivery",
+        "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceId": "source_a",
+        "sourceInstanceId": "instance_a",
+        "resourceId": "resource_a",
+        "extensionObjectId": "pkg_a",
+        "approvalRevision": "approval_a",
+        "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "creatorDigest": "sha256:4caaa6c734e878717cd3f6cd4a7e43236636619bb592367e8d3fd091a7b77af3",
+        "target": {
+          "type": "resource",
+          "value": "nexum://events/source_a",
+          "access": "events.deliver"
+        }
+      }
+    }
+  },
+  {
+    "name": "extension source authorization rejects stale roots",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "invoke",
+      "id": "rpc_source_authority",
+      "operation": "extension.events.source.authorize",
+      "context": {
+        "caller": {
+          "principalId": "user_a",
+          "clientId": "client_a",
+          "grantId": "grant_a",
+          "source": "mcp"
+        },
+        "authorization": {
+          "agentId": "agent_a",
+          "allowedRoots": [
+            "/stale"
+          ],
+          "budgets": {},
+          "revision": "source_authority_locator_v1"
+        },
+        "connection": {
+          "agentId": "agent_a",
+          "profile": "development",
+          "bootId": "boot_a",
+          "cloudEnvironment": "development",
+          "connectionId": "conn_a"
+        }
+      },
+      "input": {
+        "mode": "publisher",
+        "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceId": "source_a",
+        "publisherId": "publisher_a",
+        "sourceInstanceId": "instance_a",
+        "resourceId": "resource_a",
+        "extensionObjectId": "pkg_a",
+        "approvalRevision": "approval_a",
+        "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "creatorDigest": "sha256:4caaa6c734e878717cd3f6cd4a7e43236636619bb592367e8d3fd091a7b77af3",
+        "target": {
+          "type": "url",
+          "value": "http://127.0.0.1:12345",
+          "access": "read"
+        }
+      }
+    }
+  },
+  {
+    "name": "extension source publisher authorization requires handle",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "invoke",
+      "id": "rpc_source_authority",
+      "operation": "extension.events.source.authorize",
+      "context": {
+        "caller": {
+          "principalId": "user_a",
+          "clientId": "client_a",
+          "grantId": "grant_a",
+          "source": "mcp"
+        },
+        "authorization": {
+          "agentId": "agent_a",
+          "allowedRoots": [],
+          "budgets": {},
+          "revision": "source_authority_locator_v1"
+        },
+        "connection": {
+          "agentId": "agent_a",
+          "profile": "development",
+          "bootId": "boot_a",
+          "cloudEnvironment": "development",
+          "connectionId": "conn_a"
+        }
+      },
+      "input": {
+        "mode": "publisher",
+        "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceId": "source_a",
+        "sourceInstanceId": "instance_a",
+        "resourceId": "resource_a",
+        "extensionObjectId": "pkg_a",
+        "approvalRevision": "approval_a",
+        "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "creatorDigest": "sha256:4caaa6c734e878717cd3f6cd4a7e43236636619bb592367e8d3fd091a7b77af3",
+        "target": {
+          "type": "url",
+          "value": "http://127.0.0.1:12345",
+          "access": "read"
+        }
+      }
+    }
+  },
+  {
+    "name": "extension source historical delivery rejects publisher handle",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "invoke",
+      "id": "rpc_source_authority",
+      "operation": "extension.events.source.authorize",
+      "context": {
+        "caller": {
+          "principalId": "user_a",
+          "clientId": "client_a",
+          "grantId": "grant_a",
+          "source": "mcp"
+        },
+        "authorization": {
+          "agentId": "agent_a",
+          "allowedRoots": [],
+          "budgets": {},
+          "revision": "source_authority_locator_v1"
+        },
+        "connection": {
+          "agentId": "agent_a",
+          "profile": "development",
+          "bootId": "boot_a",
+          "cloudEnvironment": "development",
+          "connectionId": "conn_a"
+        }
+      },
+      "input": {
+        "mode": "delivery",
+        "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceId": "source_a",
+        "sourceInstanceId": "instance_a",
+        "resourceId": "resource_a",
+        "extensionObjectId": "pkg_a",
+        "approvalRevision": "approval_a",
+        "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "creatorDigest": "sha256:4caaa6c734e878717cd3f6cd4a7e43236636619bb592367e8d3fd091a7b77af3",
+        "target": {
+          "type": "resource",
+          "value": "nexum://events/source_a",
+          "access": "events.deliver"
+        },
+        "publisherId": "publisher_a"
+      }
+    }
+  },
+  {
+    "name": "extension source historical delivery has exact read target",
+    "contract": "wire",
+    "valid": false,
+    "value": {
+      "type": "invoke",
+      "id": "rpc_source_authority",
+      "operation": "extension.events.source.authorize",
+      "context": {
+        "caller": {
+          "principalId": "user_a",
+          "clientId": "client_a",
+          "grantId": "grant_a",
+          "source": "mcp"
+        },
+        "authorization": {
+          "agentId": "agent_a",
+          "allowedRoots": [],
+          "budgets": {},
+          "revision": "source_authority_locator_v1"
+        },
+        "connection": {
+          "agentId": "agent_a",
+          "profile": "development",
+          "bootId": "boot_a",
+          "cloudEnvironment": "development",
+          "connectionId": "conn_a"
+        }
+      },
+      "input": {
+        "mode": "delivery",
+        "nonce": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sourceId": "source_a",
+        "sourceInstanceId": "instance_a",
+        "resourceId": "resource_a",
+        "extensionObjectId": "pkg_a",
+        "approvalRevision": "approval_a",
+        "catalogDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "creatorDigest": "sha256:4caaa6c734e878717cd3f6cd4a7e43236636619bb592367e8d3fd091a7b77af3",
+        "target": {
+          "type": "resource",
+          "value": "nexum://events/source_a",
+          "access": "write"
+        }
+      }
+    }
   }
 ]

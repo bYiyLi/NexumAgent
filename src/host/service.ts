@@ -588,7 +588,7 @@ export class HostService {
         Array.isArray(value.permissions) &&
         value.permissions.every(
           (permission: unknown) => typeof permission === "string",
-        ),
+        ) && (value.eventService === undefined || typeof value.eventService === "boolean"),
       "extension_unavailable",
       "The host cannot activate this extension.",
     );
@@ -598,6 +598,7 @@ export class HostService {
         preparationId: value.preparationId,
         permissions: value.permissions as string[],
         approval: parseExtensionApproval(value.approval),
+        ...(value.eventService === true ? { eventService: true } : {}),
       },
       signal,
     );
@@ -693,6 +694,24 @@ export class HostService {
       value.instanceId===this.#instanceId && typeof value.sourceInstanceId==="string" &&
       typeof value.processId==="string", "resource_unavailable", "The process controller is unavailable.");
     return await this.#extensions.stopProcess(value.sourceInstanceId,value.processId);
+  }
+
+  async stopEventSource(value: unknown): Promise<unknown> {
+    requireCondition(!this.#closed && this.#extensions && isPlainRecord(value) &&
+      value.instanceId === this.#instanceId &&
+      Object.keys(value).every((key) => ["instanceId", "sourceInstanceId", "resourceId",
+        "sourceId", "publisherId", "reason"].includes(key)) &&
+      ["sourceInstanceId", "sourceId", "publisherId"].every((key) =>
+        typeof value[key] === "string" && (value[key] as string).length > 0 &&
+        (value[key] as string).length <= 256) &&
+      typeof value.resourceId === "string" && /^res_[0-9a-f]{32}$/.test(value.resourceId) &&
+      value.reason === "permission_revoked", "event_source_unavailable",
+    "The event producer stop request is invalid.");
+    return await this.#extensions.stopEventSource({
+      sourceInstanceId: value.sourceInstanceId as string, resourceId: value.resourceId,
+      sourceId: value.sourceId as string, publisherId: value.publisherId as string,
+      reason: "permission_revoked",
+    });
   }
 
   async invokeExtension(value: unknown, signal: AbortSignal): Promise<unknown> {

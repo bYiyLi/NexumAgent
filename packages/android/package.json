@@ -1,0 +1,72 @@
+{
+  "name": "@nexum-hub/android",
+  "version": "0.1.0",
+  "description": "Nexum 自有 Android 设备控制客户端与受管扩展",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": "24.22.1"
+  },
+  "packageManager": "pnpm@10.34.5",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bYiyLi/NexumAgent.git",
+    "directory": "packages/android"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/client/index.d.ts",
+      "import": "./dist/client/index.js"
+    },
+    "./nexum": {
+      "types": "./dist/extension/index.d.ts",
+      "import": "./dist/extension/index.js"
+    },
+    "./installation": {
+      "types": "./dist/client/installation.d.ts",
+      "import": "./dist/client/installation.js"
+    }
+  },
+  "files": [
+    "dist",
+    "instructions",
+    "skills",
+    "README.md",
+    "!**/*.map"
+  ],
+  "nexum": {
+    "apiVersion": 1,
+    "namespace": "android",
+    "permissions": [
+      "connection",
+      "path",
+      "resource",
+      "url"
+    ],
+    "instructions": "./instructions/README.md",
+    "skills": "./skills"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "check": "pnpm typecheck && pnpm build && pnpm test"
+  },
+  "peerDependencies": {
+    "@nexum-hub/sdk": "0.0.1"
+  },
+  "peerDependenciesMeta": {
+    "@nexum-hub/sdk": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nexum-hub/sdk": "file:../extension-api",
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3"
+  }
+}

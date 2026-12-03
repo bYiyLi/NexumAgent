@@ -7,6 +7,7 @@ import type { StateService } from "./state.js";
 import type { TransferService } from "./transfer.js";
 import type { HostRequestServices } from "./host-requests.js";
 import type { MaintenanceService } from "./maintenance.js";
+import type { EventConsumerService, EventSourceService, EventTypeDefinition } from "./events.js";
 
 export interface AccessTarget {
   type:
@@ -39,6 +40,7 @@ export interface ExtensionHost {
   readonly signal: AbortSignal;
   readonly resources: ResourceService;
   readonly storage: StorageService;
+  readonly events?: EventSourceService;
   /** Current instance authority, independent of any particular run/caller. */
   authorize(target: AccessTarget): void;
   log(entry: LogEntry): void;
@@ -54,6 +56,7 @@ export interface Invocation {
   readonly state: StateService;
   readonly transfer: TransferService;
   readonly maintenance: MaintenanceService;
+  readonly events?: EventConsumerService;
   /** Available only when the original, currently authorized Host session supports it. */
   readonly hostRequests?: HostRequestServices;
   log(entry: LogEntry): void;
@@ -78,6 +81,7 @@ export interface MethodDefinition {
 }
 export interface ExtensionInstance {
   methods: Readonly<Record<string, MethodDefinition>>;
+  eventTypes?: Readonly<Record<string, EventTypeDefinition>>;
   dispose?(): void | Promise<void>;
 }
 export type ExtensionFactory = (

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="increment" />
+    <item type="id" name="counter" />
+    <item type="id" name="reset" />
+    <item type="id" name="input" />
+    <item type="id" name="echo" />
+    <item type="id" name="scroll" />
+    <item type="id" name="bottom_target" />
+    <item type="id" name="fixture_deep_link_state" />
+    <item type="id" name="fixture_deep_link_path" />
+    <item type="id" name="fixture_deep_link_tag" />
+    <item type="id" name="fixture_long_press_target" />
+    <item type="id" name="fixture_long_press_count" />
+    <item type="id" name="fixture_double_tap_target" />
+    <item type="id" name="fixture_double_tap_count" />
+    <item type="id" name="fixture_reset" />
+    <item type="id" name="fixture_notification_permission" />
+    <item type="id" name="fixture_notification_enabled" />
+    <item type="id" name="fixture_notification_status" />
+    <item type="id" name="fixture_notification_request" />
+    <item type="id" name="fixture_notification_post" />
+    <item type="id" name="fixture_notification_cancel" />
+    <item type="id" name="fixture_password_input" />
+</resources>

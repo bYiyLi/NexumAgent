@@ -10041,7 +10041,7 @@
     "nativeApiUnitTestsScope": "actual b87 source has 11 tests; earlier recorded 8 belongs to an older source subset"
   },
   "deliveryStatus": {
-    "phase": "in_progress",
+    "phase": "paused",
     "macDesktop": "partial",
     "windowsDesktop": "deferred",
     "fourTargetCi": "successor-source-ci-pending",
@@ -11172,5 +11172,17 @@
       "registryPatchStillMatches": true,
       "extraOverlays": []
     }
+  },
+  "pauseDecision": {
+    "decidedOn": "2026-12-03",
+    "requestedBy": "user",
+    "scope": "@nexum-hub/agent-desktop / Phase 57",
+    "status": "paused",
+    "completion": "incomplete",
+    "implementationRetained": true,
+    "historicalEvidenceRetained": true,
+    "unfinishedAcceptanceRetained": true,
+    "deliveryInstruction": "用户决定暂时搁置本包开发并保留代码，本次仅保存主仓库提交；后续开发、测试、候选发布与联验暂停。",
+    "retainedStatusRole": "其余交付与验收字段保留搁置前已记录状态，不据此宣称 Phase 已完成。"
   }
 }
