@@ -1,0 +1,45 @@
+[
+  {
+    "aliases": [
+      "desktop",
+      "agent-desktop"
+    ],
+    "name": "agent-desktop",
+    "references": [],
+    "summary": "Start here: one headless observe, act, verify workflow, with ref, retry, and unsaved-work safety rules."
+  },
+  {
+    "aliases": [
+      "macos",
+      "agent-desktop-macos"
+    ],
+    "name": "agent-desktop-macos",
+    "platform": "macos",
+    "references": [],
+    "summary": "macOS setup and troubleshooting: permissions, AX identity, application-owned surfaces, and headless refusals."
+  },
+  {
+    "aliases": [
+      "windows",
+      "agent-desktop-windows"
+    ],
+    "name": "agent-desktop-windows",
+    "platform": "windows",
+    "references": [],
+    "summary": "Windows setup and troubleshooting: PowerShell refs, interactive sessions, UIPI, foreground-safe routes, and verification."
+  },
+  {
+    "aliases": [
+      "ffi",
+      "agent-desktop-ffi"
+    ],
+    "name": "agent-desktop-ffi",
+    "references": [
+      "references/build-and-link.md",
+      "references/error-handling.md",
+      "references/ownership.md",
+      "references/threading.md"
+    ],
+    "summary": "Embedding agent-desktop in another process via the C ABI. Build/link, error propagation, handle ownership, threading rules."
+  }
+]

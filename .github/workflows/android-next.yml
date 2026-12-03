@@ -1,0 +1,81 @@
+name: Publish Android next
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: nexum-agent-npm-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'bYiyLi/NexumAgent' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.1
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Use npm with OIDC dist-tag support
+        run: npm install --global npm@11.21.0
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare the SDK and Android next version
+        env:
+          NEXUM_RELEASE_ANDROID: "true"
+        run: node scripts/npm-release.mjs prepare
+      - name: Check Agent runtime and public SDK sources
+        run: pnpm check
+      - name: Build the public SDK
+        run: node scripts/build-extension-api.mjs
+      - name: Check and build Android
+        run: |
+          pnpm --dir packages/android install --ignore-workspace --frozen-lockfile
+          pnpm --dir packages/android check
+      - name: Verify the selected release archives
+        env:
+          NEXUM_RELEASE_ANDROID: "true"
+        run: node scripts/npm-release.mjs verify
+      - name: Pack the actual SDK candidate
+        working-directory: packages/extension-api
+        run: |
+          mkdir -p "$RUNNER_TEMP/android-next-packages"
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/android-next-packages" > "$RUNNER_TEMP/android-next-packages/sdk-pack.json"
+      - name: Pack the actual Android candidate
+        working-directory: packages/android
+        run: npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/android-next-packages" > "$RUNNER_TEMP/android-next-packages/android-pack.json"
+      - name: Verify the clean external TypeScript consumer
+        run: |
+          node scripts/verify-android-consumer.mjs \
+            --sdk-tarball "$RUNNER_TEMP/android-next-packages/nexum-hub-sdk-$RELEASE_VERSION.tgz" \
+            --android-tarball "$RUNNER_TEMP/android-next-packages/nexum-hub-android-$RELEASE_VERSION.tgz" \
+            --typescript "$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc" \
+            --node-types "$GITHUB_WORKSPACE/packages/android/node_modules/@types/node" \
+            > "$RUNNER_TEMP/android-next-packages/external-consumer.json"
+      - name: Verify no npm token is provided for OIDC
+        run: |
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "OIDC publishing must not use NODE_AUTH_TOKEN"
+            exit 1
+          fi
+      - name: Publish SDK then Android with npm OIDC
+        env:
+          NEXUM_RELEASE_ANDROID: "true"
+        run: node scripts/npm-release.mjs publish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-next-${{ github.run_number }}
+          path: ${{ runner.temp }}/android-next-packages
+          if-no-files-found: ignore

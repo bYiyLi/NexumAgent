@@ -5,7 +5,10 @@ import type {
   MobileCallContext,
   MobileSession,
 } from "../core/types.js";
-import { LocalAppCards } from "../knowledge/app-cards.js";
+import {
+  AndroidAppCards,
+  type AppCardProviderOptions,
+} from "../knowledge/app-cards.js";
 import { MobileMemory, type MemoryInput } from "../knowledge/memory.js";
 import {
   inputCredentialField,
@@ -41,12 +44,13 @@ function publicRecording(recording: MobileRecording) {
 /** Shared business operations for ordinary clients and the Nexum adapter. */
 export class MobileKnowledgeService {
   readonly #dataDirectory?: string;
+  readonly #appCards: AndroidAppCards;
   readonly #recordings = new Map<
     string,
     { session: MobileSession; recorder: MobileRecorder }
   >();
   #disposed = false;
-  constructor(dataDirectory?: string) {
+  constructor(dataDirectory?: string, appCards?: AppCardProviderOptions) {
     if (
       dataDirectory !== undefined &&
       (!path.isAbsolute(dataDirectory) || dataDirectory.includes("\0"))
@@ -56,6 +60,12 @@ export class MobileKnowledgeService {
         "Configure an explicit absolute Android dataDirectory.",
       );
     this.#dataDirectory = dataDirectory;
+    this.#appCards = new AndroidAppCards({
+      ...appCards,
+      ...(dataDirectory === undefined
+        ? {}
+        : { localDirectory: path.join(dataDirectory, "app-cards") }),
+    });
   }
   #directory(name: string): string {
     if (!this.#dataDirectory)
@@ -75,9 +85,7 @@ export class MobileKnowledgeService {
   }
   async appCard(session: MobileSession, context?: MobileCallContext) {
     this.#active(context);
-    return new LocalAppCards({
-      localDirectory: this.#directory("app-cards"),
-    }).load(session, context);
+    return this.#appCards.load(session, context);
   }
   async memoryList(input: { appId: string }, context?: MobileCallContext) {
     this.#active(context);
@@ -109,7 +117,9 @@ export class MobileKnowledgeService {
     context?: MobileCallContext,
   ) {
     this.#active(context);
-    return inputCredentialField(session, input, context);
+    return inputCredentialField(session, input, context, {
+      credentialsDirectory: this.#directory("credentials"),
+    });
   }
   start(
     session: MobileSession,

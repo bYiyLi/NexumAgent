@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,10 +13,23 @@ const packages = [
   { key: "sdk", name: "@nexum-hub/sdk", dir: "packages/extension-api" },
   { key: "browser", name: "@nexum-hub/browser", dir: "packages/browser" },
 ];
+const desktopPackage = { key: "desktop", name: "@nexum-hub/agent-desktop", dir: "packages/agent-desktop" };
+const androidPackage = { key: "android", name: "@nexum-hub/android", dir: "packages/android" };
 const defaultVersion = "0.0.1";
 const stableTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
-export function packagesForTag(tag) {
+export function packagesForTag(tag, desktopOnly = false, androidOnly = false) {
+  if (desktopOnly && androidOnly)
+    throw new Error("Agent Desktop and Android release modes are mutually exclusive.");
+  if (desktopOnly) {
+    if (tag !== "next") throw new Error("Agent Desktop publishing requires the next dist-tag.");
+    return [desktopPackage];
+  }
+  if (androidOnly) {
+    if (tag !== "next")
+      throw new Error("Android publishing requires the next dist-tag.");
+    return [packages[0], androidPackage];
+  }
   if (tag === "latest") return packages.filter((item) => item.key === "sdk");
   if (tag === "next") return [...packages];
   throw new Error(`Unsupported npm dist-tag: ${tag}`);
@@ -36,7 +51,20 @@ function compareParts(a, b) {
   return 0;
 }
 
-export function releasePlan({ eventName, ref, runNumber, tags = [] }) {
+export function releasePlan({ eventName, ref, runNumber, tags = [], desktopOnly = false, desktopVersion = defaultVersion, androidOnly = false }) {
+  if (desktopOnly && androidOnly)
+    throw new Error("Agent Desktop and Android release modes are mutually exclusive.");
+  if (androidOnly && eventName !== "workflow_dispatch")
+    throw new Error("Android publishing requires a manual next preview on main.");
+  if (desktopOnly) {
+    if (eventName !== "workflow_dispatch" || !["refs/heads/main", "refs/heads/codex/phase57-desktop"].includes(ref))
+      throw new Error("Agent Desktop preview publishing requires main or codex/phase57-desktop.");
+    if (!/^[1-9]\d*$/.test(String(runNumber)))
+      throw new Error("A unique GitHub run number is required for previews.");
+    const base = desktopVersion.split("-")[0];
+    parseTag("v" + base);
+    return { mode: "preview", tag: "next", version: `${base}-next.${runNumber}` };
+  }
   if (eventName === "push") {
     const prefix = "refs/tags/";
     if (!ref.startsWith(prefix))
@@ -47,7 +75,9 @@ export function releasePlan({ eventName, ref, runNumber, tags = [] }) {
   if (eventName !== "workflow_dispatch" || ref !== "refs/heads/main")
     throw new Error("Manual preview publishing is allowed only on main.");
   if (!/^[1-9]\d*$/.test(String(runNumber)))
-    throw new Error("A unique GitHub run number is required for previews.");
+    throw new Error(androidOnly
+      ? "A unique GitHub run ID is required for Android previews."
+      : "A unique GitHub run number is required for previews.");
   const known = tags.filter((name) => stableTag.test(name)).map(parseTag);
   const latest = known.sort(compareParts).at(-1);
   const parts = latest ? [...latest] : parseTag(`v${defaultVersion}`);
@@ -59,7 +89,7 @@ export function releasePlan({ eventName, ref, runNumber, tags = [] }) {
   return {
     mode: "preview",
     tag: "next",
-    version: `${parts.join(".")}-next.${runNumber}`,
+    version: `${parts.join(".")}-next.${androidOnly ? `android.${runNumber}` : runNumber}`,
   };
 }
 
@@ -70,6 +100,46 @@ export function assertNoSourceMaps(packageName, paths) {
       /\.map$/i,
       `${packageName}: source maps must not be published: ${filename}`,
     );
+}
+
+const androidDocuments = new Set([
+  "README.md",
+  "instructions/README.md",
+  "skills/android-control/SKILL.md",
+  "skills/android-control/references/android.md",
+  "skills/android-control/references/recovery.md",
+]);
+
+export function assertAndroidArchive(paths) {
+  const names = new Set(paths);
+  const required = [
+    "package.json",
+    ...androidDocuments,
+    "dist/client/index.js",
+    "dist/client/index.d.ts",
+    "dist/client/installation.js",
+    "dist/client/installation.d.ts",
+    "dist/extension/index.js",
+    "dist/extension/index.d.ts",
+  ];
+  for (const filename of required)
+    assert.ok(names.has(filename), `@nexum-hub/android is missing ${filename}`);
+  for (const filename of names) {
+    assert.ok(
+      typeof filename === "string" &&
+        !filename.startsWith("/") &&
+        !filename.includes("\\") &&
+        !filename.includes("\0") &&
+        !filename.split("/").some((part) => part === ".." || part === ""),
+      `Android archive has an unsafe path: ${filename}`,
+    );
+    assert.ok(
+      filename === "package.json" ||
+        androidDocuments.has(filename) ||
+        /^dist\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:js|d\.ts)$/.test(filename),
+      `Android archive file is outside its release allowlist: ${filename}`,
+    );
+  }
 }
 
 function json(relative) {
@@ -88,11 +158,14 @@ function writeEnv(name, value) {
     appendFileSync(process.env.GITHUB_ENV, `${name}=${value}\n`);
 }
 
+const includeDesktop = () => process.env.NEXUM_RELEASE_AGENT_DESKTOP === "true";
+const includeAndroid = () => process.env.NEXUM_RELEASE_ANDROID === "true";
+
 function prepare() {
   const eventName = process.env.GITHUB_EVENT_NAME;
   const ref = process.env.GITHUB_REF ?? "";
   let tags = [];
-  if (eventName === "workflow_dispatch") {
+  if (eventName === "workflow_dispatch" && !includeDesktop()) {
     tags = execFileSync("git", ["tag", "--merged", "HEAD", "--list", "v*"], {
       cwd: root,
       encoding: "utf8",
@@ -104,8 +177,11 @@ function prepare() {
   const plan = releasePlan({
     eventName,
     ref,
-    runNumber: process.env.GITHUB_RUN_NUMBER,
+    runNumber: includeAndroid() ? process.env.GITHUB_RUN_ID : process.env.GITHUB_RUN_NUMBER,
     tags,
+    desktopOnly: includeDesktop(),
+    desktopVersion: includeDesktop() ? json(path.join(desktopPackage.dir, "package.json")).version : undefined,
+    androidOnly: includeAndroid(),
   });
   if (plan.mode === "stable") {
     const tagged = execFileSync(
@@ -129,17 +205,23 @@ function prepare() {
     if (result.status !== 0)
       throw new Error("Official release tags must point to a commit on main.");
   }
-  for (const item of packagesForTag(plan.tag)) {
+  if (includeAndroid()) {
+    const privateValue = json(path.join(androidPackage.dir, "package.json")).private;
+    assert.ok(privateValue === undefined || privateValue === false,
+      "Android release preparation cannot override a private or invalid package marker.");
+  }
+  for (const item of packagesForTag(plan.tag, includeDesktop(), includeAndroid())) {
     const relative = path.join(item.dir, "package.json");
     const manifest = json(relative);
     assert.equal(manifest.name, item.name);
     manifest.version = plan.version;
     manifest.publishConfig.tag = plan.tag;
-    if (item.key === "browser")
+    if (item.key === "browser" || item.key === "android")
       manifest.peerDependencies["@nexum-hub/sdk"] = plan.version;
+    if (item.key === "android") manifest.private = false;
     save(relative, manifest);
   }
-  if (plan.tag === "next") {
+  if (plan.tag === "next" && !includeDesktop() && !includeAndroid()) {
     const ledger = json("packages/browser/implementation.json");
     ledger.packageVersion = plan.version;
     save("packages/browser/implementation.json", ledger);
@@ -164,7 +246,7 @@ function inspectRelease() {
   if (!version || !["next", "latest"].includes(tag))
     throw new Error("Run the release preparation step first.");
   const packageEntries = [];
-  const selectedPackages = packagesForTag(tag);
+  const selectedPackages = packagesForTag(tag, includeDesktop(), includeAndroid());
   for (const item of selectedPackages) {
     const dir = path.join(root, item.dir);
     const manifest = json(path.join(item.dir, "package.json"));
@@ -174,12 +256,7 @@ function inspectRelease() {
     assert.equal(manifest.publishConfig.access, "public");
     assert.equal(manifest.publishConfig.tag, tag);
     assert.equal(manifest.license, "UNLICENSED");
-    const [pack] = JSON.parse(
-      execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], {
-        cwd: dir,
-        encoding: "utf8",
-      }),
-    );
+    const pack = inspectArchive(dir);
     assert.equal(pack.name, item.name);
     assert.equal(pack.version, version);
     assert.match(pack.shasum, /^[a-f0-9]{40}$/);
@@ -188,6 +265,23 @@ function inspectRelease() {
     assertNoSourceMaps(item.name, names);
     for (const required of {
       sdk: ["dist/index.js", "dist/index.d.ts"],
+      android: [
+        "dist/client/index.js",
+        "dist/client/index.d.ts",
+        "dist/client/installation.js",
+        "dist/client/installation.d.ts",
+        "dist/extension/index.js",
+        "dist/extension/index.d.ts",
+      ],
+      desktop: [
+        "dist/client/index.js",
+        "dist/extension/index.js",
+        "native/manifest.json",
+        "LICENSE-AGENT-DESKTOP",
+        "THIRD_PARTY_NOTICES.generated.txt",
+        "skills/desktop-control/SKILL.md",
+        "upstream-skills/agent-desktop/SKILL.md",
+      ],
       browser: [
         "dist/client/index.js",
         "dist/extension/index.js",
@@ -202,6 +296,46 @@ function inspectRelease() {
         filename,
         /(^|\/)(node_modules|test|archive|\.git|\.nexum|src)(\/|$)|(^|\/)(\.env[^/]*|.*\.pem)$/,
       );
+    if (item.key === "desktop") {
+      execFileSync(process.execPath, ["tools/native-assets.mjs", "verify"], { cwd: dir, stdio: "inherit" });
+      const native = json(path.join(item.dir, "native", "manifest.json"));
+      const expected = new Set(["native/manifest.json"]);
+      for (const [target, platform] of Object.entries(native.platforms)) {
+        for (const asset of [platform.library, ...platform.helpers]) {
+          expected.add(path.posix.join("native", target, asset.path));
+        }
+      }
+      assert.deepEqual(new Set([...names].filter(name => name.startsWith("native/"))), expected);
+    }
+    if (item.key === "android") {
+      assertAndroidArchive(names);
+      assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-next\.android\.[1-9]\d*$/);
+      assert.equal(manifest.engines.node, "24.22.1");
+      assert.equal(manifest.nexum.apiVersion, 1);
+      assert.equal(manifest.nexum.namespace, "android");
+      assert.equal(manifest.nexum.instructions, "./instructions/README.md");
+      assert.equal(manifest.nexum.skills, "./skills");
+      assert.deepEqual(Object.keys(manifest.exports).sort(), [".", "./installation", "./nexum"]);
+      for (const [entry, target] of Object.entries({
+        ".": "client/index",
+        "./installation": "client/installation",
+        "./nexum": "extension/index",
+      })) {
+        assert.equal(manifest.exports[entry].import, `./dist/${target}.js`);
+        assert.equal(manifest.exports[entry].types, `./dist/${target}.d.ts`);
+      }
+      assert.equal(manifest.peerDependencies["@nexum-hub/sdk"], version);
+      assert.equal(manifest.peerDependenciesMeta["@nexum-hub/sdk"].optional, true);
+      assert.ok(!manifest.dependencies?.["@nexum-hub/sdk"]);
+      assert.ok(!manifest.optionalDependencies?.["@nexum-hub/sdk"]);
+      assert.equal(manifest.bundledDependencies, undefined);
+      assert.equal(manifest.bundleDependencies, undefined);
+      for (const dependencies of [manifest.dependencies, manifest.optionalDependencies])
+        for (const [name, specifier] of Object.entries(dependencies ?? {})) {
+          assert.doesNotMatch(name, /python|pyodide|brython/i);
+          assert.doesNotMatch(specifier, /^(?:file:|link:|workspace:)/);
+        }
+    }
     packageEntries.push({ ...item, dir, manifest, pack });
     console.log(`Verified ${item.name}@${version}: ${pack.files.length} files`);
   }
@@ -217,6 +351,24 @@ function inspectRelease() {
     assert.equal(extension.extensionVersion, version.split("-")[0]);
   }
   return packageEntries;
+}
+
+function inspectArchive(dir) {
+  const scratch = mkdtempSync(path.join(tmpdir(), "nexum-npm-release-"));
+  try {
+    const [pack] = JSON.parse(execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], {
+      cwd: dir, encoding: "utf8",
+    }));
+    const archive = path.join(scratch, pack.filename);
+    const bytes = readFileSync(archive);
+    assert.equal(createHash("sha1").update(bytes).digest("hex"), pack.shasum);
+    assert.equal("sha512-" + createHash("sha512").update(bytes).digest("base64"), pack.integrity);
+    const paths = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" }).trim().split(/\r?\n/);
+    assert.deepEqual(new Set(paths), new Set(pack.files.map(file => "package/" + file.path)));
+    return pack;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 async function registryPackage(name) {

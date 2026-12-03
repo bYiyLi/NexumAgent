@@ -25,6 +25,7 @@ const peer = new Peer(process.stdin, process.stdout, async (method, params, sign
       builtinFamilies: [...defaultBuiltins] };
   }
   if (!service) throw new Error("host is not initialized");
+  if (method === "host.shutdown") return await service.shutdown(params);
   if (method === "host.configure") return await service.configure(params);
   if (method === "host.ready") return await service.ready(params, signal);
   if (method === "run.execute") return await service.execute(params, signal);

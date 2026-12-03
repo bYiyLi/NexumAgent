@@ -1,0 +1,3939 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 85a4b82..302378b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -54,6 +54,7 @@ dependencies = [
+ name = "agent-desktop-ffi"
+ version = "1.4.0"
+ dependencies = [
++ "agent-desktop",
+  "agent-desktop-core",
+  "agent-desktop-linux",
+  "agent-desktop-macos",
+diff --git a/apps/docs/content/docs/ffi/api.mdx b/apps/docs/content/docs/ffi/api.mdx
+index 730f33e..cce91ff 100644
+--- a/apps/docs/content/docs/ffi/api.mdx
++++ b/apps/docs/content/docs/ffi/api.mdx
+@@ -30,6 +30,7 @@ Enum fields inside structs are stored as `int32_t`. The library validates each o
+     <tr><td><code>AdScreenshotKind</code></td><td><code>AD_SCREENSHOT_KIND_SCREEN</code> 0, <code>AD_SCREENSHOT_KIND_FULL_SCREEN</code> 2</td></tr>
+     <tr><td><code>AdSnapshotSurface</code></td><td><code>AD_SNAPSHOT_SURFACE_WINDOW</code> 0, <code>AD_SNAPSHOT_SURFACE_FOCUSED</code> 1, <code>AD_SNAPSHOT_SURFACE_MENU</code> 2, <code>AD_SNAPSHOT_SURFACE_MENUBAR</code> 3, <code>AD_SNAPSHOT_SURFACE_SHEET</code> 4, <code>AD_SNAPSHOT_SURFACE_POPOVER</code> 5, <code>AD_SNAPSHOT_SURFACE_ALERT</code> 6, <code>AD_SNAPSHOT_SURFACE_DESKTOP</code> 7, <code>AD_SNAPSHOT_SURFACE_TASKBAR</code> 8, <code>AD_SNAPSHOT_SURFACE_SYSTEM_TRAY</code> 9, <code>AD_SNAPSHOT_SURFACE_QUICK_SETTINGS</code> 10, <code>AD_SNAPSHOT_SURFACE_NOTIFICATION_CENTER</code> 11, <code>AD_SNAPSHOT_SURFACE_TOOLBAR</code> 12, <code>AD_SNAPSHOT_SURFACE_DOCK</code> 13, <code>AD_SNAPSHOT_SURFACE_SPOTLIGHT</code> 14, <code>AD_SNAPSHOT_SURFACE_MENU_BAR_EXTRAS</code> 15, <code>AD_SNAPSHOT_SURFACE_SYSTEM_TRAY_OVERFLOW</code> 16, <code>AD_SNAPSHOT_SURFACE_START_MENU</code> 17, <code>AD_SNAPSHOT_SURFACE_ACTION_CENTER</code> 18</td></tr>
+     <tr><td><code>AdStepMechanism</code></td><td><code>AD_STEP_MECHANISM_SEMANTIC_API</code> 1, <code>AD_STEP_MECHANISM_PHYSICAL_SYNTHETIC</code> 2</td></tr>
++    <tr><td><code>AdCommandOutputKind</code></td><td><code>AD_COMMAND_OUTPUT_JSON_ENVELOPE</code> 0, <code>AD_COMMAND_OUTPUT_PASSTHROUGH</code> 1</td></tr>
+     <tr><td><code>AdWindowOpKind</code></td><td><code>AD_WINDOW_OP_KIND_RESIZE</code> 0, <code>AD_WINDOW_OP_KIND_MOVE</code> 1, <code>AD_WINDOW_OP_KIND_MINIMIZE</code> 2, <code>AD_WINDOW_OP_KIND_MAXIMIZE</code> 3, <code>AD_WINDOW_OP_KIND_RESTORE</code> 4</td></tr>
+   </tbody>
+ </table>
+diff --git a/crates/core/src/adapter/input.rs b/crates/core/src/adapter/input.rs
+index 25f80d1..0c93772 100644
+--- a/crates/core/src/adapter/input.rs
++++ b/crates/core/src/adapter/input.rs
+@@ -41,6 +41,24 @@ pub trait InputOps: Send + Sync {
+         Err(AdapterError::not_supported("key_event"))
+     }
+
++    /// Input edges are available only to a host that owns the release transaction.
++    fn managed_key_event(
++        &self,
++        _combo: &KeyCombo,
++        _down: bool,
++        _lease: &InteractionLease,
++    ) -> Result<(), AdapterError> {
++        Err(AdapterError::not_supported("managed_key_event"))
++    }
++
++    fn managed_mouse_event(
++        &self,
++        _event: MouseEvent,
++        _lease: &InteractionLease,
++    ) -> Result<OperationReport, AdapterError> {
++        Err(AdapterError::not_supported("managed_mouse_event"))
++    }
++
+     fn drag(
+         &self,
+         _params: DragParams,
+diff --git a/crates/core/src/commands/key_down.rs b/crates/core/src/commands/key_down.rs
+index f8c8c69..e34d529 100644
+--- a/crates/core/src/commands/key_down.rs
++++ b/crates/core/src/commands/key_down.rs
+@@ -17,3 +17,23 @@ pub fn execute(args: KeyDownArgs, adapter: &dyn PlatformAdapter) -> Result<Value
+         "key-down", "press",
+     ))
+ }
++
++/// The CLI continues to reject standalone edges. Only a registered host scope
++/// may span calls, and it must provide both a live Session and headed policy.
++pub fn execute_with_context(
++    args: KeyDownArgs,
++    adapter: &dyn PlatformAdapter,
++    context: &crate::context::CommandContext,
++) -> Result<Value, AppError> {
++    if context.managed_input_owner().is_none() {
++        return execute(args, adapter);
++    }
++    crate::commands::managed_input::require_scope(context)?;
++    let combo = parse_combo_normalized(&args.combo)?;
++    ensure_combo_allowed(&combo, &args.combo, args.force, adapter)?;
++    let lease = crate::commands::helpers::acquire_interaction_lease(adapter)?;
++    adapter.managed_key_event(&combo, true, &lease)?;
++    Ok(
++        serde_json::json!({"combo":args.combo,"down":true,"disposition":crate::DeliverySemantics::delivered_unverified()}),
++    )
++}
+diff --git a/crates/core/src/commands/key_up.rs b/crates/core/src/commands/key_up.rs
+index 6128931..b3d3a35 100644
+--- a/crates/core/src/commands/key_up.rs
++++ b/crates/core/src/commands/key_up.rs
+@@ -17,3 +17,23 @@ pub fn execute(args: KeyUpArgs, adapter: &dyn PlatformAdapter) -> Result<Value,
+         "key-up", "press",
+     ))
+ }
++
++/// The CLI continues to reject standalone edges. Only a registered host scope
++/// may span calls, and it must provide both a live Session and headed policy.
++pub fn execute_with_context(
++    args: KeyUpArgs,
++    adapter: &dyn PlatformAdapter,
++    context: &crate::context::CommandContext,
++) -> Result<Value, AppError> {
++    if context.managed_input_owner().is_none() {
++        return execute(args, adapter);
++    }
++    crate::commands::managed_input::require_scope(context)?;
++    let combo = parse_combo_normalized(&args.combo)?;
++    ensure_combo_allowed(&combo, &args.combo, args.force, adapter)?;
++    let lease = crate::commands::helpers::acquire_interaction_lease(adapter)?;
++    adapter.managed_key_event(&combo, false, &lease)?;
++    Ok(
++        serde_json::json!({"combo":args.combo,"down":false,"disposition":crate::DeliverySemantics::delivered_unverified()}),
++    )
++}
+diff --git a/crates/core/src/commands/managed_input.rs b/crates/core/src/commands/managed_input.rs
+new file mode 100644
+index 0000000..3858b86
+--- /dev/null
++++ b/crates/core/src/commands/managed_input.rs
+@@ -0,0 +1,50 @@
++use crate::context::CommandContext;
++use crate::{AppError, Modifier, MouseButton, MouseEvent, MouseEventKind, PlatformAdapter, Point};
++
++pub(super) fn require_scope(context: &CommandContext) -> Result<(), AppError> {
++    if context.session_id().is_none() || context.managed_input_owner().is_none() {
++        return Err(AppError::invalid_input(
++            "Held input requires a registered hosted Run and active Session",
++        ));
++    }
++    context
++        .physical_input_policy()
++        .require(crate::Effect::CursorMove, "held-input")?;
++    Ok(())
++}
++
++pub(super) fn mouse(
++    x: f64,
++    y: f64,
++    button: MouseButton,
++    modifiers: Vec<Modifier>,
++    down: bool,
++    adapter: &dyn PlatformAdapter,
++    context: &CommandContext,
++) -> Result<serde_json::Value, AppError> {
++    require_scope(context)?;
++    let point = Point { x, y };
++    point.validate()?;
++    let lease = crate::commands::helpers::acquire_interaction_lease(adapter)?;
++    let report = adapter.managed_mouse_event(
++        MouseEvent {
++            kind: if down {
++                MouseEventKind::Down
++            } else {
++                MouseEventKind::Up
++            },
++            point,
++            button,
++            modifiers,
++        },
++        &lease,
++    )?;
++    crate::commands::operation_response::operation_response(
++        &report,
++        serde_json::json!({"x":x,"y":y,"down":down}),
++    )
++}
++
++#[cfg(test)]
++#[path = "managed_input_tests.rs"]
++mod tests;
+diff --git a/crates/core/src/commands/managed_input_tests.rs b/crates/core/src/commands/managed_input_tests.rs
+new file mode 100644
+index 0000000..a80a002
+--- /dev/null
++++ b/crates/core/src/commands/managed_input_tests.rs
+@@ -0,0 +1,123 @@
++use super::*;
++use crate::adapter::{ActionOps, InputOps, ObservationOps, SystemOps};
++use crate::{AdapterError, InteractionLease, KeyCombo, OperationReport};
++use std::sync::Mutex;
++
++#[derive(Default)]
++struct Capture(Mutex<Vec<String>>);
++impl ObservationOps for Capture {}
++impl ActionOps for Capture {}
++impl SystemOps for Capture {
++    crate::adapter::guarded_interaction_lease!();
++}
++impl InputOps for Capture {
++    fn managed_key_event(
++        &self,
++        key: &KeyCombo,
++        down: bool,
++        _: &InteractionLease,
++    ) -> Result<(), AdapterError> {
++        self.0.lock().unwrap().push(format!("{}:{down}", key.key));
++        Ok(())
++    }
++    fn managed_mouse_event(
++        &self,
++        event: MouseEvent,
++        _: &InteractionLease,
++    ) -> Result<OperationReport, AdapterError> {
++        self.0.lock().unwrap().push(format!("{:?}", event.kind));
++        Ok(OperationReport::pointer_dispatched(&event, false))
++    }
++}
++
++fn context() -> CommandContext {
++    CommandContext::default()
++        .with_cursor_overlay_session("held-test", crate::CursorOverlayConfig::default())
++        .with_managed_input_owner(Some("run_test".into()))
++        .with_headed(true)
++}
++
++#[test]
++fn managed_keyboard_and_pointer_edges_reach_adapter() {
++    let adapter = Capture::default();
++    crate::commands::key_down::execute_with_context(
++        crate::commands::key_down::KeyDownArgs {
++            combo: "shift".into(),
++            force: false,
++        },
++        &adapter,
++        &context(),
++    )
++    .unwrap();
++    crate::commands::key_up::execute_with_context(
++        crate::commands::key_up::KeyUpArgs {
++            combo: "shift".into(),
++            force: false,
++        },
++        &adapter,
++        &context(),
++    )
++    .unwrap();
++    mouse(
++        1.0,
++        2.0,
++        MouseButton::Left,
++        vec![],
++        true,
++        &adapter,
++        &context(),
++    )
++    .unwrap();
++    mouse(
++        1.0,
++        2.0,
++        MouseButton::Left,
++        vec![],
++        false,
++        &adapter,
++        &context(),
++    )
++    .unwrap();
++    assert_eq!(
++        *adapter.0.lock().unwrap(),
++        ["shift:true", "shift:false", "Down", "Up"]
++    );
++}
++
++#[test]
++fn managed_input_requires_session_owner_and_headed_policy() {
++    let adapter = Capture::default();
++    let valid = context();
++    for context in [
++        CommandContext::default().with_headed(true),
++        CommandContext::default()
++            .with_managed_input_owner(Some("run_test".into()))
++            .with_headed(true),
++        valid.clone().with_headed(false),
++    ] {
++        assert!(
++            mouse(
++                1.0,
++                2.0,
++                MouseButton::Left,
++                vec![],
++                true,
++                &adapter,
++                &context
++            )
++            .is_err()
++        );
++        assert!(
++            crate::commands::key_down::execute_with_context(
++                crate::commands::key_down::KeyDownArgs {
++                    combo: "shift".into(),
++                    force: false
++                },
++                &adapter,
++                &context
++            )
++            .is_err()
++        );
++    }
++    assert!(adapter.0.lock().unwrap().is_empty());
++}
+diff --git a/crates/core/src/commands/mod.rs b/crates/core/src/commands/mod.rs
+index f2b96e3..e9c1a01 100644
+--- a/crates/core/src/commands/mod.rs
++++ b/crates/core/src/commands/mod.rs
+@@ -34,6 +34,7 @@ mod list_displays_tests;
+ pub mod list_notifications;
+ pub mod list_surfaces;
+ pub mod list_windows;
++mod managed_input;
+ pub mod maximize;
+ pub mod minimize;
+ pub mod mouse_click;
+diff --git a/crates/core/src/commands/mouse_down.rs b/crates/core/src/commands/mouse_down.rs
+index 203751e..26bacb7 100644
+--- a/crates/core/src/commands/mouse_down.rs
++++ b/crates/core/src/commands/mouse_down.rs
+@@ -14,12 +14,23 @@ pub struct MouseDownArgs {
+ }
+
+ pub fn execute(
+-    _args: MouseDownArgs,
+-    _adapter: &dyn PlatformAdapter,
++    args: MouseDownArgs,
++    adapter: &dyn PlatformAdapter,
+     context: &CommandContext,
+ ) -> Result<Value, AppError> {
+     require_cursor_policy(context, "mouse-down")?;
+-    require_pointer_capability(_adapter)?;
++    require_pointer_capability(adapter)?;
++    if context.managed_input_owner().is_some() {
++        return crate::commands::managed_input::mouse(
++            args.x,
++            args.y,
++            args.button,
++            args.modifiers,
++            true,
++            adapter,
++            context,
++        );
++    }
+     Err(crate::commands::input_hold_policy::reject(
+         "mouse-down",
+         "mouse-click or drag",
+diff --git a/crates/core/src/commands/mouse_up.rs b/crates/core/src/commands/mouse_up.rs
+index 5e5e851..ed94d79 100644
+--- a/crates/core/src/commands/mouse_up.rs
++++ b/crates/core/src/commands/mouse_up.rs
+@@ -14,12 +14,23 @@ pub struct MouseUpArgs {
+ }
+
+ pub fn execute(
+-    _args: MouseUpArgs,
+-    _adapter: &dyn PlatformAdapter,
++    args: MouseUpArgs,
++    adapter: &dyn PlatformAdapter,
+     context: &CommandContext,
+ ) -> Result<Value, AppError> {
+     require_cursor_policy(context, "mouse-up")?;
+-    require_pointer_capability(_adapter)?;
++    require_pointer_capability(adapter)?;
++    if context.managed_input_owner().is_some() {
++        return crate::commands::managed_input::mouse(
++            args.x,
++            args.y,
++            args.button,
++            args.modifiers,
++            false,
++            adapter,
++            context,
++        );
++    }
+     Err(crate::commands::input_hold_policy::reject(
+         "mouse-up",
+         "mouse-click or drag",
+diff --git a/crates/core/src/commands/sandbox.rs b/crates/core/src/commands/sandbox.rs
+index f40c438..937f7b6 100644
+--- a/crates/core/src/commands/sandbox.rs
++++ b/crates/core/src/commands/sandbox.rs
+@@ -57,6 +57,16 @@ pub fn execute_exec(
+     args: Vec<String>,
+     adapter: &dyn PlatformAdapter,
+ ) -> Result<ExecPassthrough, AppError> {
++    execute_exec_with_deadline(name, args, adapter, None)
++}
++
++pub fn execute_exec_with_deadline(
++    name: String,
++    args: Vec<String>,
++    adapter: &dyn PlatformAdapter,
++    deadline: Option<crate::Deadline>,
++) -> Result<ExecPassthrough, AppError> {
++    let _scope = crate::wait::deadline::enter_scope(deadline);
+     let root = resolve_configured_state_root()?;
+     let (spec, provider_dir, sandboxes_root) = locate(&root, &name)?;
+     let call = ProviderCall::new(spec, &provider_dir, &sandboxes_root, Some(&name), &[]);
+diff --git a/crates/core/src/context/mod.rs b/crates/core/src/context/mod.rs
+index 5129073..16903d6 100644
+--- a/crates/core/src/context/mod.rs
++++ b/crates/core/src/context/mod.rs
+@@ -156,6 +156,16 @@ impl CommandContext {
+         self
+     }
+
++    /// Hosted runtimes supply this only after registering a run-owned release scope.
++    pub fn with_managed_input_owner(mut self, owner: Option<String>) -> Self {
++        self.options.managed_input_owner = owner;
++        self
++    }
++
++    pub fn managed_input_owner(&self) -> Option<&str> {
++        self.options.managed_input_owner.as_deref()
++    }
++
+     pub fn is_headed(&self) -> bool {
+         self.options.interaction_policy.is_headed()
+     }
+diff --git a/crates/core/src/context/options.rs b/crates/core/src/context/options.rs
+index 5a7db7c..4aaf68c 100644
+--- a/crates/core/src/context/options.rs
++++ b/crates/core/src/context/options.rs
+@@ -9,6 +9,7 @@ pub(super) struct CommandOptions {
+     pub event_baseline: Option<Result<SignalBaseline, AdapterError>>,
+     pub cursor_overlay: CursorOverlayConfig,
+     pub agent_id: Option<String>,
++    pub managed_input_owner: Option<String>,
+ }
+
+ impl CommandOptions {
+@@ -19,6 +20,7 @@ impl CommandOptions {
+             event_baseline: None,
+             cursor_overlay,
+             agent_id: self.agent_id.clone(),
++            managed_input_owner: self.managed_input_owner.clone(),
+         }
+     }
+ }
+diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
+index 2a3acf5..92c1359 100644
+--- a/crates/core/src/lib.rs
++++ b/crates/core/src/lib.rs
+@@ -204,3 +204,5 @@ pub use wait::surface_signal::SurfaceSignal;
+ pub use wait::ui_event::UiEvent;
+ pub use wait::wait_budget::{MAX_WAIT_TIMEOUT_MS, wait_timeout_duration};
+ pub use wait::wait_wakeup::WaitWakeup;
++
++pub use storage::helper_directory;
+diff --git a/crates/core/src/sandbox/provider_run.rs b/crates/core/src/sandbox/provider_run.rs
+index 26f8136..00e1259 100644
+--- a/crates/core/src/sandbox/provider_run.rs
++++ b/crates/core/src/sandbox/provider_run.rs
+@@ -153,6 +153,21 @@ fn merge(object: &mut Map<String, Value>, data: Map<String, Value>) {
+ }
+
+ fn binary_path() -> Result<String, AppError> {
++    if let Some(directory) = crate::helper_directory::configured() {
++        let guest = directory.join("sandbox-guest").join("agent-desktop");
++        if guest
++            .symlink_metadata()
++            .is_ok_and(|info| info.file_type().is_file())
++            && guest.canonicalize().is_ok_and(|actual| actual == guest)
++        {
++            return Ok(guest.display().to_string());
++        }
++        return Err(
++            AdapterError::not_supported("Packaged sandbox guest binary is unavailable")
++                .unsent()
++                .into(),
++        );
++    }
+     std::env::current_exe()
+         .map(|path| path.display().to_string())
+         .map_err(|_| {
+diff --git a/crates/core/src/storage/helper_directory.rs b/crates/core/src/storage/helper_directory.rs
+new file mode 100644
+index 0000000..27a0862
+--- /dev/null
++++ b/crates/core/src/storage/helper_directory.rs
+@@ -0,0 +1,75 @@
++use crate::{AdapterError, ErrorCode};
++use std::path::{Path, PathBuf};
++use std::sync::Mutex;
++
++// Empty before configuration, including the upstream standalone CLI.
++static HELPER_DIRECTORY: Mutex<(bool, Option<PathBuf>)> = Mutex::new((false, None));
++
++pub fn configure(
++    path: &Path,
++    verify: impl FnOnce(&Path) -> Result<(), AdapterError>,
++) -> Result<(), AdapterError> {
++    let invalid = || {
++        AdapterError::new(
++            ErrorCode::InvalidArgs,
++            "Helper directory must be an existing absolute directory without redirects",
++        )
++        .unsent()
++    };
++    if !path.is_absolute()
++        || path
++            .components()
++            .any(|part| matches!(part, std::path::Component::ParentDir))
++    {
++        return Err(invalid());
++    }
++    let directory = path.canonicalize().map_err(|_| invalid())?;
++    for component in path.ancestors().filter(|ancestor| ancestor.is_absolute()) {
++        if !component
++            .symlink_metadata()
++            .is_ok_and(|info| info.file_type().is_dir() && !is_redirected(&info))
++        {
++            return Err(invalid());
++        }
++    }
++    let mut entry = HELPER_DIRECTORY
++        .lock()
++        .unwrap_or_else(std::sync::PoisonError::into_inner);
++    if entry.0 {
++        if entry.1.as_deref() == Some(directory.as_path()) {
++            return verify(&directory);
++        }
++        return Err(
++            AdapterError::new(ErrorCode::InvalidArgs, "Helper directory is already fixed").unsent(),
++        );
++    }
++    verify(&directory)?;
++    *entry = (true, Some(directory));
++    Ok(())
++}
++
++pub fn freeze() {
++    HELPER_DIRECTORY
++        .lock()
++        .unwrap_or_else(std::sync::PoisonError::into_inner)
++        .0 = true;
++}
++
++pub fn configured() -> Option<PathBuf> {
++    HELPER_DIRECTORY
++        .lock()
++        .unwrap_or_else(std::sync::PoisonError::into_inner)
++        .1
++        .clone()
++}
++
++#[cfg(windows)]
++fn is_redirected(info: &std::fs::Metadata) -> bool {
++    use std::os::windows::fs::MetadataExt;
++    info.file_attributes() & 0x400 != 0
++}
++
++#[cfg(not(windows))]
++fn is_redirected(_info: &std::fs::Metadata) -> bool {
++    false
++}
+diff --git a/crates/core/src/storage/mod.rs b/crates/core/src/storage/mod.rs
+index 8562e3c..dd08c86 100644
+--- a/crates/core/src/storage/mod.rs
++++ b/crates/core/src/storage/mod.rs
+@@ -1,5 +1,6 @@
+ pub(crate) mod file_lock;
+ mod file_lock_wait;
++pub mod helper_directory;
+ pub(crate) mod private_file;
+ pub(crate) mod private_file_ops;
+ pub(crate) mod private_file_parent;
+diff --git a/crates/ffi/Cargo.toml b/crates/ffi/Cargo.toml
+index 6148d08..6b598dd 100644
+--- a/crates/ffi/Cargo.toml
++++ b/crates/ffi/Cargo.toml
+@@ -13,18 +13,22 @@ panic-injection = []
+ crate-type = ["cdylib", "rlib"]
+
+ [dependencies]
++agent-desktop = { path = "../../src", default-features = false }
+ smallvec.workspace = true
+ serde_json.workspace = true
+ tracing.workspace = true
+ tracing-subscriber.workspace = true
+ agent-desktop-core.workspace = true
+
++[target.'cfg(unix)'.dependencies]
++libc.workspace = true
++
+ [target.'cfg(target_os = "macos")'.dependencies]
+ agent-desktop-macos = { path = "../macos" }
+-libc                = "0.2"
+
+ [target.'cfg(target_os = "windows")'.dependencies]
+ agent-desktop-windows = { path = "../windows" }
++windows-sys = { version = "0.61", features = ["Win32_System_LibraryLoader"] }
+
+ [target.'cfg(target_os = "linux")'.dependencies]
+ agent-desktop-linux = { path = "../linux" }
+diff --git a/crates/ffi/include/agent_desktop.h b/crates/ffi/include/agent_desktop.h
+index 1e49c15..a9b0c8a 100644
+--- a/crates/ffi/include/agent_desktop.h
++++ b/crates/ffi/include/agent_desktop.h
+@@ -2162,6 +2162,28 @@ AdResult ad_window_op_exact(const struct AdAdapter *adapter,
+                             const struct AdExactWindowInfo *win,
+                             struct AdWindowOp op);
+
++/* Nexum additive ABI, major 7. */
++typedef enum AdCommandOutputKind {
++    AD_COMMAND_OUTPUT_JSON_ENVELOPE = 0,
++    AD_COMMAND_OUTPUT_PASSTHROUGH = 1
++} AdCommandOutputKind;
++
++typedef struct AdCommandOutput {
++    uint32_t version;
++    uint32_t size;
++    int32_t kind;
++    char *json;
++    uint8_t *stdout_data;
++    uint64_t stdout_len;
++    int32_t exit_code;
++} AdCommandOutput;
++
++AdResult ad_set_helper_directory(const char *absolute_path);
++struct AdAdapter *ad_adapter_create_with_context(const char *session_id, const char *agent_id);
++AdResult ad_command_execute(const struct AdAdapter *adapter, const char *request_json, struct AdCommandOutput *out);
++size_t ad_command_output_size(void);
++void ad_command_output_free(struct AdCommandOutput *out);
++
+ #ifdef __cplusplus
+ }  // extern "C"
+ #endif  // __cplusplus
+diff --git a/crates/ffi/src/adapter.rs b/crates/ffi/src/adapter.rs
+index 747893d..579186f 100644
+--- a/crates/ffi/src/adapter.rs
++++ b/crates/ffi/src/adapter.rs
+@@ -19,6 +19,7 @@ static NEXT_ADAPTER_ID: AtomicUsize = AtomicUsize::new(1);
+ pub struct AdAdapter {
+     pub(crate) inner: Box<dyn PlatformAdapter>,
+     pub(crate) session_id: Option<String>,
++    pub(crate) agent_id: Option<String>,
+     pub(crate) _session_lease: Option<agent_desktop_core::session::SessionLivenessLease>,
+ }
+
+@@ -127,7 +128,11 @@ fn build_adapter() -> Result<Box<dyn PlatformAdapter>, AdapterError> {
+     compile_error!("Unsupported platform")
+ }
+
+-fn create_adapter(session_id: Option<String>) -> *mut AdAdapter {
++pub(crate) fn create_adapter(
++    session_id: Option<String>,
++    agent_id: Option<String>,
++) -> *mut AdAdapter {
++    agent_desktop_core::helper_directory::freeze();
+     let inner = match build_adapter() {
+         Ok(inner) => inner,
+         Err(error) => {
+@@ -145,6 +150,7 @@ fn create_adapter(session_id: Option<String>) -> *mut AdAdapter {
+     match register_adapter(AdAdapter {
+         inner,
+         session_id,
++        agent_id,
+         _session_lease: session_lease,
+     }) {
+         Ok(handle) => handle,
+@@ -164,7 +170,7 @@ fn create_adapter(session_id: Option<String>) -> *mut AdAdapter {
+ /// common pattern is one adapter per process lifetime.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn ad_adapter_create() -> *mut AdAdapter {
+-    trap_panic_ptr(|| create_adapter(None))
++    trap_panic_ptr(|| create_adapter(None, None))
+ }
+
+ /// Builds a session-scoped platform adapter. `session` may be:
+@@ -204,7 +210,7 @@ pub unsafe extern "C" fn ad_adapter_create_with_session(session: *const c_char)
+                 return std::ptr::null_mut();
+             }
+         }
+-        create_adapter(session_id)
++        create_adapter(session_id, None)
+     })
+ }
+
+@@ -270,7 +276,8 @@ impl AdAdapter {
+     /// need a context for context-taking commands (snapshot, status, wait)
+     /// call this at the FFI entry boundary.
+     pub(crate) fn command_context(&self) -> Result<CommandContext, AppError> {
+-        CommandContext::new(self.session_id.clone(), None, false)
++        CommandContext::new(self.session_id.clone(), None, false)?
++            .with_agent_id(self.agent_id.clone())
+     }
+ }
+
+diff --git a/crates/ffi/src/adapter_tests.rs b/crates/ffi/src/adapter_tests.rs
+index 9b68a6b..19ddd4c 100644
+--- a/crates/ffi/src/adapter_tests.rs
++++ b/crates/ffi/src/adapter_tests.rs
+@@ -4,6 +4,7 @@ fn registered_adapter(inner: Box<dyn PlatformAdapter>) -> *mut AdAdapter {
+     register_adapter(AdAdapter {
+         inner,
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap()
+diff --git a/crates/ffi/src/apps/launch.rs b/crates/ffi/src/apps/launch.rs
+index 433ca95..b090ba2 100644
+--- a/crates/ffi/src/apps/launch.rs
++++ b/crates/ffi/src/apps/launch.rs
+@@ -186,6 +186,7 @@ mod tests {
+                 probe: Arc::clone(&probe),
+             }),
+             session_id: None,
++            agent_id: None,
+             _session_lease: None,
+         })
+         .unwrap();
+diff --git a/crates/ffi/src/hosted.rs b/crates/ffi/src/hosted.rs
+new file mode 100644
+index 0000000..6e0e1ea
+--- /dev/null
++++ b/crates/ffi/src/hosted.rs
+@@ -0,0 +1,334 @@
++use crate::{
++    adapter::{AdAdapter, acquire_adapter, create_adapter},
++    convert::string::{
++        free_c_string, optional_adapter_string, required_adapter_string, string_to_c,
++    },
++    error::{AdResult, last_error_code, set_last_error},
++    ffi_try::{trap_panic, trap_panic_ptr, trap_panic_void},
++    resource::{AllocationKind, register_allocation, take_allocation},
++};
++use agent_desktop::{CommandOutput, execute_json, response};
++use agent_desktop_core::{AdapterError, AppError, ErrorCode, helper_directory, session};
++use std::{ffi::c_char, path::Path, ptr};
++
++const MAX_COMMAND_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
++
++#[repr(i32)]
++pub enum AdCommandOutputKind {
++    JsonEnvelope = 0,
++    Passthrough = 1,
++}
++
++#[repr(C)]
++pub struct AdCommandOutput {
++    pub version: u32,
++    pub size: u32,
++    pub kind: i32,
++    pub json: *mut c_char,
++    pub stdout_data: *mut u8,
++    pub stdout_len: u64,
++    pub exit_code: i32,
++}
++
++impl AdCommandOutput {
++    fn empty() -> Self {
++        Self {
++            version: 1,
++            size: size_of::<Self>() as u32,
++            kind: AdCommandOutputKind::JsonEnvelope as i32,
++            json: ptr::null_mut(),
++            stdout_data: ptr::null_mut(),
++            stdout_len: 0,
++            exit_code: 0,
++        }
++    }
++}
++
++fn record(error: AdapterError) -> AdResult {
++    set_last_error(&error);
++    last_error_code()
++}
++
++/// Sets the authenticated helper directory once per native library instance.
++///
++/// # Safety
++/// absolute_path is a readable NUL-terminated string.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn ad_set_helper_directory(absolute_path: *const c_char) -> AdResult {
++    trap_panic(|| {
++        match required_adapter_string(absolute_path, "helper directory").and_then(|path| {
++            helper_directory::configure(Path::new(&path), |path| {
++                pin_library()?;
++                verify_helper_directory(path)
++            })
++        }) {
++            Ok(()) => AdResult::Ok,
++            Err(error) => record(error),
++        }
++    })
++}
++
++fn verify_helper_directory(path: &Path) -> Result<(), AdapterError> {
++    #[cfg(target_os = "macos")]
++    return agent_desktop_macos::verify_helper_directory(path);
++    #[cfg(target_os = "windows")]
++    return agent_desktop_windows::verify_helper_directory(path);
++    #[cfg(target_os = "linux")]
++    return agent_desktop_linux::verify_helper_directory(path);
++}
++
++fn validate_host_state_root() -> Result<(), AdapterError> {
++    let path = std::env::var_os("AGENT_DESKTOP_HOME")
++        .map(std::path::PathBuf::from)
++        .ok_or_else(|| {
++            AdapterError::new(
++                ErrorCode::InvalidArgs,
++                "The host must configure AGENT_DESKTOP_HOME",
++            )
++            .unsent()
++        })?;
++    agent_desktop_core::validate_state_root_env().map_err(AppError::into_adapter_error)?;
++    let parent = path.parent().ok_or_else(|| {
++        AdapterError::new(
++            ErrorCode::InvalidArgs,
++            "Desktop state root needs a private parent",
++        )
++        .unsent()
++    })?;
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::MetadataExt;
++        let uid = unsafe { libc::geteuid() };
++        for directory in [parent, path.as_path()] {
++            let safe = match directory.symlink_metadata() {
++                Ok(info) => {
++                    info.is_dir()
++                        && info.uid() == uid
++                        && info.mode() & 0o077 == 0
++                        && directory
++                            .canonicalize()
++                            .is_ok_and(|actual| actual == directory)
++                }
++                Err(error) => directory == path && error.kind() == std::io::ErrorKind::NotFound,
++            };
++            if !safe {
++                return Err(AdapterError::new(
++                    ErrorCode::InvalidArgs,
++                    "Desktop state root and parent must be private, unredirected directories",
++                )
++                .unsent());
++            }
++        }
++    }
++    #[cfg(windows)]
++    agent_desktop_windows::verify_host_state_directory(parent, &path)?;
++    Ok(())
++}
++
++/// Builds an adapter with trusted host identity and optional session scope.
++///
++/// # Safety
++/// Each non-null argument is a readable NUL-terminated string.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn ad_adapter_create_with_context(
++    session_id: *const c_char,
++    agent_id: *const c_char,
++) -> *mut AdAdapter {
++    trap_panic_ptr(|| {
++        let context = || {
++            validate_host_state_root()?;
++            let session_id = optional_adapter_string(session_id, "session")?;
++            let agent_id = required_adapter_string(agent_id, "agent id")?;
++            if let Some(id) = session_id.as_deref() {
++                agent_desktop_core::context::validate_session_id(id)
++                    .map_err(AppError::into_adapter_error)?;
++            }
++            session::validate_agent_id(&agent_id).map_err(AppError::into_adapter_error)?;
++            Ok((session_id, agent_id))
++        };
++        match context() {
++            Ok((session_id, agent_id)) => create_adapter(session_id, Some(agent_id)),
++            Err(error) => {
++                record(error);
++                ptr::null_mut()
++            }
++        }
++    })
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn ad_command_output_size() -> usize {
++    size_of::<AdCommandOutput>()
++}
++
++/// Runs one structured request. On both success and error, the caller must
++/// release the output with ad_command_output_free before reusing its storage.
++///
++/// # Safety
++/// request_json is a readable NUL-terminated string. A non-null out points to
++/// aligned, writable storage for a new AdCommandOutput.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn ad_command_execute(
++    adapter: *const AdAdapter,
++    request_json: *const c_char,
++    out: *mut AdCommandOutput,
++) -> AdResult {
++    trap_panic(|| {
++        if out.is_null() || !out.is_aligned() {
++            return record(
++                AppError::invalid_input("Command output is null or misaligned")
++                    .into_adapter_error(),
++            );
++        }
++        unsafe { out.write(AdCommandOutput::empty()) };
++        let adapter = acquire_adapter!(adapter);
++        if adapter.agent_id.is_some()
++            && let Err(error) = validate_host_state_root()
++        {
++            return record(error);
++        }
++        let input = match required_adapter_string(request_json, "request JSON") {
++            Ok(input) => input,
++            Err(error) => return record(error),
++        };
++        let (name, result) = execute_json(
++            &input,
++            adapter.session_id.as_deref(),
++            adapter.agent_id.as_deref(),
++            adapter.inner.as_ref(),
++        );
++        let out = unsafe { &mut *out };
++        match result {
++            Ok(CommandOutput::Passthrough(output)) => write_passthrough(out, output),
++            result => {
++                let (envelope, error) = match result {
++                    Ok(CommandOutput::Json(value)) => (response(&name, Ok(value)), None),
++                    Err(error) => {
++                        let envelope = agent_desktop_core::response::output::Response::err(
++                            &name,
++                            agent_desktop_core::response::output::ErrorPayload::from_app_error(
++                                &error,
++                            ),
++                        );
++                        (envelope, Some(error.into_adapter_error()))
++                    }
++                    Ok(CommandOutput::Passthrough(_)) => unreachable!(),
++                };
++                let json = match serde_json::to_string(&envelope) {
++                    Ok(json) if json.len() <= MAX_COMMAND_OUTPUT_BYTES => json,
++                    Ok(_) => {
++                        return record(
++                            AdapterError::internal("Command JSON exceeds the output limit")
++                                .with_disposition(agent_desktop_core::DeliverySemantics::unknown()),
++                        );
++                    }
++                    Err(error) => {
++                        return record(
++                            AdapterError::internal(error.to_string())
++                                .with_disposition(agent_desktop_core::DeliverySemantics::unknown()),
++                        );
++                    }
++                };
++                out.json = string_to_c(&json);
++                error.map_or(AdResult::Ok, record)
++            }
++        }
++    })
++}
++
++/// Releases a command output and clears its owned fields.
++///
++/// # Safety
++/// out must be null or point to an output initialized by ad_command_execute.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn ad_command_output_free(out: *mut AdCommandOutput) {
++    trap_panic_void(|| {
++        if out.is_null() || !out.is_aligned() {
++            return;
++        }
++        let output = unsafe { out.replace(AdCommandOutput::empty()) };
++        unsafe { free_c_string(output.json) };
++        if let Some(len) = take_allocation(AllocationKind::CommandStdout, output.stdout_data) {
++            let slice = ptr::slice_from_raw_parts_mut(output.stdout_data, len);
++            unsafe { drop(Box::from_raw(slice)) };
++        }
++    })
++}
++
++// The platform engine can have process-wide state and asynchronous helper
++// reapers. A Worker drops its Koffi handle, but the image stays resident
++// until the Node Host exits, as required by the restart-on-update contract.
++fn pin_library() -> Result<(), AdapterError> {
++    use std::sync::OnceLock;
++    static PINNED: OnceLock<bool> = OnceLock::new();
++    if *PINNED.get_or_init(pin_platform_image) {
++        Ok(())
++    } else {
++        Err(AdapterError::internal(
++            "Could not retain the Agent Desktop library for the host lifetime",
++        )
++        .unsent())
++    }
++}
++
++#[cfg(unix)]
++fn pin_platform_image() -> bool {
++    let mut image: libc::Dl_info = unsafe { std::mem::zeroed() };
++    let address = ad_set_helper_directory as *const () as *const libc::c_void;
++    if unsafe { libc::dladdr(address, &mut image) } == 0 || image.dli_fname.is_null() {
++        return false;
++    }
++    let handle = unsafe {
++        libc::dlopen(
++            image.dli_fname,
++            libc::RTLD_NOW | libc::RTLD_LOCAL | libc::RTLD_NODELETE,
++        )
++    };
++    if handle.is_null() {
++        return false;
++    }
++    unsafe { libc::dlclose(handle) == 0 }
++}
++
++#[cfg(windows)]
++fn pin_platform_image() -> bool {
++    use windows_sys::Win32::System::LibraryLoader::{
++        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW,
++    };
++    let mut module = std::ptr::null_mut();
++    let address = ad_set_helper_directory as *const () as *const u16;
++    unsafe {
++        GetModuleHandleExW(
++            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
++            address,
++            &mut module,
++        ) != 0
++    }
++}
++
++fn write_passthrough(
++    out: &mut AdCommandOutput,
++    output: agent_desktop_core::ExecPassthrough,
++) -> AdResult {
++    if output.stdout.len() > MAX_COMMAND_OUTPUT_BYTES {
++        return record(
++            AdapterError::internal("Sandbox stdout exceeds the command output limit")
++                .with_disposition(agent_desktop_core::DeliverySemantics::unknown()),
++        );
++    }
++    out.kind = AdCommandOutputKind::Passthrough as i32;
++    out.exit_code = output.status;
++    if !output.stdout.is_empty() {
++        let bytes = output.stdout.into_boxed_slice();
++        let len = bytes.len();
++        let pointer = Box::into_raw(bytes).cast::<u8>();
++        register_allocation(AllocationKind::CommandStdout, pointer, len);
++        out.stdout_data = pointer;
++        out.stdout_len = len as u64;
++    }
++    AdResult::Ok
++}
++
++#[cfg(test)]
++#[path = "hosted_tests.rs"]
++mod tests;
+diff --git a/crates/ffi/src/hosted_tests.rs b/crates/ffi/src/hosted_tests.rs
+new file mode 100644
+index 0000000..9a06899
+--- /dev/null
++++ b/crates/ffi/src/hosted_tests.rs
+@@ -0,0 +1,27 @@
++use super::*;
++
++#[test]
++fn command_output_copies_guest_bytes_without_interpreting_utf8_or_exit_status() {
++    let bytes = [0, 0xf0, 0xff, b'\n'];
++    let mut output = AdCommandOutput::empty();
++    let result = write_passthrough(
++        &mut output,
++        agent_desktop_core::ExecPassthrough {
++            stdout: bytes.to_vec(),
++            status: 23,
++        },
++    );
++    assert_eq!(result, AdResult::Ok);
++    assert_eq!(output.kind, AdCommandOutputKind::Passthrough as i32);
++    assert_eq!(output.exit_code, 23);
++    assert!(output.json.is_null());
++    assert_eq!(output.stdout_len as usize, bytes.len());
++    assert_eq!(
++        unsafe { std::slice::from_raw_parts(output.stdout_data, bytes.len()) },
++        bytes
++    );
++    unsafe { ad_command_output_free(&mut output) };
++    unsafe { ad_command_output_free(&mut output) };
++    assert!(output.stdout_data.is_null());
++    assert_eq!(output.stdout_len, 0);
++}
+diff --git a/crates/ffi/src/input/report_status_tests.rs b/crates/ffi/src/input/report_status_tests.rs
+index 259f099..8d6a35d 100644
+--- a/crates/ffi/src/input/report_status_tests.rs
++++ b/crates/ffi/src/input/report_status_tests.rs
+@@ -81,6 +81,7 @@ fn statuses(outcome: Outcome) -> [AdResult; 4] {
+     let handle = register_adapter(AdAdapter {
+         inner: Box::new(ReportingAdapter(outcome)),
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap();
+diff --git a/crates/ffi/src/lib.rs b/crates/ffi/src/lib.rs
+index 58dffae..1e9eb77 100644
+--- a/crates/ffi/src/lib.rs
++++ b/crates/ffi/src/lib.rs
+@@ -47,8 +47,10 @@ pub(crate) mod displays;
+ pub(crate) mod enum_validation;
+ pub mod error;
+ pub(crate) mod ffi_try;
++mod hosted;
+ pub(crate) mod input;
+ pub(crate) mod log_callback;
++pub use hosted::{AdCommandOutput, AdCommandOutputKind};
+ pub(crate) mod notifications;
+ pub(crate) mod observation;
+ pub(crate) mod opaque_id;
+diff --git a/crates/ffi/src/observation/find_abi_tests.rs b/crates/ffi/src/observation/find_abi_tests.rs
+index f819ad9..a80b718 100644
+--- a/crates/ffi/src/observation/find_abi_tests.rs
++++ b/crates/ffi/src/observation/find_abi_tests.rs
+@@ -128,6 +128,7 @@ fn call(adapter: CardinalityAdapter) -> AdResult {
+     let handle = crate::adapter::register_adapter(AdAdapter {
+         inner: Box::new(adapter),
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap();
+@@ -177,6 +178,7 @@ fn a_found_element_lands_through_the_locator_anchor() {
+             landed: "Save",
+         }),
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap();
+@@ -205,6 +207,7 @@ fn a_landing_that_is_not_the_selected_element_is_never_published() {
+             landed: "Delete",
+         }),
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap();
+diff --git a/crates/ffi/src/observation/get_abi_tests.rs b/crates/ffi/src/observation/get_abi_tests.rs
+index 2b3b88b..531cc12 100644
+--- a/crates/ffi/src/observation/get_abi_tests.rs
++++ b/crates/ffi/src/observation/get_abi_tests.rs
+@@ -41,6 +41,7 @@ fn ad_get_bounds_reaches_the_c_boundary_when_the_adapter_implements_it() {
+     let adapter = crate::adapter::register_adapter(AdAdapter {
+         inner: Box::new(BoundsAdapter),
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap();
+diff --git a/crates/ffi/src/observation/is_abi_tests.rs b/crates/ffi/src/observation/is_abi_tests.rs
+index 371062d..525c619 100644
+--- a/crates/ffi/src/observation/is_abi_tests.rs
++++ b/crates/ffi/src/observation/is_abi_tests.rs
+@@ -99,6 +99,7 @@ fn strict_duplicate_is_ambiguous_at_the_c_boundary() {
+     let adapter = crate::adapter::register_adapter(AdAdapter {
+         inner: Box::new(DuplicateAdapter),
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap();
+@@ -117,6 +118,7 @@ fn last_and_nth_selection_are_applied_at_the_c_boundary() {
+     let adapter = crate::adapter::register_adapter(AdAdapter {
+         inner: Box::new(DuplicateAdapter),
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap();
+@@ -143,6 +145,7 @@ fn first_selection_reports_selected_at_the_c_boundary() {
+     let adapter = crate::adapter::register_adapter(AdAdapter {
+         inner: Box::new(DuplicateAdapter),
+         session_id: None,
++        agent_id: None,
+         _session_lease: None,
+     })
+     .unwrap();
+diff --git a/crates/ffi/src/resource.rs b/crates/ffi/src/resource.rs
+index 7c14a1f..1a77319 100644
+--- a/crates/ffi/src/resource.rs
++++ b/crates/ffi/src/resource.rs
+@@ -8,6 +8,7 @@ pub(crate) enum AllocationKind {
+     ActionStateStrings,
+     ActionSteps,
+     CString,
++    CommandStdout,
+     NotificationActions,
+     TreeNodes,
+     TreeStateStrings,
+diff --git a/crates/linux/src/input/clipboard/owner/owner_locate.rs b/crates/linux/src/input/clipboard/owner/owner_locate.rs
+index 2fa5b92..8388789 100644
+--- a/crates/linux/src/input/clipboard/owner/owner_locate.rs
++++ b/crates/linux/src/input/clipboard/owner/owner_locate.rs
+@@ -119,7 +119,26 @@ pub(crate) fn locate_in(maps: &str, address: usize) -> Result<PathBuf, AdapterEr
+     Ok(helper)
+ }
+
++pub fn verify_helper_directory(directory: &Path) -> Result<(), AdapterError> {
++    let helper = directory.join(HELPER_NAME);
++    check_helper(&helper)?;
++    let info = fs::symlink_metadata(&helper).map_err(|err| refusal(err.to_string()))?;
++    let identity = (info.dev(), info.ino(), info.uid(), info.mode());
++    if info.nlink() != 1 || HELPER_IDENTITY.get_or_init(|| identity) != &identity {
++        return Err(refusal(
++            "The packaged clipboard owner identity changed".into(),
++        ));
++    }
++    Ok(())
++}
++
++static HELPER_IDENTITY: std::sync::OnceLock<(u64, u64, u32, u32)> = std::sync::OnceLock::new();
++
+ pub(crate) fn locate_helper() -> Result<PathBuf, AdapterError> {
++    if let Some(directory) = agent_desktop_core::helper_directory::configured() {
++        verify_helper_directory(&directory)?;
++        return Ok(directory.join(HELPER_NAME));
++    }
+     let maps = fs::read_to_string("/proc/self/maps")
+         .map_err(|error| refusal(format!("The loaded images could not be listed: {error}")))?;
+     locate_in(&maps, locate_helper as *const () as usize)
+diff --git a/crates/linux/src/input/clipboard/owner/owner_spawn_spec.rs b/crates/linux/src/input/clipboard/owner/owner_spawn_spec.rs
+index b8e6379..32b301f 100644
+--- a/crates/linux/src/input/clipboard/owner/owner_spawn_spec.rs
++++ b/crates/linux/src/input/clipboard/owner/owner_spawn_spec.rs
+@@ -59,8 +59,20 @@ pub(crate) fn build_command(
+         .stdin(Stdio::null())
+         .stdout(Stdio::null())
+         .stderr(Stdio::null());
++    let managed_parent =
++        agent_desktop_core::helper_directory::configured().map(|_| rustix::process::getpid());
+     unsafe {
+-        command.pre_exec(move || share_with_child(payload_fd));
++        command.pre_exec(move || {
++            if let Some(parent) = managed_parent {
++                rustix::process::set_parent_process_death_signal(Some(
++                    rustix::process::Signal::TERM,
++                ))?;
++                if rustix::process::getppid() != Some(parent) {
++                    return Err(io::Error::from(io::ErrorKind::BrokenPipe));
++                }
++            }
++            share_with_child(payload_fd)
++        });
+     }
+     command
+ }
+diff --git a/crates/linux/src/lib.rs b/crates/linux/src/lib.rs
+index aeb6677..f271b88 100644
+--- a/crates/linux/src/lib.rs
++++ b/crates/linux/src/lib.rs
+@@ -11,3 +11,5 @@ pub use adapter::LinuxAdapter;
+ pub use input::clipboard::owner::owner_entry::run_from_env as clipboard_owner_from_env;
+ pub use input::wayland::kept_session::end as end_input_session;
+ pub use input::x11::signal_release::enable as release_input_on_signals;
++
++pub use input::clipboard::owner::owner_locate::verify_helper_directory;
+diff --git a/crates/macos/src/bin/agent-desktop-macos-helper.rs b/crates/macos/src/bin/agent-desktop-macos-helper.rs
+index de5666f..9451a31 100644
+--- a/crates/macos/src/bin/agent-desktop-macos-helper.rs
++++ b/crates/macos/src/bin/agent-desktop-macos-helper.rs
+@@ -1,3 +1,26 @@
+-fn main() {
+-    std::process::exit(agent_desktop_macos::clipboard_helper_from_env());
++use agent_desktop_core::SystemOps;
++use std::{io::Write, process::ExitCode};
++
++fn main() -> ExitCode {
++    if !agent_desktop_macos::watch_managed_parent() {
++        return ExitCode::FAILURE;
++    }
++    if let Some(result) = agent_desktop_macos::MacOSAdapter::new().run_cursor_overlay_child() {
++        return if result.is_ok() {
++            ExitCode::SUCCESS
++        } else {
++            ExitCode::FAILURE
++        };
++    }
++    if let Some((code, response)) = agent_desktop_macos::permission_prompt_helper_from_env() {
++        if writeln!(std::io::stdout().lock(), "{response}").is_err() {
++            return ExitCode::FAILURE;
++        }
++        return ExitCode::from(code);
++    }
++    if let Some(code) = agent_desktop_macos::permission_guide_from_env() {
++        return ExitCode::from(code);
++    }
++    let code = agent_desktop_macos::clipboard_helper_from_env();
++    u8::try_from(code).map_or(ExitCode::FAILURE, ExitCode::from)
+ }
+diff --git a/crates/macos/src/input/adapter.rs b/crates/macos/src/input/adapter.rs
+index 7bb8e04..8e2e9c6 100644
+--- a/crates/macos/src/input/adapter.rs
++++ b/crates/macos/src/input/adapter.rs
+@@ -25,6 +25,25 @@ impl InputOps for MacOSAdapter {
+         crate::input::keyboard::reject_standalone_key_state(combo, down)
+     }
+
++    fn managed_key_event(
++        &self,
++        combo: &KeyCombo,
++        down: bool,
++        lease: &InteractionLease,
++    ) -> Result<(), AdapterError> {
++        crate::input::keyboard::keyboard_event::post_managed_edge(combo, down, lease.deadline())
++    }
++
++    fn managed_mouse_event(
++        &self,
++        event: MouseEvent,
++        lease: &InteractionLease,
++    ) -> Result<OperationReport, AdapterError> {
++        let report = crate::input::pointer_report::pointer_report(&event);
++        crate::input::mouse::synthesize_managed_edge(event, lease.deadline())?;
++        Ok(report)
++    }
++
+     fn drag(
+         &self,
+         params: DragParams,
+diff --git a/crates/macos/src/input/clipboard/clipboard_helper_identity.rs b/crates/macos/src/input/clipboard/clipboard_helper_identity.rs
+index 469324e..eb7fe66 100644
+--- a/crates/macos/src/input/clipboard/clipboard_helper_identity.rs
++++ b/crates/macos/src/input/clipboard/clipboard_helper_identity.rs
+@@ -18,6 +18,9 @@ pub(crate) struct HelperIdentity {
+
+ impl HelperIdentity {
+     pub(crate) fn discover() -> Result<Self, AdapterError> {
++        if let Some(identity) = super::managed_helper::configured()? {
++            return Ok(identity);
++        }
+         if let Some(path) = std::env::var_os("AGENT_DESKTOP_MACOS_HELPER_PATH") {
+             let path = std::path::PathBuf::from(path);
+             if !path.is_absolute() {
+@@ -58,7 +61,7 @@ impl HelperIdentity {
+         }
+     }
+
+-    fn read(path: std::path::PathBuf) -> Result<Self, AdapterError> {
++    pub(super) fn read(path: std::path::PathBuf) -> Result<Self, AdapterError> {
+         if path.file_name().and_then(|name| name.to_str()) != Some(protocol::HELPER_BASENAME) {
+             return Err(invalid("Helper path has the wrong packaged basename"));
+         }
+diff --git a/crates/macos/src/input/clipboard/managed_helper.rs b/crates/macos/src/input/clipboard/managed_helper.rs
+new file mode 100644
+index 0000000..92a802b
+--- /dev/null
++++ b/crates/macos/src/input/clipboard/managed_helper.rs
+@@ -0,0 +1,73 @@
++use super::{
++    clipboard_helper_identity::HelperIdentity, clipboard_helper_protocol::HELPER_BASENAME,
++};
++use agent_desktop_core::{AdapterError, ErrorCode};
++use std::{path::Path, process::Command, sync::OnceLock, time::Duration};
++
++const MANAGED_PARENT: &str = "AGENT_DESKTOP_MANAGED_HELPER_PARENT";
++static IDENTITY: OnceLock<HelperIdentity> = OnceLock::new();
++
++pub fn verify_helper_directory(path: &Path) -> Result<(), AdapterError> {
++    let identity = HelperIdentity::read(path.join(HELPER_BASENAME))?;
++    if IDENTITY.get_or_init(|| identity.clone()) == &identity {
++        return Ok(());
++    }
++    Err(AdapterError::new(
++        ErrorCode::InvalidArgs,
++        "Packaged macOS helper identity changed",
++    )
++    .unsent())
++}
++
++pub(crate) fn configured() -> Result<Option<HelperIdentity>, AdapterError> {
++    if agent_desktop_core::helper_directory::configured().is_none() {
++        return Ok(None);
++    }
++    let identity = IDENTITY
++        .get()
++        .ok_or_else(|| AdapterError::internal("Packaged macOS helper was not verified"))?;
++    identity.revalidate()?;
++    Ok(Some(identity.clone()))
++}
++
++pub(crate) fn command(
++    managed: Option<HelperIdentity>,
++    fallback: &Path,
++) -> Result<Command, AdapterError> {
++    let Some(identity) = managed else {
++        return Ok(Command::new(fallback));
++    };
++    identity.revalidate()?;
++    let mut command = Command::new(&identity.path);
++    command.env(MANAGED_PARENT, std::process::id().to_string());
++    Ok(command)
++}
++
++pub(crate) fn inherit_watch(command: &mut Command) {
++    if std::env::var_os(MANAGED_PARENT).is_some() {
++        command.env(MANAGED_PARENT, std::process::id().to_string());
++    }
++}
++
++/// Standalone helper launches retain upstream behavior. Embedded helpers
++/// terminate when their original parent goes away, including after a crash.
++pub fn watch_managed_parent() -> bool {
++    let Ok(value) = std::env::var(MANAGED_PARENT) else {
++        return true;
++    };
++    let Ok(parent) = value.parse::<libc::pid_t>() else {
++        return false;
++    };
++    if parent <= 1 || unsafe { libc::getppid() } != parent {
++        return false;
++    }
++    std::thread::Builder::new()
++        .name("desktop-parent-watch".into())
++        .spawn(move || {
++            while unsafe { libc::getppid() } == parent {
++                std::thread::sleep(Duration::from_millis(250));
++            }
++            std::process::exit(0);
++        })
++        .is_ok()
++}
+diff --git a/crates/macos/src/input/clipboard/mod.rs b/crates/macos/src/input/clipboard/mod.rs
+index 0b11d86..86435fd 100644
+--- a/crates/macos/src/input/clipboard/mod.rs
++++ b/crates/macos/src/input/clipboard/mod.rs
+@@ -347,3 +347,5 @@ pub use clipboard_helper_entry::entry_from_env as helper_entry_from_env;
+ pub(crate) use imp::{clear_direct, get_content_direct, set_content_direct};
+
+ pub(crate) mod directory_identity;
++
++pub(crate) mod managed_helper;
+diff --git a/crates/macos/src/input/keyboard/keyboard_event.rs b/crates/macos/src/input/keyboard/keyboard_event.rs
+index 9bda9c7..86463d7 100644
+--- a/crates/macos/src/input/keyboard/keyboard_event.rs
++++ b/crates/macos/src/input/keyboard/keyboard_event.rs
+@@ -250,3 +250,47 @@ mod tests {
+         );
+     }
+ }
++
++/// Posts one host-owned chord edge after all fallible event allocation succeeds.
++pub(crate) fn post_managed_edge(
++    combo: &agent_desktop_core::KeyCombo,
++    down: bool,
++    deadline: Deadline,
++) -> Result<(), AdapterError> {
++    deadline.ensure_remaining()?;
++    let source = event_source()?;
++    let flags = crate::input::mouse::event_flags(&combo.modifiers);
++    let mut codes: Vec<u16> = combo
++        .modifiers
++        .iter()
++        .map(|modifier| match modifier {
++            agent_desktop_core::Modifier::Meta => 55,
++            agent_desktop_core::Modifier::Ctrl => 59,
++            agent_desktop_core::Modifier::Alt => 58,
++            agent_desktop_core::Modifier::Shift => 56,
++        })
++        .collect();
++    let key = crate::input::keyboard::keyboard_map::key_name_to_code(&combo.key)?;
++    if !codes.contains(&key) {
++        codes.push(key);
++    }
++    if !down {
++        codes.reverse();
++    }
++    let events = codes
++        .into_iter()
++        .map(|code| {
++            create_key_event(
++                &source,
++                code,
++                down,
++                if down { flags } else { CGEventFlags::empty() },
++            )
++        })
++        .collect::<Result<Vec<_>, _>>()?;
++    deadline.ensure_remaining()?;
++    for event in &events {
++        post(event, None);
++    }
++    Ok(())
++}
+diff --git a/crates/macos/src/input/mouse/mod.rs b/crates/macos/src/input/mouse/mod.rs
+index 13b49b0..1b48800 100644
+--- a/crates/macos/src/input/mouse/mod.rs
++++ b/crates/macos/src/input/mouse/mod.rs
+@@ -75,6 +75,34 @@ mod imp {
+         }
+     }
+
++    pub(crate) fn synthesize_managed_edge(
++        event: MouseEvent,
++        deadline: Deadline,
++    ) -> Result<(), AdapterError> {
++        deadline.ensure_remaining()?;
++        validate_point(&event.point)?;
++        let kind = match event.kind {
++            MouseEventKind::Down => down_type(&event.button),
++            MouseEventKind::Up => up_type(&event.button),
++            _ => {
++                return Err(AdapterError::new(
++                    ErrorCode::InvalidArgs,
++                    "Managed input requires a button edge",
++                )
++                .unsent());
++            }
++        };
++        let pointer = create_event(
++            kind,
++            CGPoint::new(event.point.x, event.point.y),
++            to_cg_button(&event.button),
++            event_flags(&event.modifiers),
++        )?;
++        deadline.ensure_remaining()?;
++        pointer.post(CGEventTapLocation::HID);
++        Ok(())
++    }
++
+     pub(crate) fn standalone_state_error() -> AdapterError {
+         AdapterError::new(
+             ErrorCode::ActionNotSupported,
+@@ -285,7 +313,7 @@ mod imp {
+     }
+ }
+
+-pub(crate) use imp::{synthesize_mouse, synthesize_mouse_after};
++pub(crate) use imp::{synthesize_managed_edge, synthesize_mouse, synthesize_mouse_after};
+
+ #[cfg(target_os = "macos")]
+ pub(crate) use crate::input::mouse::mouse_drag::synthesize_drag;
+diff --git a/crates/macos/src/lib.rs b/crates/macos/src/lib.rs
+index c13a12a..85c0ce9 100644
+--- a/crates/macos/src/lib.rs
++++ b/crates/macos/src/lib.rs
+@@ -13,3 +13,5 @@ pub use system::cocoa_runtime::ensure_cocoa_multithreaded;
+ pub use system::permissions::permission_guide::entry_from_env as permission_guide_from_env;
+ pub use system::permissions::permission_helper::entry_from_env as permission_prompt_helper_from_env;
+ pub use system::process::legacy_host::stop_legacy_command_hosts;
++
++pub use input::clipboard::managed_helper::{verify_helper_directory, watch_managed_parent};
+diff --git a/crates/macos/src/system/cursor_overlay/spawn.rs b/crates/macos/src/system/cursor_overlay/spawn.rs
+index 31a838a..e0e39fe 100644
+--- a/crates/macos/src/system/cursor_overlay/spawn.rs
++++ b/crates/macos/src/system/cursor_overlay/spawn.rs
+@@ -5,11 +5,12 @@ use std::io::{Read, Write};
+ use std::os::unix::net::UnixStream;
+ use std::os::unix::process::CommandExt;
+ use std::path::Path;
+-use std::process::{Command, Stdio};
++use std::process::Stdio;
+ use std::thread;
+ use std::time::Duration;
+
+ use super::child::{MARKER, SOCKET_ENV};
++use crate::input::clipboard::managed_helper;
+
+ const MAX_INSTRUCTION_BYTES: usize = 4 * 1024;
+
+@@ -85,11 +86,14 @@ fn spawn(
+             "Cursor overlay startup deadline elapsed",
+         ));
+     }
++    let managed = managed_helper::configured()?;
+     let executable = std::env::current_exe().map_err(|error| {
+         AdapterError::internal("Could not locate the cursor overlay executable")
+             .with_platform_detail(error.to_string())
+     })?;
+-    if executable.file_stem().and_then(|name| name.to_str()) != Some("agent-desktop") {
++    if managed.is_none()
++        && executable.file_stem().and_then(|name| name.to_str()) != Some("agent-desktop")
++    {
+         return Ok(());
+     }
+     let payload = serde_json::to_vec(control).map_err(|error| {
+@@ -102,7 +106,8 @@ fn spawn(
+             "Cursor overlay instruction exceeds the transport limit",
+         ));
+     }
+-    let mut child = Command::new(executable)
++    let mut command = managed_helper::command(managed, &executable)?;
++    let mut child = command
+         .env(MARKER, super::endpoint::PROTOCOL_VERSION)
+         .env(SOCKET_ENV, socket)
+         .process_group(0)
+diff --git a/crates/macos/src/system/permissions/permission_guide.rs b/crates/macos/src/system/permissions/permission_guide.rs
+index 7cb55ad..d37b4f3 100644
+--- a/crates/macos/src/system/permissions/permission_guide.rs
++++ b/crates/macos/src/system/permissions/permission_guide.rs
+@@ -1,3 +1,4 @@
++use crate::input::clipboard::managed_helper;
+ use agent_desktop_core::{AdapterError, Deadline};
+ use std::ffi::{CString, c_char};
+ use std::fs::File;
+@@ -35,12 +36,13 @@ pub(crate) fn start() -> Result<&'static str, AdapterError> {
+             );
+         }
+     };
++    let managed = managed_helper::configured()?;
+     let executable = std::env::current_exe().map_err(|error| {
+         AdapterError::internal("Could not locate the agent-desktop executable")
+             .with_platform_detail(error.to_string())
+     })?;
+     let host = host_app().unwrap_or_else(|| executable.clone());
+-    let mut command = Command::new(&executable);
++    let mut command = managed_helper::command(managed, &executable)?;
+     hand_over(&mut command, &lock);
+     let mut child = command
+         .env(STEPS_ENV, steps.to_string())
+@@ -90,6 +92,7 @@ extern "C" fn granted(step: u8) -> bool {
+         return false;
+     };
+     let mut command = Command::new(executable);
++    managed_helper::inherit_watch(&mut command);
+     command
+         .env_remove(STEPS_ENV)
+         .env(PROBE_ENV, step.to_string());
+diff --git a/crates/macos/src/system/permissions/permission_helper.rs b/crates/macos/src/system/permissions/permission_helper.rs
+index 4aab69e..f413dea 100644
+--- a/crates/macos/src/system/permissions/permission_helper.rs
++++ b/crates/macos/src/system/permissions/permission_helper.rs
+@@ -1,8 +1,8 @@
+ use agent_desktop_core::{AdapterError, Deadline, ErrorCode};
+ use serde_json::{Value, json};
+-use std::process::Command;
+
+ use super::permission_operation::PermissionOperation;
++use crate::input::clipboard::managed_helper;
+
+ const MARKER: &str = "AGENT_DESKTOP_PERMISSION_HELPER";
+ const OPERATION: &str = "AGENT_DESKTOP_PERMISSION_OPERATION";
+@@ -32,7 +32,11 @@ pub(crate) fn request(
+     deadline: Deadline,
+ ) -> Result<bool, AdapterError> {
+     deadline.ensure_remaining()?;
+-    let executable = canonical_current_executable()?;
++    let managed = managed_helper::configured()?;
++    let executable = match &managed {
++        Some(identity) => identity.path.clone(),
++        None => canonical_current_executable()?,
++    };
+     let executable_text = executable.to_str().ok_or_else(|| {
+         AdapterError::internal("Permission helper executable path is not valid UTF-8")
+     })?;
+@@ -41,7 +45,7 @@ pub(crate) fn request(
+     let parent_instance = crate::system::process::process_identity::token_for_pid(parent_pid)?
+         .ok_or_else(|| AdapterError::internal("Permission helper parent identity disappeared"))?;
+     let correlation_token = random_token()?;
+-    let mut command = Command::new(&executable);
++    let mut command = managed_helper::command(managed, &executable)?;
+     command
+         .env(MARKER, PROTOCOL_VERSION)
+         .env(OPERATION, operation.as_str())
+diff --git a/crates/windows/src/adapter.rs b/crates/windows/src/adapter.rs
+index 820fc1d..4c048d9 100644
+--- a/crates/windows/src/adapter.rs
++++ b/crates/windows/src/adapter.rs
+@@ -335,6 +335,25 @@ impl InputOps for WindowsAdapter {
+         crate::input::keyboard::reject_standalone_key_state(combo, down)
+     }
+
++    fn managed_key_event(
++        &self,
++        combo: &KeyCombo,
++        down: bool,
++        lease: &InteractionLease,
++    ) -> Result<(), AdapterError> {
++        crate::input::keyboard::synthesize_managed_edge(combo, down, lease.deadline())
++    }
++
++    fn managed_mouse_event(
++        &self,
++        event: MouseEvent,
++        lease: &InteractionLease,
++    ) -> Result<OperationReport, AdapterError> {
++        let report = OperationReport::pointer_dispatched(&event, false);
++        crate::input::mouse::synthesize_managed_edge(event, lease.deadline())?;
++        Ok(report)
++    }
++
+     fn drag(
+         &self,
+         params: DragParams,
+diff --git a/crates/windows/src/bin/agent-desktop-windows-helper.rs b/crates/windows/src/bin/agent-desktop-windows-helper.rs
+new file mode 100644
+index 0000000..5b2bf00
+--- /dev/null
++++ b/crates/windows/src/bin/agent-desktop-windows-helper.rs
+@@ -0,0 +1,18 @@
++#[cfg(windows)]
++fn main() -> std::process::ExitCode {
++    use agent_desktop_core::SystemOps;
++    if agent_desktop_windows::watch_managed_parent()
++        && agent_desktop_windows::WindowsAdapter::new()
++            .run_cursor_overlay_child()
++            .is_some_and(|result| result.is_ok())
++    {
++        std::process::ExitCode::SUCCESS
++    } else {
++        std::process::ExitCode::FAILURE
++    }
++}
++
++#[cfg(not(windows))]
++fn main() {
++    std::process::exit(1);
++}
+diff --git a/crates/windows/src/input/keyboard/keyboard_event.rs b/crates/windows/src/input/keyboard/keyboard_event.rs
+index 1262818..c74438a 100644
+--- a/crates/windows/src/input/keyboard/keyboard_event.rs
++++ b/crates/windows/src/input/keyboard/keyboard_event.rs
+@@ -169,3 +169,24 @@ impl Drop for KeyReleaseGuard {
+ #[cfg(all(test, target_os = "windows"))]
+ #[path = "keyboard_event_tests.rs"]
+ mod tests;
++
++/// A host-owned chord edge. The host releases the exact same chord on shutdown.
++pub(crate) fn synthesize_managed_edge(
++    combo: &KeyCombo,
++    down: bool,
++    deadline: Deadline,
++) -> Result<(), AdapterError> {
++    deadline.ensure_remaining()?;
++    let resolved = keyboard_map::resolve_key(&combo.key)?;
++    let mut keys = chord_modifiers(combo, resolved);
++    if !keys.contains(&resolved.vk) {
++        keys.push(resolved.vk);
++    }
++    if !down {
++        keys.reverse();
++    }
++    let events: Vec<_> = keys.into_iter().map(|key| key_input(key, !down)).collect();
++    deadline.ensure_remaining()?;
++    post_keyboard_inputs(&events);
++    Ok(())
++}
+diff --git a/crates/windows/src/input/keyboard/mod.rs b/crates/windows/src/input/keyboard/mod.rs
+index 30078da..64a82cb 100644
+--- a/crates/windows/src/input/keyboard/mod.rs
++++ b/crates/windows/src/input/keyboard/mod.rs
+@@ -60,3 +60,11 @@ pub(super) mod keyboard_text;
+ #[cfg(test)]
+ #[path = "keyboard_tests.rs"]
+ mod tests;
++
++pub(crate) fn synthesize_managed_edge(
++    combo: &KeyCombo,
++    down: bool,
++    deadline: Deadline,
++) -> Result<(), AdapterError> {
++    keyboard_event::synthesize_managed_edge(combo, down, deadline)
++}
+diff --git a/crates/windows/src/input/mouse/mod.rs b/crates/windows/src/input/mouse/mod.rs
+index 73ae660..4f75b4e 100644
+--- a/crates/windows/src/input/mouse/mod.rs
++++ b/crates/windows/src/input/mouse/mod.rs
+@@ -281,3 +281,48 @@ mod tests;
+ #[cfg(all(test, target_os = "windows"))]
+ #[path = "mouse_wheel_tests.rs"]
+ mod wheel_tests;
++
++/// Used only after the shared command layer verifies the hosted release scope.
++pub(crate) fn synthesize_managed_edge(
++    event: MouseEvent,
++    deadline: Deadline,
++) -> Result<(), AdapterError> {
++    deadline.ensure_remaining()?;
++    event.point.validate()?;
++    let (down_flag, up_flag) = button_flags(&event.button);
++    let down = match event.kind {
++        MouseEventKind::Down => true,
++        MouseEventKind::Up => false,
++        _ => {
++            return Err(AdapterError::new(
++                ErrorCode::InvalidArgs,
++                "Managed input requires a button edge",
++            ));
++        }
++    };
++    let keys: Vec<_> = event
++        .modifiers
++        .iter()
++        .map(crate::input::keyboard::keyboard_event::modifier_vk)
++        .collect();
++    let key_events: Vec<_> = if down {
++        keys.iter().copied().collect::<Vec<_>>()
++    } else {
++        keys.iter().rev().copied().collect::<Vec<_>>()
++    }
++    .into_iter()
++    .map(|key| crate::input::keyboard::keyboard_event::key_input(key, !down))
++    .collect();
++    deadline.ensure_remaining()?;
++    if down {
++        crate::input::keyboard::keyboard_send::post_keyboard_inputs(&key_events);
++    }
++    post_mouse_inputs(&[
++        move_input(mouse_coord::normalize_point(&event.point)),
++        button_input(if down { down_flag } else { up_flag }),
++    ]);
++    if !down {
++        crate::input::keyboard::keyboard_send::post_keyboard_inputs(&key_events);
++    }
++    Ok(())
++}
+diff --git a/crates/windows/src/lib.rs b/crates/windows/src/lib.rs
+index 44d3f2c..ccc9b34 100644
+--- a/crates/windows/src/lib.rs
++++ b/crates/windows/src/lib.rs
+@@ -26,3 +26,8 @@ pub use system::runtime::com_runtime::{
+ /// silence, and the way it would announce itself is a reaper that matches
+ /// nothing and leaves a topmost overlay on screen.
+ pub use system::cursor_overlay::pipe_name::CHILD_ARGV_FLAG as CURSOR_OVERLAY_CHILD_FLAG;
++
++#[cfg(target_os = "windows")]
++pub use system::cursor_overlay::managed_helper::{verify_helper_directory, watch_managed_parent};
++#[cfg(target_os = "windows")]
++pub use system::private_file::verify_host_state_directory;
+diff --git a/crates/windows/src/system/cursor_overlay/managed_helper.rs b/crates/windows/src/system/cursor_overlay/managed_helper.rs
+new file mode 100644
+index 0000000..369075c
+--- /dev/null
++++ b/crates/windows/src/system/cursor_overlay/managed_helper.rs
+@@ -0,0 +1,102 @@
++use agent_desktop_core::{AdapterError, ErrorCode, helper_directory};
++use std::fs::{File, OpenOptions};
++use std::os::windows::{
++    fs::{MetadataExt, OpenOptionsExt},
++    io::AsRawHandle,
++};
++use std::path::{Path, PathBuf};
++use std::sync::OnceLock;
++use windows_sys::Win32::{
++    Foundation::{CloseHandle, WAIT_OBJECT_0},
++    Storage::FileSystem::{
++        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
++        FILE_GENERIC_READ, FILE_SHARE_READ, GetFileInformationByHandle,
++    },
++    System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
++};
++
++pub(crate) const PARENT_ENV: &str = "AGENT_DESKTOP_MANAGED_HELPER_PARENT";
++const BASENAME: &str = "agent-desktop.exe";
++static IDENTITY: OnceLock<(u32, u64)> = OnceLock::new();
++
++pub fn verify_helper_directory(path: &Path) -> Result<(), AdapterError> {
++    verify_image(&path.join(BASENAME)).map(drop)
++}
++
++pub(crate) fn configured() -> Result<Option<(PathBuf, File)>, AdapterError> {
++    helper_directory::configured()
++        .map(|directory| {
++            let path = directory.join(BASENAME);
++            let pin = verify_image(&path)?;
++            Ok((path, pin))
++        })
++        .transpose()
++}
++
++fn verify_image(path: &Path) -> Result<File, AdapterError> {
++    let error = |detail: String| {
++        AdapterError::new(
++            ErrorCode::InvalidArgs,
++            "Packaged Windows overlay helper is invalid",
++        )
++        .with_platform_detail(detail)
++        .unsent()
++    };
++    let file = OpenOptions::new()
++        .access_mode(FILE_GENERIC_READ)
++        .share_mode(FILE_SHARE_READ)
++        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
++        .open(path)
++        .map_err(|err| error(err.to_string()))?;
++    let info = file.metadata().map_err(|err| error(err.to_string()))?;
++    if !info.is_file()
++        || info.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
++        || !path.canonicalize().is_ok_and(|actual| actual == path)
++    {
++        return Err(error(
++            "Helper path must be an unredirected regular file".into(),
++        ));
++    }
++    crate::system::private_file::verify_private_helper(&file)
++        .map_err(|err| error(err.to_string()))?;
++    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
++    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
++        return Err(error(std::io::Error::last_os_error().to_string()));
++    }
++    let index = ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64;
++    let identity = (info.dwVolumeSerialNumber, index);
++    if info.nNumberOfLinks != 1 || IDENTITY.get_or_init(|| identity) != &identity {
++        return Err(error("Packaged helper identity changed".into()));
++    }
++    Ok(file)
++}
++
++pub fn watch_managed_parent() -> bool {
++    let Ok(parent) = std::env::var(PARENT_ENV) else {
++        return true;
++    };
++    let Ok(pid) = parent.parse::<u32>() else {
++        return false;
++    };
++    if pid == 0 || pid == std::process::id() {
++        return false;
++    }
++    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
++    if process.is_null() {
++        return false;
++    }
++    let handle = process as usize;
++    let watcher = std::thread::Builder::new()
++        .name("desktop-parent-watch".into())
++        .spawn(move || {
++            let process = handle as windows_sys::Win32::Foundation::HANDLE;
++            let status = unsafe { WaitForSingleObject(process, INFINITE) };
++            unsafe { CloseHandle(process) };
++            std::process::exit(if status == WAIT_OBJECT_0 { 0 } else { 1 });
++        });
++    if watcher.is_err() {
++        unsafe { CloseHandle(process) };
++        return false;
++    }
++    true
++}
+diff --git a/crates/windows/src/system/cursor_overlay/mod.rs b/crates/windows/src/system/cursor_overlay/mod.rs
+index 6c51470..d1b0049 100644
+--- a/crates/windows/src/system/cursor_overlay/mod.rs
++++ b/crates/windows/src/system/cursor_overlay/mod.rs
+@@ -49,3 +49,6 @@ pub(crate) mod transport;
+ pub(crate) mod wide;
+ #[cfg(target_os = "windows")]
+ pub(crate) mod window;
++
++#[cfg(target_os = "windows")]
++pub(crate) mod managed_helper;
+diff --git a/crates/windows/src/system/cursor_overlay/peer.rs b/crates/windows/src/system/cursor_overlay/peer.rs
+index c81d3e0..ae15906 100644
+--- a/crates/windows/src/system/cursor_overlay/peer.rs
++++ b/crates/windows/src/system/cursor_overlay/peer.rs
+@@ -177,7 +177,14 @@ mod imp {
+     }
+
+     fn runs_our_image(process: &OwnedProcess) -> bool {
+-        image_path_of(process).is_some_and(|path| image_identity::is_agent_desktop_image(&path))
++        image_path_of(process).is_some_and(|path| {
++            if let Some(directory) = agent_desktop_core::helper_directory::configured() {
++                return path
++                    .canonicalize()
++                    .is_ok_and(|actual| actual == directory.join("agent-desktop.exe"));
++            }
++            image_identity::is_agent_desktop_image(&path)
++        })
+     }
+
+     /// A buffer sized for the longest path the API can answer with. A short
+diff --git a/crates/windows/src/system/cursor_overlay/spawn.rs b/crates/windows/src/system/cursor_overlay/spawn.rs
+index 599af4b..f4843ff 100644
+--- a/crates/windows/src/system/cursor_overlay/spawn.rs
++++ b/crates/windows/src/system/cursor_overlay/spawn.rs
+@@ -189,6 +189,7 @@ fn start_renderer(
+ mod imp {
+     use super::{pipe_name, transport};
+     use crate::system::cursor_overlay::image_identity;
++    use crate::system::cursor_overlay::managed_helper;
+     use crate::system::cursor_overlay::wide::{wide, win32_error};
+     use agent_desktop_core::{AdapterError, CursorOverlayControl};
+     use std::time::{Duration, Instant};
+@@ -244,13 +245,17 @@ mod imp {
+         control: &CursorOverlayControl,
+         budget: Duration,
+     ) -> Result<(), AdapterError> {
+-        let image = executable()?;
++        let managed = managed_helper::configured()?;
++        let image = match managed.as_ref() {
++            Some((path, _pin)) => path.clone(),
++            None => executable()?,
++        };
+         let mut command_line = wide(&format!(
+             "\"{}\" {}",
+             image.display(),
+             pipe_name::child_arguments(control.session_id(), control.agent_id()).join(" ")
+         ));
+-        let mut environment = child_environment();
++        let mut environment = child_environment(managed.is_some());
+
+         let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
+         startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+@@ -285,10 +290,12 @@ mod imp {
+     /// This process's environment plus the marker that turns the child into
+     /// a renderer, as the double-null-terminated block `CreateProcessW`
+     /// wants.
+-    fn child_environment() -> Vec<u16> {
++    fn child_environment(managed: bool) -> Vec<u16> {
+         let mut block: Vec<u16> = Vec::new();
+         for (key, value) in std::env::vars() {
+-            if key.eq_ignore_ascii_case(pipe_name::CHILD_MARKER) {
++            if key.eq_ignore_ascii_case(pipe_name::CHILD_MARKER)
++                || key.eq_ignore_ascii_case(managed_helper::PARENT_ENV)
++            {
+                 continue;
+             }
+             block.extend(format!("{key}={value}").encode_utf16());
+@@ -303,6 +310,12 @@ mod imp {
+             .encode_utf16(),
+         );
+         block.push(0);
++        if managed {
++            block.extend(
++                format!("{}={}", managed_helper::PARENT_ENV, std::process::id()).encode_utf16(),
++            );
++            block.push(0);
++        }
+         block.push(0);
+         block
+     }
+diff --git a/crates/windows/src/system/private_file/mod.rs b/crates/windows/src/system/private_file/mod.rs
+index 7677aca..8122a65 100644
+--- a/crates/windows/src/system/private_file/mod.rs
++++ b/crates/windows/src/system/private_file/mod.rs
+@@ -162,3 +162,31 @@ fn permission_denied(message: impl Into<String>) -> std::io::Error {
+
+ #[cfg(test)]
+ pub(crate) mod tests;
++
++pub fn verify_host_state_directory(
++    parent: &Path,
++    directory: &Path,
++) -> Result<(), agent_desktop_core::AdapterError> {
++    let verify = || -> std::io::Result<()> {
++        let _pin = path::require_private_directory_chain(parent)?;
++        match directory.symlink_metadata() {
++            Ok(_) => drop(path::require_private_directory_chain(directory)?),
++            Err(error) if error.kind() == ErrorKind::NotFound => {}
++            Err(error) => return Err(error),
++        }
++        Ok(())
++    };
++    verify().map_err(|error| {
++        agent_desktop_core::AdapterError::new(
++            agent_desktop_core::ErrorCode::InvalidArgs,
++            "Desktop state root and parent must be private, unredirected directories",
++        )
++        .with_platform_detail(error.to_string())
++        .unsent()
++    })
++}
++
++pub(crate) fn verify_private_helper(file: &File) -> std::io::Result<()> {
++    owner::require_actual_owner_by_eligible_principal(file, "packaged helper")?;
++    dacl::require_private(file)
++}
+diff --git a/src/Cargo.toml b/src/Cargo.toml
+index bd8f34a..7d4f005 100644
+--- a/src/Cargo.toml
++++ b/src/Cargo.toml
+@@ -5,6 +5,13 @@ edition.workspace = true
+ license.workspace = true
+ autotests = false
+
++[features]
++default = ["terminal"]
++terminal = ["dep:agent-desktop-macos", "dep:agent-desktop-windows", "dep:agent-desktop-linux", "dep:tracing-subscriber"]
++
++[lib]
++path = "lib.rs"
++
+ [dependencies]
+ agent-desktop-core.workspace = true
+ base64.workspace = true
+@@ -13,19 +20,19 @@ serde.workspace              = true
+ serde_json.workspace         = true
+ thiserror.workspace          = true
+ tracing.workspace            = true
+-tracing-subscriber.workspace = true
++tracing-subscriber = { workspace = true, optional = true }
+
+ [target.'cfg(target_os = "macos")'.dependencies]
+-agent-desktop-macos = { path = "../crates/macos" }
++agent-desktop-macos = { path = "../crates/macos", optional = true }
+
+ [target.'cfg(unix)'.dependencies]
+ libc.workspace = true
+
+ [target.'cfg(target_os = "windows")'.dependencies]
+-agent-desktop-windows = { path = "../crates/windows" }
++agent-desktop-windows = { path = "../crates/windows", optional = true }
+
+ [target.'cfg(target_os = "linux")'.dependencies]
+-agent-desktop-linux = { path = "../crates/linux" }
++agent-desktop-linux = { path = "../crates/linux", optional = true }
+
+ [target.'cfg(target_os = "windows")'.dev-dependencies]
+ windows-sys = { version = "0.61", features = [
+@@ -37,6 +44,11 @@ windows-sys = { version = "0.61", features = [
+ [[bin]]
+ name = "agent-desktop"
+ path = "main.rs"
++required-features = ["terminal"]
++
++[[bin]]
++name = "nexum-command-schemas"
++path = "bin/nexum-command-schemas.rs"
+
+ [[test]]
+ name = "snapshot_test"
+diff --git a/src/bin/nexum-command-schemas.rs b/src/bin/nexum-command-schemas.rs
+new file mode 100644
+index 0000000..4594873
+--- /dev/null
++++ b/src/bin/nexum-command-schemas.rs
+@@ -0,0 +1,4 @@
++fn main() -> Result<(), Box<dyn std::error::Error>> {
++    serde_json::to_writer(std::io::stdout().lock(), &agent_desktop::command_schemas())?;
++    Ok(())
++}
+diff --git a/src/cli/contract_command_surface_tests.rs b/src/cli/contract_command_surface_tests.rs
+index 11daa25..2775f77 100644
+--- a/src/cli/contract_command_surface_tests.rs
++++ b/src/cli/contract_command_surface_tests.rs
+@@ -11,6 +11,7 @@ const NON_COMMAND_MODULES: &[&str] = &[
+     "helpers",
+     "helpers_test_support",
+     "input_hold_policy",
++    "managed_input",
+     "launch_cdp_test_support",
+     "mod",
+     "notification_identity",
+diff --git a/src/cli/mod.rs b/src/cli/mod.rs
+index 23152a1..73dd88d 100644
+--- a/src/cli/mod.rs
++++ b/src/cli/mod.rs
+@@ -1,7 +1,7 @@
+ use clap::Subcommand;
+
+-mod identity;
+-mod post_action_wait;
++pub(crate) mod identity;
++pub(crate) mod post_action_wait;
+ mod root;
+
+ pub(crate) use root::Cli;
+diff --git a/src/cli_args/stdin.rs b/src/cli_args/stdin.rs
+index 6738336..3d0e0ec 100644
+--- a/src/cli_args/stdin.rs
++++ b/src/cli_args/stdin.rs
+@@ -1,9 +1,11 @@
+ use crate::Commands;
+ use agent_desktop_core::AppError;
++#[cfg(any(feature = "terminal", test))]
+ use std::io::{IsTerminal, Read};
+
+ const MAX_STDIN_BYTES: usize = 128 * 1024;
+
++#[cfg(any(feature = "terminal", test))]
+ pub(crate) fn resolve_stdin_text(
+     command: &mut Commands,
+     reader: impl Read + IsTerminal,
+@@ -56,6 +58,7 @@ fn omit_values(data: &mut serde_json::Value) {
+     }
+ }
+
++#[cfg(any(feature = "terminal", test))]
+ pub(crate) fn read_text(reader: impl Read) -> Result<String, AppError> {
+     let mut bytes = Vec::new();
+     reader
+diff --git a/src/command_schema.rs b/src/command_schema.rs
+new file mode 100644
+index 0000000..b8febe8
+--- /dev/null
++++ b/src/command_schema.rs
+@@ -0,0 +1,142 @@
++use crate::Cli;
++use clap::{Arg, ArgAction, Command, CommandFactory};
++use serde_json::{Map, Value, json};
++use std::any::TypeId;
++
++const MAX_COUNT: u64 = 16;
++
++/// Schema input derived from the upstream command declarations.
++pub fn command_schemas() -> Vec<Value> {
++    let mut cli = Cli::command();
++    cli.build();
++    cli.get_subcommands()
++        .filter(|command| command.get_name() != "help")
++        .map(|command| {
++            let name = command.get_name();
++            let args = match name {
++                "batch" => json!({
++                    "type": "object",
++                    "properties": {
++                        "commands": {"type":"array", "maxItems": 1000, "items":{
++                            "type":"object",
++                            "properties":{"command":{"type":"string"}, "args":{"type":"object"}, "session":{"type":"string"}},
++                            "required":["command"], "additionalProperties":false
++                        }},
++                        "stop_on_error":{"type":"boolean"},
++                        "timeout_ms":{"type":"integer","minimum":0}
++                    },
++                    "additionalProperties": false,
++                    "required": ["commands"]
++                }),
++                _ if command.has_subcommands() => {
++                    let variants: Vec<_> = command.get_subcommands()
++                        .filter(|child| child.get_name() != "help")
++                        .map(|leaf| args_schema(leaf, Some(leaf.get_name())))
++                        .collect();
++                    json!({"oneOf":variants})
++                }
++                _ => args_schema(command, None),
++            };
++            json!({"command":name, "description":command.get_about().map(ToString::to_string), "args":args})
++        })
++        .collect()
++}
++
++fn args_schema(command: &Command, action: Option<&str>) -> Value {
++    let mut fields = Map::new();
++    let mut required = Vec::<String>::new();
++    if let Some(action) = action {
++        fields.insert("action".into(), json!({"const":action}));
++        required.push("action".into());
++    }
++    for arg in command.get_arguments().filter(|arg| {
++        !arg.is_global_set()
++            && !arg.is_hide_set()
++            && arg.get_id().as_str() != "stdin"
++            && !matches!(
++                arg.get_action(),
++                ArgAction::Help | ArgAction::HelpShort | ArgAction::HelpLong | ArgAction::Version
++            )
++    }) {
++        let name = arg.get_id().as_str().replace('-', "_");
++        let input_text = matches!(
++            (command.get_name(), name.as_str()),
++            ("type", "text") | ("set-value", "value") | ("clipboard-set", "text")
++        );
++        if arg.is_required_set() && !input_text {
++            required.push(name.clone());
++        }
++        fields.insert(name, property(arg));
++    }
++    json!({"type":"object", "properties":fields, "required":required, "additionalProperties":false})
++}
++
++pub(crate) fn property(arg: &Arg) -> Value {
++    let mut schema = match arg.get_action() {
++        ArgAction::SetTrue | ArgAction::SetFalse => json!({ "type": "boolean" }),
++        ArgAction::Count => json!({ "type": "integer", "minimum": 0, "maximum": MAX_COUNT }),
++        _ => value_schema(arg),
++    };
++    if let Some(help) = arg.get_long_help().or_else(|| arg.get_help()) {
++        schema["description"] = Value::from(help.to_string());
++    }
++    schema
++}
++
++fn value_schema(arg: &Arg) -> Value {
++    let mut item = json!({ "type": json_type(arg) });
++    let choices = arg
++        .get_possible_values()
++        .iter()
++        .filter(|value| !value.is_hide_set())
++        .map(|value| Value::from(value.get_name()))
++        .collect::<Vec<_>>();
++    if !choices.is_empty() {
++        item["enum"] = Value::Array(choices);
++    }
++    if let [default] = arg.get_default_values() {
++        let default = default.to_string_lossy();
++        let typed = match item["type"].as_str() {
++            Some("integer") => default.parse::<i64>().ok().map(Value::from),
++            Some("number") => default.parse::<f64>().ok().map(Value::from),
++            _ => Some(Value::from(default.as_ref())),
++        };
++        if let Some(typed) = typed {
++            item["default"] = typed;
++        }
++    }
++    let multiple = matches!(arg.get_action(), ArgAction::Append)
++        || arg
++            .get_num_args()
++            .is_some_and(|range| range.max_values() > 1);
++    if multiple {
++        json!({ "type": "array", "items": item })
++    } else {
++        item
++    }
++}
++
++fn json_type(arg: &Arg) -> &'static str {
++    let id = arg.get_value_parser().type_id();
++    let is = |types: &[TypeId]| types.iter().any(|type_id| id == *type_id);
++    if is(&[TypeId::of::<bool>()]) {
++        "boolean"
++    } else if is(&[
++        TypeId::of::<u8>(),
++        TypeId::of::<u16>(),
++        TypeId::of::<u32>(),
++        TypeId::of::<u64>(),
++        TypeId::of::<usize>(),
++        TypeId::of::<i8>(),
++        TypeId::of::<i16>(),
++        TypeId::of::<i32>(),
++        TypeId::of::<i64>(),
++        TypeId::of::<isize>(),
++    ]) {
++        "integer"
++    } else if is(&[TypeId::of::<f32>(), TypeId::of::<f64>()]) {
++        "number"
++    } else {
++        "string"
++    }
++}
+diff --git a/src/diagnostic/mod.rs b/src/diagnostic/mod.rs
+index e356a03..9e0629d 100644
+--- a/src/diagnostic/mod.rs
++++ b/src/diagnostic/mod.rs
+@@ -1,5 +1,7 @@
++#[cfg(any(feature = "terminal", test))]
+ const UNKNOWN_COMMAND_NAME: &str = "unknown";
+
++#[cfg(any(feature = "terminal", test))]
+ pub(crate) fn clap_command_name(args: impl IntoIterator<Item = String>) -> String {
+     let command = crate::root_command();
+     let global_flags: Vec<_> = command
+@@ -117,6 +119,7 @@ pub(crate) fn clap_error_summary(message: &str) -> String {
+ /// command in full (`session start`); without one it is `command_name`, and
+ /// `UNKNOWN_COMMAND_NAME` there means no command was identified, so the
+ /// pointer is dropped. `None` when there is nothing to say.
++#[cfg(any(feature = "terminal", test))]
+ pub(crate) fn clap_error_suggestion(message: &str, command_name: &str) -> Option<String> {
+     let mut parts = Vec::new();
+     let mut usage = None;
+@@ -143,6 +146,7 @@ pub(crate) fn clap_error_suggestion(message: &str, command_name: &str) -> Option
+
+ /// The command path of a clap `Usage:` line: the words after the binary name
+ /// up to the first option, argument or placeholder.
++#[cfg(any(feature = "terminal", test))]
+ fn usage_command_path(usage: &str) -> Option<String> {
+     let path = usage
+         .split_whitespace()
+diff --git a/src/dispatch/keyboard_mouse.rs b/src/dispatch/keyboard_mouse.rs
+index 7fb7c55..be0801c 100644
+--- a/src/dispatch/keyboard_mouse.rs
++++ b/src/dispatch/keyboard_mouse.rs
+@@ -37,23 +37,30 @@ pub(super) fn press(
+ pub(super) fn key_down(
+     args: KeyComboArgs,
+     adapter: &dyn PlatformAdapter,
++    context: &CommandContext,
+ ) -> Result<Value, AppError> {
+-    key_down_command::execute(
++    key_down_command::execute_with_context(
+         key_down_command::KeyDownArgs {
+             combo: args.combo,
+             force: args.force,
+         },
+         adapter,
++        context,
+     )
+ }
+
+-pub(super) fn key_up(args: KeyComboArgs, adapter: &dyn PlatformAdapter) -> Result<Value, AppError> {
+-    key_up_command::execute(
++pub(super) fn key_up(
++    args: KeyComboArgs,
++    adapter: &dyn PlatformAdapter,
++    context: &CommandContext,
++) -> Result<Value, AppError> {
++    key_up_command::execute_with_context(
+         key_up_command::KeyUpArgs {
+             combo: args.combo,
+             force: args.force,
+         },
+         adapter,
++        context,
+     )
+ }
+
+diff --git a/src/dispatch/mod.rs b/src/dispatch/mod.rs
+index 38b4c35..2450456 100644
+--- a/src/dispatch/mod.rs
++++ b/src/dispatch/mod.rs
+@@ -97,8 +97,8 @@ fn dispatch_command(
+         Commands::Scroll(args) => interaction::scroll(args, adapter, context),
+         Commands::ScrollTo(args) => interaction::scroll_to(args, adapter, context),
+         Commands::Press(args) => keyboard_mouse::press(args, adapter, context),
+-        Commands::KeyDown(args) => keyboard_mouse::key_down(args, adapter),
+-        Commands::KeyUp(args) => keyboard_mouse::key_up(args, adapter),
++        Commands::KeyDown(args) => keyboard_mouse::key_down(args, adapter, context),
++        Commands::KeyUp(args) => keyboard_mouse::key_up(args, adapter, context),
+         Commands::Hover(args) => keyboard_mouse::hover(args, adapter, context),
+         Commands::Drag(args) => keyboard_mouse::drag(args, adapter, context),
+         Commands::MouseMove(args) => keyboard_mouse::mouse_move(args, adapter, context),
+diff --git a/src/dispatch/sandbox.rs b/src/dispatch/sandbox.rs
+index f78666c..8748990 100644
+--- a/src/dispatch/sandbox.rs
++++ b/src/dispatch/sandbox.rs
+@@ -1,10 +1,8 @@
+ use agent_desktop_core::{
+-    AppError, ExecPassthrough, PlatformAdapter, commands::sandbox,
++    AppError, Deadline, ExecPassthrough, PlatformAdapter, commands::sandbox,
+     commands::sandbox_action::SandboxAction,
+ };
+ use serde_json::Value;
+-use std::io::Write;
+-use std::process::ExitCode;
+
+ use crate::cli_args::sandbox::{SandboxActionCli, SandboxArgs, SandboxExecArgs};
+
+@@ -39,51 +37,30 @@ fn reject_outer_options(cli: &crate::Cli) -> Result<(), AppError> {
+     ))
+ }
+
+-pub(crate) fn run_exec(
+-    cli: &crate::Cli,
+-    args: &SandboxExecArgs,
+-    cmd_name: &str,
+-    adapter: &dyn PlatformAdapter,
+-) -> ExitCode {
+-    match exec_passthrough(cli, args, adapter) {
+-        Ok(passthrough) => match write_stdout(&passthrough.stdout) {
+-            Ok(()) => exit_code(passthrough.status),
+-            Err(error) => crate::report_output_failure(error),
+-        },
+-        Err(error) => crate::finish(cmd_name, Err(error)),
+-    }
+-}
+-
+-fn exec_passthrough(
++pub(crate) fn exec_passthrough(
+     cli: &crate::Cli,
+     args: &SandboxExecArgs,
+     adapter: &dyn PlatformAdapter,
++    deadline: Option<Deadline>,
+ ) -> Result<ExecPassthrough, AppError> {
+     reject_outer_options(cli)
+         .and_then(|()| {
+             agent_desktop_core::validate_state_root_env().map_err(crate::pre_dispatch_error)
+         })
+-        .and_then(|()| sandbox::execute_exec(args.name.clone(), args.args.clone(), adapter))
++        .and_then(|()| {
++            sandbox::execute_exec_with_deadline(
++                args.name.clone(),
++                args.args.clone(),
++                adapter,
++                deadline,
++            )
++        })
+         .map_err(|error| {
+             let before_the_provider_ran = !matches!(error, AppError::Adapter(_));
+             super::disposition::settle_unknown_delivery(error, before_the_provider_ran)
+         })
+ }
+
+-fn write_stdout(bytes: &[u8]) -> std::io::Result<()> {
+-    let stdout = std::io::stdout();
+-    let mut writer = std::io::BufWriter::new(stdout.lock());
+-    writer.write_all(bytes)?;
+-    writer.flush()
+-}
+-
+-fn exit_code(status: i32) -> ExitCode {
+-    match u8::try_from(status) {
+-        Ok(code) => ExitCode::from(code),
+-        Err(_) => ExitCode::FAILURE,
+-    }
+-}
+-
+ fn to_core(action: SandboxActionCli) -> SandboxAction {
+     match action {
+         SandboxActionCli::Install(args) => SandboxAction::Install {
+diff --git a/src/dispatch/sandbox_tests.rs b/src/dispatch/sandbox_tests.rs
+index f008efd..bb150ef 100644
+--- a/src/dispatch/sandbox_tests.rs
++++ b/src/dispatch/sandbox_tests.rs
+@@ -49,7 +49,8 @@ fn a_sandbox_exec_refusal_reports_that_nothing_was_delivered() {
+         panic!("exec action");
+     };
+
+-    let AppError::Adapter(error) = super::exec_passthrough(&cli, exec, &IdleAdapter).unwrap_err()
++    let AppError::Adapter(error) =
++        super::exec_passthrough(&cli, exec, &IdleAdapter, None).unwrap_err()
+     else {
+         panic!("an invalid name must be an adapter error");
+     };
+diff --git a/src/lib.rs b/src/lib.rs
+new file mode 100644
+index 0000000..10102f3
+--- /dev/null
++++ b/src/lib.rs
+@@ -0,0 +1,46 @@
++#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
++
++mod batch;
++mod cli;
++mod cli_args;
++mod command_policy;
++mod command_schema;
++pub use command_schema::command_schemas;
++mod diagnostic;
++mod dispatch;
++#[cfg(feature = "terminal")]
++mod mcp;
++mod runtime;
++#[cfg(feature = "terminal")]
++mod terminal;
++mod visual_debug;
++
++/// Shared blanket-default `PlatformAdapter` test double, sourced once from
++/// `tests/support/noop_ops.rs` (also consumed by the standalone
++/// `conformance` integration-test crate) and reused by any in-crate unit
++/// test that needs "some adapter" without exercising a live capability.
++#[cfg(test)]
++#[path = "../tests/support/noop_ops.rs"]
++mod test_noop_ops;
++
++pub use runtime::{CommandOutput, execute_json, response};
++#[cfg(feature = "terminal")]
++pub use terminal::run as run_cli;
++
++use cli::{Cli, Commands};
++use runtime::pre_dispatch_error;
++#[cfg(test)]
++use runtime::{build_wait_selector, validate_wait_for_command};
++
++#[cfg(any(feature = "terminal", test))]
++fn root_command() -> clap::Command {
++    use clap::CommandFactory;
++    let command = Cli::command();
++    #[cfg(feature = "terminal")]
++    let command = command.subcommand(mcp::command());
++    command
++}
++
++#[cfg(test)]
++#[path = "tests/main_tests.rs"]
++mod main_tests;
+diff --git a/src/main.rs b/src/main.rs
+index 04de5c7..05807f7 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,400 +1,3 @@
+-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+-
+-mod batch;
+-mod cli;
+-mod cli_args;
+-mod command_policy;
+-mod diagnostic;
+-mod dispatch;
+-mod mcp;
+-mod visual_debug;
+-
+-/// Shared blanket-default `PlatformAdapter` test double, sourced once from
+-/// `tests/support/noop_ops.rs` (also consumed by the standalone
+-/// `conformance` integration-test crate) and reused by any in-crate unit
+-/// test that needs "some adapter" without exercising a live capability.
+-#[cfg(test)]
+-#[path = "../tests/support/noop_ops.rs"]
+-mod test_noop_ops;
+-
+-use agent_desktop_core::{
+-    AdapterError, AppError, DeliverySemantics, ErrorCode, SystemOps,
+-    context::{CommandContext, WaitSelector},
+-    response::output::{ErrorPayload, Response},
+-    session::resolve_active_session,
+-};
+-use clap::{CommandFactory, FromArgMatches};
+-use cli::{Cli, Commands};
+-use cli_args::skills::SkillsAction;
+-use std::io::{BufWriter, Write};
+-use std::process::ExitCode;
+-
+-const EXIT_INVALID_ARGS: u8 = 2;
+-
+-fn main() -> ExitCode {
+-    let code = run_command();
+-    #[cfg(target_os = "linux")]
+-    agent_desktop_linux::end_input_session();
+-    code
++fn main() -> std::process::ExitCode {
++    agent_desktop::run_cli()
+ }
+-
+-fn run_command() -> ExitCode {
+-    if let Some(result) = build_adapter().run_cursor_overlay_child() {
+-        return if result.is_ok() {
+-            ExitCode::SUCCESS
+-        } else {
+-            ExitCode::FAILURE
+-        };
+-    }
+-    #[cfg(target_os = "macos")]
+-    if let Some(exit_code) = run_permission_prompt_helper() {
+-        return exit_code;
+-    }
+-    #[cfg(target_os = "macos")]
+-    if let Some(exit_code) = agent_desktop_macos::permission_guide_from_env() {
+-        return ExitCode::from(exit_code);
+-    }
+-    #[cfg(target_os = "macos")]
+-    agent_desktop_macos::stop_legacy_command_hosts();
+-    run()
+-}
+-
+-#[cfg(target_os = "macos")]
+-fn run_permission_prompt_helper() -> Option<ExitCode> {
+-    let (exit_code, response) = agent_desktop_macos::permission_prompt_helper_from_env()?;
+-    let stdout = std::io::stdout();
+-    let mut writer = BufWriter::new(stdout.lock());
+-    let result = writer
+-        .write_all(response.as_bytes())
+-        .and_then(|()| writer.write_all(b"\n"))
+-        .and_then(|()| writer.flush());
+-    Some(match result {
+-        Ok(()) => ExitCode::from(exit_code),
+-        Err(error) => report_output_failure(error),
+-    })
+-}
+-
+-fn run() -> ExitCode {
+-    #[cfg(target_os = "windows")]
+-    let _ = agent_desktop_core::install_private_file_ops(Box::new(
+-        agent_desktop_windows::WindowsPrivateFile,
+-    ));
+-
+-    let matches = match root_command().try_get_matches() {
+-        Ok(matches) => matches,
+-        Err(e) => return report_parse_failure(e),
+-    };
+-    if let Some(("mcp", mcp_matches)) = matches.subcommand() {
+-        return mcp::serve(mcp_matches);
+-    }
+-    let mut cli = match Cli::from_arg_matches(&matches) {
+-        Ok(c) => c,
+-        Err(e) => return report_parse_failure(e),
+-    };
+-
+-    init_tracing(cli.visual_debug.verbose);
+-
+-    let mut cmd = match cli.command.take() {
+-        Some(c) => c,
+-        None => {
+-            return match root_command().print_help() {
+-                Ok(()) => ExitCode::SUCCESS,
+-                Err(write_err) => report_output_failure(write_err),
+-            };
+-        }
+-    };
+-
+-    let cmd_name = cmd.name();
+-    if let Commands::Sandbox(args) = &cmd
+-        && let cli_args::sandbox::SandboxActionCli::Exec(exec) = &args.action
+-    {
+-        return dispatch::sandbox::run_exec(&cli, exec, cmd_name, &build_adapter());
+-    }
+-    let stdin = cli_args::stdin::input(&mut cmd).is_some();
+-    if let Err(error) = cli_args::stdin::resolve_stdin_text(&mut cmd, std::io::stdin().lock()) {
+-        return finish(cmd_name, Err(error));
+-    }
+-    finish(
+-        cmd_name,
+-        cli_args::stdin::redact_result(execute(cli, cmd), stdin),
+-    )
+-}
+-
+-/// The parsed command tree: every `Commands` variant plus `mcp`, which serves them.
+-fn root_command() -> clap::Command {
+-    Cli::command().subcommand(mcp::command())
+-}
+-
+-fn report_parse_failure(e: clap::Error) -> ExitCode {
+-    if matches!(
+-        e.kind(),
+-        clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+-    ) {
+-        return match e.print() {
+-            Ok(()) => ExitCode::SUCCESS,
+-            Err(write_err) => report_output_failure(write_err),
+-        };
+-    }
+-    let rendered = e.to_string();
+-    let summary = diagnostic::clap_error_summary(&rendered);
+-    let command_name = diagnostic::clap_command_name(std::env::args().skip(1));
+-    let message = diagnostic::bounded_text(&summary, 512);
+-    let error = match diagnostic::clap_error_suggestion(&rendered, &command_name) {
+-        Some(suggestion) => AppError::invalid_input_with_suggestion(
+-            message,
+-            diagnostic::bounded_text(&suggestion, 512),
+-        ),
+-        None => AppError::invalid_input(message),
+-    };
+-    if let Err(write_err) = emit_response(&Response::err(
+-        &command_name,
+-        ErrorPayload::from_app_error(&error),
+-    )) {
+-        report_output_failure(write_err)
+-    } else {
+-        ExitCode::from(EXIT_INVALID_ARGS)
+-    }
+-}
+-
+-fn execute(cli: Cli, cmd: Commands) -> Result<serde_json::Value, AppError> {
+-    execute_with_deadline(cli, cmd, None, None)
+-}
+-
+-fn execute_with_deadline(
+-    cli: Cli,
+-    cmd: Commands,
+-    deadline: Option<agent_desktop_core::Deadline>,
+-    baseline: Option<agent_desktop_core::SignalBaseline>,
+-) -> Result<serde_json::Value, AppError> {
+-    if let Some(deadline) = deadline.filter(|deadline| deadline.is_expired()) {
+-        return Err(pre_dispatch_error(deadline.timeout_error().into()));
+-    }
+-    cli.visual_debug.validate(&cmd)?;
+-    agent_desktop_core::validate_state_root_env().map_err(pre_dispatch_error)?;
+-    match cmd {
+-        Commands::Version => {
+-            agent_desktop_core::commands::version::execute().map_err(pre_dispatch_error)
+-        }
+-        Commands::Skills(a) => {
+-            let result = match a.action.unwrap_or(SkillsAction::List) {
+-                SkillsAction::List => agent_desktop_core::commands::skills::list(),
+-                SkillsAction::Path => agent_desktop_core::commands::skills::path(),
+-                SkillsAction::Get(g) => agent_desktop_core::commands::skills::get(
+-                    agent_desktop_core::commands::skills::GetArgs {
+-                        name: g.name,
+-                        full: g.full,
+-                        reference: g.reference,
+-                    },
+-                ),
+-            };
+-            result.map_err(pre_dispatch_error)
+-        }
+-        cmd => {
+-            let wait_selector = build_wait_selector(&cli)?;
+-            let session_id = resolve_active_session(
+-                cli.identity.session.as_deref(),
+-                std::env::var("AGENT_DESKTOP_SESSION").ok().as_deref(),
+-            )
+-            .map_err(pre_dispatch_error)?;
+-            let context = CommandContext::new(session_id, cli.trace, cli.trace_strict)
+-                .map_err(pre_dispatch_error)?
+-                .with_headed(cli.interaction.headed)
+-                .with_wait_selector(wait_selector.clone());
+-            let agent_id = cli
+-                .identity
+-                .agent_id
+-                .clone()
+-                .or_else(|| std::env::var("AGENT_DESKTOP_AGENT_ID").ok());
+-            let mut context = context
+-                .with_agent_id(agent_id)
+-                .map_err(pre_dispatch_error)?;
+-            if let Some(deadline) = deadline {
+-                context = context.with_inherited_deadline(deadline);
+-            }
+-            context = context.with_event_baseline(baseline.map(Ok));
+-            if let Some(wait) = wait_selector.as_ref() {
+-                validate_wait_for_command(&cmd, wait)?;
+-            }
+-            execute_with_adapter(cmd, &context, &cli.visual_debug, deadline)
+-        }
+-    }
+-}
+-
+-fn build_wait_selector(cli: &Cli) -> Result<Option<WaitSelector>, AppError> {
+-    let query = cli
+-        .post_action_wait
+-        .wait_for
+-        .as_ref()
+-        .map(|raw| (raw, false))
+-        .or_else(|| {
+-            cli.post_action_wait
+-                .wait_for_gone
+-                .as_ref()
+-                .map(|raw| (raw, true))
+-        });
+-    let Some((query_raw, gone)) = query else {
+-        if cli.post_action_wait.wait_timeout.is_some() {
+-            return Err(AppError::invalid_input_with_suggestion(
+-                "--wait-timeout requires --wait-for or --wait-for-gone",
+-                "Add a selector wait flag or remove --wait-timeout",
+-            ));
+-        }
+-        return Ok(None);
+-    };
+-    Ok(Some(WaitSelector {
+-        query_raw: query_raw.clone(),
+-        gone,
+-        timeout_ms: cli.post_action_wait.wait_timeout.unwrap_or(30_000),
+-    }))
+-}
+-
+-fn validate_wait_for_command(cmd: &Commands, wait: &WaitSelector) -> Result<(), AppError> {
+-    if !cmd.supports_post_action_wait() {
+-        return Err(AppError::invalid_input_with_suggestion(
+-            format!(
+-                "Command '{}' does not support --wait-for or --wait-for-gone",
+-                cmd.name()
+-            ),
+-            "Use snapshot --wait-for \"<selector>\" or a supported ref action (click, type, …).",
+-        ));
+-    }
+-    agent_desktop_core::commands::query::validate_selector(&wait.query_raw)?;
+-    Ok(())
+-}
+-
+-fn execute_with_adapter(
+-    mut cmd: Commands,
+-    context: &CommandContext,
+-    debug: &visual_debug::options::DebugOptions,
+-    deadline: Option<agent_desktop_core::Deadline>,
+-) -> Result<serde_json::Value, AppError> {
+-    #[cfg(target_os = "windows")]
+-    if let Err(bootstrap_error) = agent_desktop_windows::ensure_owned_process_mta_and_dpi() {
+-        return Err(pre_dispatch_error(bootstrap_error.into()));
+-    }
+-
+-    let adapter = build_adapter();
+-    let adapter: &dyn agent_desktop_core::PlatformAdapter = &adapter;
+-    let report = if command_policy::requires_permission_report(&cmd) {
+-        match deadline
+-            .map_or_else(agent_desktop_core::Deadline::standard, Ok)
+-            .map_err(AppError::from)
+-            .and_then(|deadline| adapter.permission_report(deadline).map_err(AppError::from))
+-        {
+-            Ok(report) => report,
+-            Err(err) => return Err(pre_dispatch_error(err)),
+-        }
+-    } else {
+-        agent_desktop_core::PermissionReport::default()
+-    };
+-    command_policy::preflight(&cmd, &report)?;
+-    command_policy::preflight_context(&cmd, context)?;
+-
+-    if debug.debug && report.screen_recording_denied() {
+-        return Err(pre_dispatch_error(
+-            AdapterError::new(
+-                ErrorCode::PermDenied,
+-                "Visual debug requires Screen Recording permission",
+-            )
+-            .with_suggestion(
+-                report
+-                    .screen_recording_suggestion()
+-                    .unwrap_or("Grant Screen Recording permission and retry"),
+-            )
+-            .into(),
+-        ));
+-    }
+-    let capture = match visual_debug::DebugCapture::prepare(&mut cmd, debug, adapter, context) {
+-        Ok(capture) => capture,
+-        Err(error) => return Err(pre_dispatch_error(error)),
+-    };
+-    if let Some(deadline) = deadline.filter(|deadline| deadline.is_expired()) {
+-        return Err(pre_dispatch_error(deadline.timeout_error().into()));
+-    }
+-    let mut result = dispatch::dispatch(cmd, adapter, &report, context);
+-    if let Some(capture) = capture {
+-        capture.finish(&mut result, adapter, context);
+-    }
+-    result
+-}
+-
+-fn pre_dispatch_error(error: AppError) -> AppError {
+-    match error {
+-        AppError::Adapter(mut source) => {
+-            source.disposition = DeliverySemantics::not_delivered();
+-            source.into()
+-        }
+-        other => AdapterError::new(ErrorCode::Internal, other.to_string())
+-            .with_disposition(DeliverySemantics::not_delivered())
+-            .into(),
+-    }
+-}
+-
+-fn finish(cmd_name: &str, result: Result<serde_json::Value, AppError>) -> ExitCode {
+-    let response = response(cmd_name, result);
+-    if let Err(write_err) = emit_response(&response) {
+-        return report_output_failure(write_err);
+-    }
+-    if response.ok {
+-        ExitCode::SUCCESS
+-    } else {
+-        ExitCode::FAILURE
+-    }
+-}
+-
+-fn response(cmd_name: &str, result: Result<serde_json::Value, AppError>) -> Response {
+-    match result {
+-        Ok(data) => Response::ok(cmd_name, data),
+-        Err(error) => Response::err(cmd_name, ErrorPayload::from_app_error(&error)),
+-    }
+-}
+-
+-fn report_output_failure(write_err: std::io::Error) -> ExitCode {
+-    eprintln!("agent-desktop: failed to write response to stdout: {write_err}");
+-    ExitCode::FAILURE
+-}
+-
+-fn emit_response(response: &impl serde::Serialize) -> std::io::Result<()> {
+-    let stdout = std::io::stdout();
+-    let mut writer = BufWriter::new(stdout.lock());
+-    serde_json::to_writer(&mut writer, response).map_err(std::io::Error::other)?;
+-    writer.write_all(b"\n")?;
+-    writer.flush()
+-}
+-
+-fn build_adapter() -> impl agent_desktop_core::PlatformAdapter {
+-    #[cfg(target_os = "macos")]
+-    {
+-        agent_desktop_macos::MacOSAdapter::new()
+-    }
+-
+-    #[cfg(target_os = "windows")]
+-    {
+-        agent_desktop_windows::WindowsAdapter::new()
+-    }
+-
+-    #[cfg(target_os = "linux")]
+-    {
+-        agent_desktop_linux::release_input_on_signals();
+-        agent_desktop_linux::LinuxAdapter::new()
+-    }
+-
+-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+-    compile_error!("Unsupported platform")
+-}
+-
+-fn init_tracing(verbose: bool) {
+-    use tracing_subscriber::{EnvFilter, fmt};
+-    let filter = if verbose { "debug" } else { "warn" };
+-    fmt()
+-        .with_env_filter(
+-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(filter)),
+-        )
+-        .with_writer(std::io::stderr)
+-        .with_ansi(false)
+-        .init();
+-}
+-
+-#[cfg(test)]
+-#[path = "tests/main_tests.rs"]
+-mod main_tests;
+diff --git a/src/mcp/catalog.rs b/src/mcp/catalog.rs
+index 79fc1b2..70ea2e1 100644
+--- a/src/mcp/catalog.rs
++++ b/src/mcp/catalog.rs
+@@ -2,9 +2,8 @@
+
+ use clap::{Arg, ArgAction, Command, CommandFactory};
+ use serde_json::{Map, Value, json};
+-use std::any::TypeId;
+
+-use crate::cli::Cli;
++use crate::{cli::Cli, command_schema::property};
+
+ const TOOL_PREFIX: &str = "desktop";
+ const CLAP_HELP_SUBCOMMAND: &str = "help";
+@@ -235,76 +234,6 @@ fn scalars(key: &str, value: &Value) -> Result<Vec<String>, String> {
+         .collect()
+ }
+
+-fn property(arg: &Arg) -> Value {
+-    let mut schema = match arg.get_action() {
+-        ArgAction::SetTrue | ArgAction::SetFalse => json!({ "type": "boolean" }),
+-        ArgAction::Count => json!({ "type": "integer", "minimum": 0, "maximum": MAX_COUNT }),
+-        _ => value_schema(arg),
+-    };
+-    if let Some(help) = arg.get_long_help().or_else(|| arg.get_help()) {
+-        schema["description"] = Value::from(help.to_string());
+-    }
+-    schema
+-}
+-
+-fn value_schema(arg: &Arg) -> Value {
+-    let mut item = json!({ "type": json_type(arg) });
+-    let choices = arg
+-        .get_possible_values()
+-        .iter()
+-        .filter(|value| !value.is_hide_set())
+-        .map(|value| Value::from(value.get_name()))
+-        .collect::<Vec<_>>();
+-    if !choices.is_empty() {
+-        item["enum"] = Value::Array(choices);
+-    }
+-    if let [default] = arg.get_default_values() {
+-        let default = default.to_string_lossy();
+-        let typed = match item["type"].as_str() {
+-            Some("integer") => default.parse::<i64>().ok().map(Value::from),
+-            Some("number") => default.parse::<f64>().ok().map(Value::from),
+-            _ => Some(Value::from(default.as_ref())),
+-        };
+-        if let Some(typed) = typed {
+-            item["default"] = typed;
+-        }
+-    }
+-    let multiple = matches!(arg.get_action(), ArgAction::Append)
+-        || arg
+-            .get_num_args()
+-            .is_some_and(|range| range.max_values() > 1);
+-    if multiple {
+-        json!({ "type": "array", "items": item })
+-    } else {
+-        item
+-    }
+-}
+-
+-fn json_type(arg: &Arg) -> &'static str {
+-    let id = arg.get_value_parser().type_id();
+-    let is = |types: &[TypeId]| types.iter().any(|type_id| id == *type_id);
+-    if is(&[TypeId::of::<bool>()]) {
+-        "boolean"
+-    } else if is(&[
+-        TypeId::of::<u8>(),
+-        TypeId::of::<u16>(),
+-        TypeId::of::<u32>(),
+-        TypeId::of::<u64>(),
+-        TypeId::of::<usize>(),
+-        TypeId::of::<i8>(),
+-        TypeId::of::<i16>(),
+-        TypeId::of::<i32>(),
+-        TypeId::of::<i64>(),
+-        TypeId::of::<isize>(),
+-    ]) {
+-        "integer"
+-    } else if is(&[TypeId::of::<f32>(), TypeId::of::<f64>()]) {
+-        "number"
+-    } else {
+-        "string"
+-    }
+-}
+-
+ #[cfg(test)]
+ #[path = "catalog_tests.rs"]
+ mod tests;
+diff --git a/src/runtime.rs b/src/runtime.rs
+new file mode 100644
+index 0000000..77e3d2b
+--- /dev/null
++++ b/src/runtime.rs
+@@ -0,0 +1,200 @@
++use crate::{
++    Cli, Commands,
++    cli_args::{sandbox::SandboxActionCli, skills::SkillsAction},
++    command_policy, dispatch, visual_debug,
++};
++use agent_desktop_core::{
++    AdapterError, AppError, Deadline, DeliverySemantics, ErrorCode, ExecPassthrough,
++    PlatformAdapter,
++    context::{CommandContext, WaitSelector},
++    response::output::{ErrorPayload, Response},
++    session::resolve_active_session,
++};
++
++#[path = "runtime_json.rs"]
++mod json;
++pub use json::execute_json;
++
++pub enum CommandOutput {
++    Json(serde_json::Value),
++    Passthrough(ExecPassthrough),
++}
++
++pub(crate) fn execute(
++    cli: Cli,
++    cmd: Commands,
++    adapter: &dyn PlatformAdapter,
++    session_env: Option<&str>,
++    agent_env: Option<String>,
++    deadline: Option<Deadline>,
++    managed_input_owner: Option<String>,
++    prepare_adapter: impl FnOnce() -> Result<(), AppError>,
++) -> Result<CommandOutput, AppError> {
++    if let Some(deadline) = deadline.filter(|deadline| deadline.is_expired()) {
++        return Err(pre_dispatch_error(deadline.timeout_error().into()));
++    }
++    if let Commands::Sandbox(args) = &cmd
++        && let SandboxActionCli::Exec(exec) = &args.action
++    {
++        return dispatch::sandbox::exec_passthrough(&cli, exec, adapter, deadline)
++            .map(CommandOutput::Passthrough);
++    }
++    cli.visual_debug.validate(&cmd)?;
++    agent_desktop_core::validate_state_root_env().map_err(pre_dispatch_error)?;
++    match cmd {
++        Commands::Version => agent_desktop_core::commands::version::execute()
++            .map_err(pre_dispatch_error)
++            .map(CommandOutput::Json),
++        Commands::Skills(a) => {
++            let result = match a.action.unwrap_or(SkillsAction::List) {
++                SkillsAction::List => agent_desktop_core::commands::skills::list(),
++                SkillsAction::Path => agent_desktop_core::commands::skills::path(),
++                SkillsAction::Get(g) => agent_desktop_core::commands::skills::get(
++                    agent_desktop_core::commands::skills::GetArgs {
++                        name: g.name,
++                        full: g.full,
++                        reference: g.reference,
++                    },
++                ),
++            };
++            result.map_err(pre_dispatch_error).map(CommandOutput::Json)
++        }
++        cmd => {
++            let wait_selector = build_wait_selector(&cli)?;
++            let session_id = resolve_active_session(cli.identity.session.as_deref(), session_env)
++                .map_err(pre_dispatch_error)?;
++            let context = CommandContext::new(session_id, cli.trace, cli.trace_strict)
++                .map_err(pre_dispatch_error)?
++                .with_headed(cli.interaction.headed)
++                .with_managed_input_owner(managed_input_owner)
++                .with_wait_selector(wait_selector.clone());
++            let agent_id = cli.identity.agent_id.or(agent_env);
++            let mut context = context
++                .with_agent_id(agent_id)
++                .map_err(pre_dispatch_error)?;
++            if let Some(deadline) = deadline {
++                context = context.with_inherited_deadline(deadline);
++            }
++            if let Some(wait) = wait_selector.as_ref() {
++                validate_wait_for_command(&cmd, wait)?;
++            }
++            prepare_adapter().map_err(pre_dispatch_error)?;
++            execute_with_adapter(cmd, adapter, &context, &cli.visual_debug, deadline)
++                .map(CommandOutput::Json)
++        }
++    }
++}
++
++pub(crate) fn build_wait_selector(cli: &Cli) -> Result<Option<WaitSelector>, AppError> {
++    let query = cli
++        .post_action_wait
++        .wait_for
++        .as_ref()
++        .map(|raw| (raw, false))
++        .or_else(|| {
++            cli.post_action_wait
++                .wait_for_gone
++                .as_ref()
++                .map(|raw| (raw, true))
++        });
++    let Some((query_raw, gone)) = query else {
++        if cli.post_action_wait.wait_timeout.is_some() {
++            return Err(AppError::invalid_input_with_suggestion(
++                "--wait-timeout requires --wait-for or --wait-for-gone",
++                "Add a selector wait flag or remove --wait-timeout",
++            ));
++        }
++        return Ok(None);
++    };
++    Ok(Some(WaitSelector {
++        query_raw: query_raw.clone(),
++        gone,
++        timeout_ms: cli.post_action_wait.wait_timeout.unwrap_or(30_000),
++    }))
++}
++
++pub(crate) fn validate_wait_for_command(
++    cmd: &Commands,
++    wait: &WaitSelector,
++) -> Result<(), AppError> {
++    if !cmd.supports_post_action_wait() {
++        return Err(AppError::invalid_input_with_suggestion(
++            format!(
++                "Command '{}' does not support --wait-for or --wait-for-gone",
++                cmd.name()
++            ),
++            "Use snapshot --wait-for \"<selector>\" or a supported ref action (click, type, …).",
++        ));
++    }
++    agent_desktop_core::commands::query::validate_selector(&wait.query_raw)?;
++    Ok(())
++}
++
++fn execute_with_adapter(
++    mut cmd: Commands,
++    adapter: &dyn PlatformAdapter,
++    context: &CommandContext,
++    debug: &visual_debug::options::DebugOptions,
++    deadline: Option<agent_desktop_core::Deadline>,
++) -> Result<serde_json::Value, AppError> {
++    let report = if command_policy::requires_permission_report(&cmd) {
++        match deadline
++            .map_or_else(agent_desktop_core::Deadline::standard, Ok)
++            .map_err(AppError::from)
++            .and_then(|deadline| adapter.permission_report(deadline).map_err(AppError::from))
++        {
++            Ok(report) => report,
++            Err(err) => return Err(pre_dispatch_error(err)),
++        }
++    } else {
++        agent_desktop_core::PermissionReport::default()
++    };
++    command_policy::preflight(&cmd, &report)?;
++    command_policy::preflight_context(&cmd, context)?;
++
++    if debug.debug && report.screen_recording_denied() {
++        return Err(pre_dispatch_error(
++            AdapterError::new(
++                ErrorCode::PermDenied,
++                "Visual debug requires Screen Recording permission",
++            )
++            .with_suggestion(
++                report
++                    .screen_recording_suggestion()
++                    .unwrap_or("Grant Screen Recording permission and retry"),
++            )
++            .into(),
++        ));
++    }
++    let capture = match visual_debug::DebugCapture::prepare(&mut cmd, debug, adapter, context) {
++        Ok(capture) => capture,
++        Err(error) => return Err(pre_dispatch_error(error)),
++    };
++    if let Some(deadline) = deadline.filter(|deadline| deadline.is_expired()) {
++        return Err(pre_dispatch_error(deadline.timeout_error().into()));
++    }
++    let mut result = dispatch::dispatch(cmd, adapter, &report, context);
++    if let Some(capture) = capture {
++        capture.finish(&mut result, adapter, context);
++    }
++    result
++}
++
++pub(crate) fn pre_dispatch_error(error: AppError) -> AppError {
++    match error {
++        AppError::Adapter(mut source) => {
++            source.disposition = DeliverySemantics::not_delivered();
++            source.into()
++        }
++        other => AdapterError::new(ErrorCode::Internal, other.to_string())
++            .with_disposition(DeliverySemantics::not_delivered())
++            .into(),
++    }
++}
++
++pub fn response(cmd_name: &str, result: Result<serde_json::Value, AppError>) -> Response {
++    match result {
++        Ok(data) => Response::ok(cmd_name, data),
++        Err(error) => Response::err(cmd_name, ErrorPayload::from_app_error(&error)),
++    }
++}
+diff --git a/src/runtime_json.rs b/src/runtime_json.rs
+new file mode 100644
+index 0000000..777b44b
+--- /dev/null
++++ b/src/runtime_json.rs
+@@ -0,0 +1,328 @@
++use super::{CommandOutput, execute, pre_dispatch_error};
++use crate::{
++    Cli, Commands, batch,
++    cli::{identity::IdentityArgs, post_action_wait::PostActionWaitArgs},
++    cli_args::{batch::BatchArgs, interaction::InteractionArgs, stdin},
++    diagnostic::{bounded_text, clap_error_summary, token_label},
++    visual_debug::options::DebugOptions,
++};
++use agent_desktop_core::{AppError, Deadline, PlatformAdapter, commands::batch::BatchCommand};
++use clap::{ArgAction, CommandFactory, Parser};
++use serde::Deserialize;
++use serde_json::{Map, Value};
++use std::path::PathBuf;
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase", deny_unknown_fields)]
++struct Request {
++    schema_version: u32,
++    command: String,
++    #[serde(default)]
++    args: Map<String, Value>,
++    #[serde(default)]
++    options: Options,
++    stdin: Option<String>,
++}
++
++#[derive(Default, Deserialize)]
++#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
++struct Options {
++    headed: bool,
++    hosted_run_id: Option<String>,
++    trace_path: Option<PathBuf>,
++    trace_strict: bool,
++    verbose: bool,
++    debug: bool,
++    screenshot_path: Option<PathBuf>,
++    wait_for: Option<String>,
++    wait_for_gone: Option<String>,
++    wait_timeout_ms: Option<u64>,
++    deadline_ms: Option<u64>,
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct StructuredBatch {
++    commands: Vec<Value>,
++    #[serde(default)]
++    stop_on_error: bool,
++    timeout_ms: Option<u64>,
++}
++
++/// Executes a structured request using the same policy and dispatcher as the terminal.
++/// The adapter supplies the trusted session and agent identity. Host stdin is never read.
++pub fn execute_json(
++    input: &str,
++    session_id: Option<&str>,
++    agent_id: Option<&str>,
++    adapter: &dyn PlatformAdapter,
++) -> (String, Result<CommandOutput, AppError>) {
++    let request: Request = match serde_json::from_str(input) {
++        Ok(request) => request,
++        Err(error) => return ("unknown".into(), Err(json_error("request", error))),
++    };
++    let command_name = if Cli::command().find_subcommand(&request.command).is_some() {
++        request.command.clone()
++    } else {
++        "unknown".into()
++    };
++    let result = execute_request(request, session_id, agent_id, adapter);
++    (command_name, result)
++}
++
++fn execute_request(
++    request: Request,
++    session_id: Option<&str>,
++    agent_id: Option<&str>,
++    adapter: &dyn PlatformAdapter,
++) -> Result<CommandOutput, AppError> {
++    if request.command == "sandbox" {
++        return Err(AppError::invalid_input(
++            "Sandbox is outside the hosted desktop capability",
++        ));
++    }
++    if let Some(owner) = request.options.hosted_run_id.as_deref() {
++        if owner.is_empty()
++            || owner.len() > 128
++            || !owner
++                .bytes()
++                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
++        {
++            return Err(AppError::invalid_input("Invalid hosted Run identity"));
++        }
++    }
++    if request.schema_version != 1 {
++        return Err(AppError::invalid_input(
++            "Unsupported command request schema version",
++        ));
++    }
++    if request.options.wait_for.is_some() && request.options.wait_for_gone.is_some() {
++        return Err(AppError::invalid_input(
++            "waitFor and waitForGone are mutually exclusive",
++        ));
++    }
++    if request.options.debug != request.options.screenshot_path.is_some() {
++        return Err(AppError::invalid_input(
++            "debug and screenshotPath must be supplied together",
++        ));
++    }
++    let deadline = request
++        .options
++        .deadline_ms
++        .map(Deadline::after)
++        .transpose()
++        .map_err(|error| pre_dispatch_error(error.into()))?;
++    let uses_stdin = request.stdin.is_some();
++    let options = request.options;
++    let cli = Cli {
++        visual_debug: DebugOptions {
++            verbose: options.verbose,
++            debug: options.debug,
++            screenshot: options.screenshot_path,
++        },
++        identity: IdentityArgs {
++            session: None,
++            agent_id: None,
++        },
++        trace: options.trace_path,
++        trace_strict: options.trace_strict,
++        interaction: InteractionArgs {
++            headed: options.headed,
++        },
++        post_action_wait: PostActionWaitArgs {
++            wait_for: options.wait_for,
++            wait_for_gone: options.wait_for_gone,
++            wait_timeout: options.wait_timeout_ms,
++        },
++        command: None,
++    };
++    let command = parse_command(&request.command, request.args, request.stdin)?;
++    match execute(
++        cli,
++        command,
++        adapter,
++        session_id,
++        agent_id.map(str::to_owned),
++        deadline,
++        options.hosted_run_id,
++        || Ok(()),
++    ) {
++        Ok(CommandOutput::Passthrough(value)) => Ok(CommandOutput::Passthrough(value)),
++        Ok(CommandOutput::Json(value)) => {
++            stdin::redact_result(Ok(value), uses_stdin).map(CommandOutput::Json)
++        }
++        Err(error) => stdin::redact_result(Err(error), uses_stdin).map(CommandOutput::Json),
++    }
++}
++
++fn parse_command(
++    command: &str,
++    mut args: Map<String, Value>,
++    stdin_text: Option<String>,
++) -> Result<Commands, AppError> {
++    if !args.values().all(valid_json_value) {
++        return Err(AppError::invalid_input(
++            "Command arguments contain NUL bytes or an oversized array",
++        ));
++    }
++    if let Some(text) = stdin_text {
++        stdin::validate_bytes(text.as_bytes())?;
++        let field = match command {
++            "type" | "clipboard-set" => "text",
++            "set-value" => "value",
++            _ => {
++                return Err(AppError::invalid_input(
++                    "This command does not accept stdin",
++                ));
++            }
++        };
++        if args.contains_key(field) {
++            return Err(AppError::invalid_input(
++                "Explicit stdin conflicts with the command text argument",
++            ));
++        }
++        args.insert(field.into(), Value::String(text));
++    }
++    match command {
++        "batch" => {
++            let batch: StructuredBatch = serde_json::from_value(Value::Object(args))
++                .map_err(|error| json_error(command, error))?;
++            Ok(Commands::Batch(BatchArgs {
++                commands_json: serde_json::to_string(&batch.commands)?,
++                stop_on_error: batch.stop_on_error,
++                timeout_ms: batch.timeout_ms.unwrap_or(60_000),
++            }))
++        }
++        "cursor-overlay" | "sandbox" => parse_nested(command, args),
++        _ => batch::parse_command(BatchCommand {
++            command: command.into(),
++            args: Value::Object(args),
++            session: None,
++        }),
++    }
++}
++
++fn valid_json_value(value: &Value) -> bool {
++    match value {
++        Value::String(text) => !text.contains('\0'),
++        Value::Array(items) => items.len() <= 100_000 && items.iter().all(valid_json_value),
++        Value::Object(fields) => fields.values().all(valid_json_value),
++        _ => true,
++    }
++}
++
++/// Use Clap's existing variants/validators for the two command groups forbidden
++/// in Batch. Only declared argument IDs can become flags. Positionals can
++/// never be interpreted as flags or select a second command.
++fn parse_nested(command: &str, mut args: Map<String, Value>) -> Result<Commands, AppError> {
++    let action = args
++        .remove("action")
++        .and_then(|value| value.as_str().map(str::to_owned))
++        .ok_or_else(|| AppError::invalid_input(format!("{command} requires an action")))?;
++    let mut cli = Cli::command();
++    cli.build();
++    let leaf = cli
++        .find_subcommand(command)
++        .and_then(|group| group.find_subcommand(&action))
++        .ok_or_else(|| {
++            AppError::invalid_input(format!("Unknown {command} action {}", token_label(&action)))
++        })?;
++    let mut argv = vec!["agent-desktop".into(), command.into(), action];
++    let mut positional = Vec::new();
++    for arg in leaf.get_arguments().filter(|arg| {
++        !arg.is_global_set()
++            && !arg.is_hide_set()
++            && !matches!(
++                arg.get_action(),
++                ArgAction::Help | ArgAction::HelpShort | ArgAction::HelpLong | ArgAction::Version
++            )
++    }) {
++        let name = arg.get_id().as_str();
++        let Some(value) = args.remove(name) else {
++            continue;
++        };
++        if let Some(flag) = arg.get_long() {
++            match arg.get_action() {
++                ArgAction::SetTrue if value.is_boolean() => {
++                    if value == Value::Bool(true) {
++                        argv.push(format!("--{flag}"));
++                    }
++                }
++                ArgAction::Append if value.is_array() => {
++                    for item in value.as_array().into_iter().flatten() {
++                        argv.push(format!("--{flag}={}", flag_value(name, item)?));
++                    }
++                }
++                ArgAction::Set => argv.push(format!("--{flag}={}", flag_value(name, &value)?)),
++                _ => {
++                    return Err(AppError::invalid_input(format!(
++                        "Invalid value for '{name}'"
++                    )));
++                }
++            }
++        } else if let Some(index) = arg.get_index() {
++            positional.push((index, name, value));
++        } else {
++            return Err(AppError::invalid_input(format!(
++                "Invalid argument '{name}'"
++            )));
++        }
++    }
++    if let Some(name) = args.keys().next() {
++        return Err(AppError::invalid_input(format!(
++            "Unknown argument {}",
++            token_label(name)
++        )));
++    }
++    positional.sort_by_key(|(index, _, _)| *index);
++    if !positional.is_empty() && (command != "sandbox" || argv[2] != "exec") {
++        argv.push("--".into());
++    }
++    for (_, name, value) in positional {
++        if name == "args" {
++            argv.push("--".into());
++            let args = value
++                .as_array()
++                .ok_or_else(|| AppError::invalid_input("args must be an array of strings"))?;
++            for item in args {
++                argv.push(string_value(name, item)?.into());
++            }
++        } else {
++            let value = string_value(name, &value)?;
++            if name == "name" && value.starts_with('-') {
++                return Err(AppError::invalid_input("Invalid sandbox name"));
++            }
++            argv.push(value.into());
++        }
++    }
++    let parsed = Cli::try_parse_from(argv).map_err(|error| {
++        AppError::invalid_input(bounded_text(&clap_error_summary(&error.to_string()), 512))
++    })?;
++    parsed
++        .command
++        .ok_or_else(|| AppError::invalid_input("Missing command"))
++}
++
++fn string_value<'a>(name: &str, value: &'a Value) -> Result<&'a str, AppError> {
++    value
++        .as_str()
++        .ok_or_else(|| AppError::invalid_input(format!("'{name}' must be a string")))
++}
++
++fn flag_value(name: &str, value: &Value) -> Result<String, AppError> {
++    match value {
++        Value::Number(number) => Ok(number.to_string()),
++        _ => Ok(string_value(name, value)?.into()),
++    }
++}
++
++fn json_error(label: &str, error: serde_json::Error) -> AppError {
++    AppError::invalid_input(format!(
++        "Invalid {label}: {}",
++        bounded_text(&error.to_string(), 512)
++    ))
++}
++
++#[cfg(test)]
++#[path = "runtime_json_tests.rs"]
++mod tests;
+diff --git a/src/runtime_json_tests.rs b/src/runtime_json_tests.rs
+new file mode 100644
+index 0000000..081f9dc
+--- /dev/null
++++ b/src/runtime_json_tests.rs
+@@ -0,0 +1,130 @@
++use super::*;
++use crate::test_noop_ops::NoopAdapter;
++use serde_json::json;
++
++#[test]
++fn command_routes_follow_the_clap_tree() {
++    let expected = Cli::command();
++    let actual = crate::command_schemas();
++    assert_eq!(actual.len(), 61);
++    for name in actual
++        .iter()
++        .map(|entry| entry["command"].as_str().unwrap())
++    {
++        assert!(expected.find_subcommand(name).is_some(), "{name}");
++        let attempted = parse_command(name, Map::new(), None);
++        if let Err(error) = attempted {
++            assert!(
++                !error.to_string().contains("Unknown batch command"),
++                "{name}: {error}"
++            );
++        }
++    }
++}
++
++#[test]
++fn shared_preflight_preserves_policy_validation() {
++    let command = |body: Value| execute_json(&body.to_string(), None, None, &NoopAdapter);
++    let (_, result) = command(json!({"schemaVersion":1,"command":"version","args":{"rogue":true}}));
++    assert!(matches!(result, Err(error) if error.code() == "INVALID_ARGS"));
++    let (_, result) = command(json!({"schemaVersion":1,"command":"version","agentId":"untrusted"}));
++    assert!(matches!(result, Err(error) if error.code() == "INVALID_ARGS"));
++    let (_, result) =
++        command(json!({"schemaVersion":1,"command":"status","options":{"waitFor":":test"}}));
++    assert!(matches!(result, Err(error) if error.code() == "INVALID_ARGS"));
++    let (_, result) = command(json!({"schemaVersion":1,"command":"version"}));
++    assert!(matches!(result, Ok(CommandOutput::Json(_))));
++}
++
++#[test]
++fn standalone_nested_commands_use_claps_validators() {
++    let args = |value: Value| value.as_object().unwrap().clone();
++    let parsed = parse_command(
++        "sandbox",
++        args(json!({"action":"exec","name":"demo","args":["version","--help"]})),
++        None,
++    )
++    .unwrap();
++    assert!(matches!(parsed, Commands::Sandbox(_)));
++    assert!(parse_command("sandbox", args(json!({"action":"list"})), None).is_ok());
++    assert!(
++        parse_command(
++            "sandbox",
++            args(json!({"action":"exec","args":["version"]})),
++            None
++        )
++        .is_err()
++    );
++    assert!(
++        parse_command(
++            "cursor-overlay",
++            args(json!({"action":"enable","max_words":13})),
++            None
++        )
++        .is_err()
++    );
++    assert!(
++        parse_command(
++            "cursor-overlay",
++            args(json!({"action":"enable","max_words":8})),
++            None
++        )
++        .is_ok()
++    );
++    assert!(
++        parse_command(
++            "cursor-overlay",
++            args(json!({"action":"disable","label":"invalid"})),
++            None
++        )
++        .is_err()
++    );
++}
++
++#[test]
++fn explicit_stdin_is_bounded_and_cannot_change_command_scope() {
++    let mut args = Map::new();
++    args.insert("ref_id".into(), json!("@sdemo:e1"));
++    assert!(parse_command("type", args.clone(), Some("private".into())).is_ok());
++    assert!(parse_command("type", args, Some("bad\0text".into())).is_err());
++    assert!(parse_command("version", Map::new(), Some("ignored".into())).is_err());
++}
++
++#[test]
++fn hosted_sandbox_is_rejected_before_provider_or_adapter_work() {
++    for action in [
++        "install", "create", "start", "stop", "status", "list", "rm", "exec",
++    ] {
++        let (_, result) = execute_json(
++            &json!({"schemaVersion":1,"command":"sandbox","args":{"action":action}}).to_string(),
++            None,
++            None,
++            &NoopAdapter,
++        );
++        assert!(
++            matches!(result, Err(error) if error.code() == "INVALID_ARGS" && error.to_string().contains("outside the hosted"))
++        );
++    }
++}
++
++#[test]
++fn hosted_run_identity_is_bounded_before_dispatch() {
++    for owner in ["", "../run", "bad\0id", &"a".repeat(129)] {
++        let (_, result) = execute_json(
++            &json!({"schemaVersion":1,"command":"version","options":{"hostedRunId":owner}})
++                .to_string(),
++            None,
++            None,
++            &NoopAdapter,
++        );
++        assert!(matches!(result, Err(error) if error.code() == "INVALID_ARGS"));
++    }
++    let (_, result) = execute_json(
++        &json!({"schemaVersion":1,"command":"version","options":{"hostedRunId":"run_test-1"}})
++            .to_string(),
++        None,
++        None,
++        &NoopAdapter,
++    );
++    assert!(result.is_ok());
++}
+diff --git a/src/terminal.rs b/src/terminal.rs
+new file mode 100644
+index 0000000..2ef5756
+--- /dev/null
++++ b/src/terminal.rs
+@@ -0,0 +1,223 @@
++use crate::{
++    Cli, cli_args, diagnostic, mcp, root_command,
++    runtime::{self, CommandOutput, response},
++};
++use agent_desktop_core::{
++    AppError, SystemOps,
++    response::output::{ErrorPayload, Response},
++};
++use clap::FromArgMatches;
++use std::io::{BufWriter, Write};
++use std::process::ExitCode;
++
++const EXIT_INVALID_ARGS: u8 = 2;
++
++pub fn run() -> ExitCode {
++    let code = run_command();
++    #[cfg(target_os = "linux")]
++    agent_desktop_linux::end_input_session();
++    code
++}
++
++fn run_command() -> ExitCode {
++    if let Some(result) = build_adapter().run_cursor_overlay_child() {
++        return if result.is_ok() {
++            ExitCode::SUCCESS
++        } else {
++            ExitCode::FAILURE
++        };
++    }
++    #[cfg(target_os = "macos")]
++    if let Some(exit_code) = run_permission_prompt_helper() {
++        return exit_code;
++    }
++    #[cfg(target_os = "macos")]
++    if let Some(exit_code) = agent_desktop_macos::permission_guide_from_env() {
++        return ExitCode::from(exit_code);
++    }
++    #[cfg(target_os = "macos")]
++    agent_desktop_macos::stop_legacy_command_hosts();
++    run_terminal()
++}
++
++#[cfg(target_os = "macos")]
++fn run_permission_prompt_helper() -> Option<ExitCode> {
++    let (exit_code, response) = agent_desktop_macos::permission_prompt_helper_from_env()?;
++    let stdout = std::io::stdout();
++    let mut writer = BufWriter::new(stdout.lock());
++    let result = writer
++        .write_all(response.as_bytes())
++        .and_then(|()| writer.write_all(b"\n"))
++        .and_then(|()| writer.flush());
++    Some(match result {
++        Ok(()) => ExitCode::from(exit_code),
++        Err(error) => report_output_failure(error),
++    })
++}
++
++fn run_terminal() -> ExitCode {
++    #[cfg(target_os = "windows")]
++    let _ = agent_desktop_core::install_private_file_ops(Box::new(
++        agent_desktop_windows::WindowsPrivateFile,
++    ));
++
++    let matches = match root_command().try_get_matches() {
++        Ok(matches) => matches,
++        Err(e) => return report_parse_failure(e),
++    };
++    if let Some(("mcp", mcp_matches)) = matches.subcommand() {
++        return mcp::serve(mcp_matches);
++    }
++    let mut cli = match Cli::from_arg_matches(&matches) {
++        Ok(c) => c,
++        Err(e) => return report_parse_failure(e),
++    };
++
++    init_tracing(cli.visual_debug.verbose);
++
++    let mut cmd = match cli.command.take() {
++        Some(c) => c,
++        None => {
++            return match root_command().print_help() {
++                Ok(()) => ExitCode::SUCCESS,
++                Err(write_err) => report_output_failure(write_err),
++            };
++        }
++    };
++
++    let cmd_name = cmd.name();
++    let stdin = cli_args::stdin::input(&mut cmd).is_some();
++    if let Err(error) = cli_args::stdin::resolve_stdin_text(&mut cmd, std::io::stdin().lock()) {
++        return finish(cmd_name, Err(error));
++    }
++    let session_env = std::env::var("AGENT_DESKTOP_SESSION").ok();
++    let agent_env = std::env::var("AGENT_DESKTOP_AGENT_ID").ok();
++    let adapter = build_adapter();
++    let result = runtime::execute(
++        cli,
++        cmd,
++        &adapter,
++        session_env.as_deref(),
++        agent_env,
++        None,
++        None,
++        prepare_adapter,
++    );
++    match result {
++        Ok(CommandOutput::Passthrough(output)) => {
++            let mut writer = BufWriter::new(std::io::stdout().lock());
++            match writer
++                .write_all(&output.stdout)
++                .and_then(|()| writer.flush())
++            {
++                Ok(()) => u8::try_from(output.status).map_or(ExitCode::FAILURE, ExitCode::from),
++                Err(error) => report_output_failure(error),
++            }
++        }
++        result => finish(
++            cmd_name,
++            cli_args::stdin::redact_result(
++                result.map(|output| match output {
++                    CommandOutput::Json(value) => value,
++                    CommandOutput::Passthrough(_) => unreachable!(),
++                }),
++                stdin,
++            ),
++        ),
++    }
++}
++
++fn prepare_adapter() -> Result<(), AppError> {
++    #[cfg(target_os = "windows")]
++    agent_desktop_windows::ensure_owned_process_mta_and_dpi()?;
++    Ok(())
++}
++
++fn report_parse_failure(e: clap::Error) -> ExitCode {
++    if matches!(
++        e.kind(),
++        clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
++    ) {
++        return match e.print() {
++            Ok(()) => ExitCode::SUCCESS,
++            Err(write_err) => report_output_failure(write_err),
++        };
++    }
++    let rendered = e.to_string();
++    let summary = diagnostic::clap_error_summary(&rendered);
++    let command_name = diagnostic::clap_command_name(std::env::args().skip(1));
++    let message = diagnostic::bounded_text(&summary, 512);
++    let error = match diagnostic::clap_error_suggestion(&rendered, &command_name) {
++        Some(suggestion) => AppError::invalid_input_with_suggestion(
++            message,
++            diagnostic::bounded_text(&suggestion, 512),
++        ),
++        None => AppError::invalid_input(message),
++    };
++    if let Err(write_err) = emit_response(&Response::err(
++        &command_name,
++        ErrorPayload::from_app_error(&error),
++    )) {
++        report_output_failure(write_err)
++    } else {
++        ExitCode::from(EXIT_INVALID_ARGS)
++    }
++}
++
++fn finish(cmd_name: &str, result: Result<serde_json::Value, AppError>) -> ExitCode {
++    let response = response(cmd_name, result);
++    if let Err(write_err) = emit_response(&response) {
++        return report_output_failure(write_err);
++    }
++    if response.ok {
++        ExitCode::SUCCESS
++    } else {
++        ExitCode::FAILURE
++    }
++}
++
++fn report_output_failure(write_err: std::io::Error) -> ExitCode {
++    eprintln!("agent-desktop: failed to write response to stdout: {write_err}");
++    ExitCode::FAILURE
++}
++
++fn emit_response(response: &impl serde::Serialize) -> std::io::Result<()> {
++    let stdout = std::io::stdout();
++    let mut writer = BufWriter::new(stdout.lock());
++    serde_json::to_writer(&mut writer, response).map_err(std::io::Error::other)?;
++    writer.write_all(b"\n")?;
++    writer.flush()
++}
++
++fn build_adapter() -> impl agent_desktop_core::PlatformAdapter {
++    #[cfg(target_os = "macos")]
++    {
++        agent_desktop_macos::MacOSAdapter::new()
++    }
++
++    #[cfg(target_os = "windows")]
++    {
++        agent_desktop_windows::WindowsAdapter::new()
++    }
++
++    #[cfg(target_os = "linux")]
++    {
++        agent_desktop_linux::release_input_on_signals();
++        agent_desktop_linux::LinuxAdapter::new()
++    }
++
++    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
++    compile_error!("Unsupported platform")
++}
++
++fn init_tracing(verbose: bool) {
++    use tracing_subscriber::{EnvFilter, fmt};
++    let filter = if verbose { "debug" } else { "warn" };
++    fmt()
++        .with_env_filter(
++            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(filter)),
++        )
++        .with_writer(std::io::stderr)
++        .with_ansi(false)
++        .init();
++}

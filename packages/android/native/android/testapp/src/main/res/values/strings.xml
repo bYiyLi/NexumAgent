@@ -26,4 +26,5 @@
     <string name="fixture_notification_channel">Nexum local acceptance</string>
     <string name="fixture_notification_title">Nexum fixture</string>
     <string name="fixture_notification_text">Local notification acceptance fixture.</string>
+    <string name="fixture_password_length">Password length: %1$d</string>
 </resources>

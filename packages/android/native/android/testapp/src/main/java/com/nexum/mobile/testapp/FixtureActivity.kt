@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
@@ -130,6 +132,7 @@ class FixtureActivity : Activity() {
                 notificationStatus.text = getString(R.string.fixture_notification_status, "cancelled")
             }
         // 只用于真实树的隐私验收；三个标记都是固定假值，不是真实凭据。
+        val passwordLength = status(R.id.fixture_password_length)
         content.addView(EditText(this).apply {
             id = R.id.fixture_password_input
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -140,6 +143,14 @@ class FixtureActivity : Activity() {
             hint = FAKE_PASSWORD_HINT
             contentDescription = FAKE_PASSWORD_LABEL
             setText(FAKE_PASSWORD_VALUE)
+            passwordLength.text = getString(R.string.fixture_password_length, length())
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+                    passwordLength.text = getString(R.string.fixture_password_length, text?.length ?: 0)
+                }
+                override fun afterTextChanged(text: Editable?) {}
+            })
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
 
         val scroll = ScrollView(this).apply {

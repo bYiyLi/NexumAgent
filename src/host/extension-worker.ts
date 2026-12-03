@@ -312,6 +312,13 @@ async function start(): Promise<void> {
             await packageChange.done;
             packageChange = undefined;
           }
+          if (value.shutdown === true) {
+            for (const entry of active.values()) entry.controller.abort();
+            const cleanup = await runtime!.resources.shutdown();
+            requireCondition(cleanup.unconfirmed.length === 0, "resource_cleanup_unconfirmed",
+              "Host shutdown must confirm the actual closure of every resource.");
+            await Promise.all([...active.values()].map((entry) => entry.done));
+          }
           const result = await runtime!.close();
           requireCondition(result.status === "disabled", "extension_cleanup_unconfirmed",
             "The extension instance did not confirm cleanup.");

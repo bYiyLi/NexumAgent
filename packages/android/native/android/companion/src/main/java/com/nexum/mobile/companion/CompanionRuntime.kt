@@ -100,6 +100,7 @@ internal object CompanionRuntime {
         }
         com.nexum.mobile.companion.media.MediaRecordings.retireOrphaned(context)
         NativeDeviceControls.start(application)
+        NativeSystemControls.start(application)
         eventStore = DeviceEventStore(context)
         server = CompanionServer().also { it.start() }
         DeviceSystemEvents(context).start()
@@ -193,6 +194,8 @@ internal object CompanionRuntime {
         try { com.nexum.mobile.companion.media.MediaRecordings.closeSession(session.id) }
         catch (error: Throwable) { failure = error }
         try { NativeDeviceControls.closeSession(session.id) }
+        catch (error: Throwable) { if (failure == null) failure = error }
+        try { NativeSystemControls.closeSession(session.id) }
         catch (error: Throwable) { if (failure == null) failure = error }
         val release = {
             session.releaseNodes()

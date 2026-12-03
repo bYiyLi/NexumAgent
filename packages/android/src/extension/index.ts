@@ -11,6 +11,10 @@ import { registerKnowledgeMethods } from "./knowledge-methods.js";
 import { registerCompanionMethods } from "./companion-methods.js";
 import { registerUIMethods } from "./ui-methods.js";
 import { registerDeviceMethods } from "./device-methods.js";
+import { registerSmsMethods } from "./sms-methods.js";
+import { registerSystemMethods } from "./system-methods.js";
+import { registerVideoMethods } from "./video-methods.js";
+import { VideoRecordingService } from "../recording/video.js";
 import { androidEventTypes } from "./event-source.js";
 import { AndroidDeviceServices } from "../drivers/android-adb/services.js";
 import {
@@ -18,6 +22,7 @@ import {
   type AndroidServices,
 } from "./android-methods.js";
 import type { MobileAction, NodeReference } from "../core/types.js";
+import { MobileError } from "../core/errors.js";
 import {
   MobileService,
   configuredMobileOptions,
@@ -282,15 +287,25 @@ export function createAndroidExtension(
   registerAndroidMethods(register, service, androidServices);
   registerUIMethods(register, service);
   registerDeviceMethods(register, service, androidServices);
+  registerSmsMethods(register, service);
+  registerSystemMethods(register, service);
   registerCompanionMethods(register, service);
-  const knowledge = new MobileKnowledgeService(config.dataDirectory);
+  const knowledge = new MobileKnowledgeService(
+    config.dataDirectory,
+    config.appCards,
+  );
   registerKnowledgeMethods(register, service, knowledge, methods);
+  const videos = new VideoRecordingService();
+  registerVideoMethods(register, service, videos);
   return {
     methods,
     eventTypes: androidEventTypes,
     async dispose() {
       knowledge.dispose();
-      await service.dispose();
+      const connectionCleanup = await Promise.allSettled([service.dispose()]);
+      const videoCleanup = await Promise.allSettled([videos.dispose()]);
+      if ([...connectionCleanup, ...videoCleanup].some(result => result.status === "rejected"))
+        throw new MobileError("MOBILE_CLOSE_FAILED", "Android resources still require cleanup confirmation.", {effect: "unknown"});
     },
   };
 }

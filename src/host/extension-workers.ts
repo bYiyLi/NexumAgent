@@ -368,15 +368,15 @@ export class ExtensionWorkers {
     if (failure?.status === "rejected") throw failure.reason;
   }
 
-  async #closeEntry(name: string, entry: ActiveExtension): Promise<void> {
+  async #closeEntry(name: string, entry: ActiveExtension, shutdown = false): Promise<void> {
     const existing = this.#closing.get(name);
     if (existing) return await existing;
-    const task = this.#stopEntry(name, entry);
+    const task = this.#stopEntry(name, entry, shutdown);
     this.#closing.set(name, task);
     try { await task; } finally { if (this.#closing.get(name) === task) this.#closing.delete(name); }
   }
 
-  async #stopEntry(name: string, entry: ActiveExtension): Promise<void> {
+  async #stopEntry(name: string, entry: ActiveExtension, shutdown: boolean): Promise<void> {
     const signal = AbortSignal.timeout(30_000);
     await this.call(entry.platform ? "platform.withdraw" : "extension.withdraw", { instanceId: this.instanceId,
       sourceInstanceId: entry.scope.sourceInstanceId }, signal);
@@ -384,7 +384,7 @@ export class ExtensionWorkers {
     if (entry.platform) await this.#platformSettlement(entry.worker, "platform.withdrawn");
     const result = this.#message(entry.worker, signal, (message) =>
       isPlainRecord(message) && (message.type === "closed" || message.type === "close_failed"));
-    entry.worker.postMessage({ type: "close" });
+    entry.worker.postMessage({ type: "close", ...(shutdown ? { shutdown: true } : {}) });
     const message = await result;
     requireCondition(isPlainRecord(message) && message.type === "closed", "extension_cleanup_unconfirmed",
       "The extension did not confirm its actual cleanup.");
@@ -415,7 +415,7 @@ export class ExtensionWorkers {
     await this.#closeEntry(name, entry);
   }
 
-  async close(): Promise<void> {
+  async close(terminateOnFailure = false): Promise<void> {
     this.#closed = true;
     let packageFailure: unknown;
     if (this.#packageTransaction) {
@@ -425,15 +425,17 @@ export class ExtensionWorkers {
     const pending = [...this.#pending.values()];
     for (const entry of pending) entry.controller.abort(new AgentError("host_closing", "The host is closing."));
     await Promise.all(pending.map((entry) => entry.done));
-    const outcomes = await Promise.allSettled([...this.#entries].map(([name, entry]) => this.#closeEntry(name, entry)));
+    const outcomes = await Promise.allSettled([...this.#entries].map(([name, entry]) => this.#closeEntry(name, entry, true)));
     const failure = outcomes.find((result) => result.status === "rejected");
     if (failure?.status === "rejected" || packageFailure) {
       // Losing Go prevents authenticated cleanup confirmation. Terminate the
       // local Workers so the host can exit while reporting the unknown state.
-      await Promise.allSettled([...this.#entries.values()].map(async (entry) => {
-        entry.stopPort();
-        await entry.worker.terminate();
-      }));
+      if (terminateOnFailure) {
+        await Promise.allSettled([...this.#entries.values()].map(async (entry) => {
+          entry.stopPort();
+          await entry.worker.terminate();
+        }));
+      }
       throw failure?.status === "rejected" ? failure.reason : packageFailure;
     }
   }

@@ -1,4 +1,22 @@
 import type { AndroidPhoneState } from "../core/phone-state.js";
+import type { VideoPrepareInput, VideoStatus } from "../recording/video.js";
+export type { VideoPrepareInput, VideoStatus, VideoDownload } from "../recording/video.js";
+import type {
+  AndroidSystemStatus,
+  SystemActionResult,
+  SystemProxyInput,
+  SystemReadResults,
+} from "../system/index.js";
+export type {
+  AndroidSystemStatus,
+  AndroidEsimStatus,
+  AndroidApnStatus,
+  SystemActionResult,
+  SystemProxyInput,
+  SystemWriteCapability,
+} from "../system/index.js";
+import type { AndroidSmsCapabilities } from "../sms/capabilities.js";
+export type { AndroidSmsCapabilities } from "../sms/capabilities.js";
 export type { AndroidPhoneState } from "../core/phone-state.js";
 import type {
   AndroidHealth,
@@ -72,6 +90,19 @@ const paths = [
   "devices.diagnose",
   "screen.time",
   "screen.timezone",
+  "device.system.status",
+  "device.language.get",
+  "device.timezone.get",
+  "device.timezone.set",
+  "device.proxy.status",
+  "device.proxy.connect",
+  "device.proxy.disconnect",
+  "device.kiosk.status",
+  "device.kiosk.enable",
+  "device.kiosk.disable",
+  "device.location.status",
+  "device.esim.status",
+  "device.apn.status",
   "ui.find",
   "ui.findNodes",
   "ui.tapText",
@@ -108,6 +139,7 @@ const paths = [
   "screen.phoneState",
   "events.poll",
   "events.ack",
+  "sms.capabilities",
   "appCards.load",
   "memory.list",
   "memory.save",
@@ -120,6 +152,11 @@ const paths = [
   "recordings.stop",
   "recordings.delete",
   "recordings.screenshot",
+  "recordings.video.prepare",
+  "recordings.video.status",
+  "recordings.video.stop",
+  "recordings.video.download",
+  "recordings.video.discard",
   "macros.replay",
   "clipboard.get",
   "clipboard.set",
@@ -205,6 +242,67 @@ export function createAndroidClient<Screenshot = unknown, Download = unknown>(
       timezone: () =>
         call<{ id: string; source: "android-adb" }>("screen.timezone", target),
       phoneState: () => call<AndroidPhoneState>("screen.phoneState", target),
+      system: Object.freeze({
+        status: () => call<AndroidSystemStatus>("device.system.status", target),
+        language: Object.freeze({
+          get: () =>
+            call<AndroidSystemStatus["language"]>(
+              "device.language.get",
+              target,
+            ),
+        }),
+        timezone: Object.freeze({
+          get: () =>
+            call<AndroidSystemStatus["timezone"]>(
+              "device.timezone.get",
+              target,
+            ),
+          set: (input: { id: string }) =>
+            call<SystemActionResult>("device.timezone.set", {
+              ...input,
+              ...target,
+            }),
+        }),
+        proxy: Object.freeze({
+          status: () =>
+            call<AndroidSystemStatus["proxy"]>("device.proxy.status", target),
+          connect: (input: SystemProxyInput) =>
+            call<SystemActionResult>("device.proxy.connect", {
+              ...input,
+              ...target,
+            }),
+          disconnect: () =>
+            call<SystemActionResult>("device.proxy.disconnect", target),
+        }),
+        kiosk: Object.freeze({
+          status: () =>
+            call<AndroidSystemStatus["kiosk"]>("device.kiosk.status", target),
+          enable: () => call<SystemActionResult>("device.kiosk.enable", target),
+          disable: () =>
+            call<SystemActionResult>("device.kiosk.disable", target),
+        }),
+        location: Object.freeze({
+          status: () =>
+            call<AndroidSystemStatus["location"]>(
+              "device.location.status",
+              target,
+            ),
+        }),
+        esim: Object.freeze({
+          status: () =>
+            call<SystemReadResults["device.esim.status"]>(
+              "device.esim.status",
+              target,
+            ),
+        }),
+        apn: Object.freeze({
+          status: () =>
+            call<SystemReadResults["device.apn.status"]>(
+              "device.apn.status",
+              target,
+            ),
+        }),
+      }),
       events: Object.freeze({
         poll: (input: { sinceSequence?: number } = {}) =>
           call<Record<string, unknown>>("events.poll", { ...input, ...target }),
@@ -364,6 +462,10 @@ export function createAndroidClient<Screenshot = unknown, Download = unknown>(
       appCards: Object.freeze({
         load: () => call<AppCard | null>("appCards.load", target),
       }),
+      sms: Object.freeze({
+        capabilities: () =>
+          call<AndroidSmsCapabilities>("sms.capabilities", target),
+      }),
       credentials: Object.freeze({
         inputField: (input: CredentialFieldInput) =>
           call<{
@@ -374,6 +476,13 @@ export function createAndroidClient<Screenshot = unknown, Download = unknown>(
           }>("credentials.inputField", { ...input, ...target }),
       }),
       recordings: Object.freeze({
+        video: Object.freeze({
+          prepare: (input: VideoPrepareInput = {}) => call<VideoStatus>("recordings.video.prepare", {...input, ...target}),
+          status: (input: { recordingId: string }) => call<VideoStatus>("recordings.video.status", {...input, ...target}),
+          stop: (input: { recordingId: string }) => call<VideoStatus>("recordings.video.stop", {...input, ...target}),
+          download: (input: { recordingId: string }) => call<Download>("recordings.video.download", {...input, ...target}),
+          discard: (input: { recordingId: string }) => call<{recordingId: string; state: "closed"; discarded: true}>("recordings.video.discard", {...input, ...target}),
+        }),
         start: (
           input: { includeScreenshots?: boolean; maxSteps?: number } = {},
         ) =>

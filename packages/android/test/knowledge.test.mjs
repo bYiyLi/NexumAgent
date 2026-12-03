@@ -238,7 +238,7 @@ test("Credential field needs explicit authorization and atomically App-bound dri
 
 test("Credential file binds App and selected field, sends value directly and returns no secret", async () =>
   temporary(async (directory) => {
-    const file = path.join(directory, "credentials.json");
+    const file = path.join(directory, "com.nexum.test.json");
     const secret = "Test-Private-Value";
     await writeFile(
       file,
@@ -254,6 +254,7 @@ test("Credential file binds App and selected field, sends value directly and ret
       session,
       { appId: "com.nexum.test", credentialsPath: file, field: "password" },
       { authorize: (target) => grants.push(target) },
+      { credentialsDirectory: directory },
     );
     assert.deepEqual(result, {
       appId: "com.nexum.test",
@@ -279,7 +280,7 @@ test("Credential file binds App and selected field, sends value directly and ret
 
 test("Credential input refuses changed foreground App and sanitizes device errors containing the secret", async () =>
   temporary(async (directory) => {
-    const file = path.join(directory, "credentials.json");
+    const file = path.join(directory, "com.nexum.test.json");
     const secret = "Test-Private-Value";
     await writeFile(
       file,
@@ -298,7 +299,9 @@ test("Credential input refuses changed foreground App and sanitizes device error
       appIds: ["com.nexum.test", "com.other.app"],
     });
     await assert.rejects(
-      inputCredentialField(changed.session, input, context),
+      inputCredentialField(changed.session, input, context, {
+        credentialsDirectory: directory,
+      }),
       { code: "MOBILE_CREDENTIAL_APP_MISMATCH" },
     );
     assert.equal(
@@ -307,7 +310,9 @@ test("Credential input refuses changed foreground App and sanitizes device error
     );
     const failing = sessionHarness({ credentialError: true });
     await assert.rejects(
-      inputCredentialField(failing.session, input, context),
+      inputCredentialField(failing.session, input, context, {
+        credentialsDirectory: directory,
+      }),
       (error) =>
         error.code === "MOBILE_CREDENTIAL_INPUT_FAILED" &&
         !String(error).includes(secret) &&

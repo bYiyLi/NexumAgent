@@ -1,2 +1,5 @@
 # Desktop checks and generated-asset hashes require byte-stable source on every OS.
 /desktop/** text=auto eol=lf
+
+# Native patch application and schema hashes use LF on all four targets.
+/packages/agent-desktop/** text=auto eol=lf

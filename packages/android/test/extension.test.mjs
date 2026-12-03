@@ -2,7 +2,14 @@ import { inspectCompanionApk } from "../dist/client/installation.js";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createAndroidExtension } from "../dist/extension/index.js";
@@ -608,11 +615,46 @@ test("recording JSON exposes image metadata and native image route delivers reta
   await h.extension.dispose();
 });
 
+test("App Cards public route loads the current bundled App without local storage", async () => {
+  const h = harness({
+    sessionExtras: {
+      async observe() {
+        return { foregroundApp: { id: "com.android.settings" }, tree: [] };
+      },
+    },
+  });
+  try {
+    const info = await connect(h);
+    const result = await h.extension.methods["appCards.load"].handle(
+      info,
+      h.makeCall(),
+    );
+    assert.equal(result.appId, "com.android.settings");
+    assert.equal(result.source, "bundled");
+    assert.equal(result.untrusted, true);
+    assert.match(result.revision, /^sha256:[a-f0-9]{64}$/);
+  } finally {
+    await h.extension.dispose();
+  }
+  assert.throws(
+    () =>
+      harness({
+        config: { appCards: { localDirectory: "/unapproved/override" } },
+      }),
+    { code: "MOBILE_CONFIGURATION_REQUIRED" },
+  );
+});
+
 test("credential public route accepts references and returns only operation status", async () => {
   const root = await realpath(
     await mkdtemp(path.join(tmpdir(), "nexum-mobile-registry-credential-")),
   );
-  const credentialFile = path.join(root, "app.json");
+  const credentialsDirectory = path.join(root, "credentials");
+  await mkdir(credentialsDirectory);
+  const credentialFile = path.join(
+    credentialsDirectory,
+    "com.example.app.json",
+  );
   const secret = "test-only-generated-value";
   await writeFile(
     credentialFile,
@@ -624,6 +666,7 @@ test("credential public route accepts references and returns only operation stat
   );
   let typed;
   const h = harness({
+    config: { dataDirectory: root },
     sessionExtras: {
       async observe() {
         return { foregroundApp: { id: "com.example.app" }, tree: [] };
