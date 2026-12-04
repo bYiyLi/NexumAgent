@@ -1287,7 +1287,16 @@ test("registered remote methods reuse their exact schema in Registry and Worker,
     if(schema?.$id===id)compiles++;
     return Reflect.apply(nativeCompile,this,[schema,...args]);
   };
-  let active;
+  let active, disposed;
+  const disableActive=async()=>{
+    if(!active)return;
+    await f.registry.disable(active);
+    // The fixture's 25ms cleanup observation can return stopping while the
+    // real Worker is still exiting. Confirm its disposal before replacement.
+    await disposed;
+    assert.equal((await f.registry.disable(active)).status,"disabled");
+    active=undefined;
+  };
   const install=async(type,revision)=>{
     const entry=path.join(f.root,"schema-"+revision+".mjs");
     writeFileSync(entry,`
@@ -1313,9 +1322,21 @@ test("registered remote methods reuse their exact schema in Registry and Worker,
         };
         return {methods:{inspect:method}};
       }`);
-    const prepared=await f.registry.prepare({...source,origin:{...origin,revision}},isolatedExtensionFactory(pathToFileURL(entry).href));
+    const closed=Promise.withResolvers();
+    void closed.promise.catch(()=>{});
+    const isolatedFactory=isolatedExtensionFactory(pathToFileURL(entry).href);
+    let cleanup;
+    const prepared=await f.registry.prepare({...source,origin:{...origin,revision}},async host=>{
+      const instance=await isolatedFactory(host);
+      return {...instance,dispose(){
+        cleanup??=Promise.resolve().then(()=>instance.dispose());
+        void cleanup.then(closed.resolve,closed.reject);
+        return cleanup;
+      }};
+    });
     f.registry.publish(prepared);
     active=prepared;
+    disposed=closed.promise;
   };
   const call=async value=>{
     const initial=await f.start({script:`try{return await demo.inspect(${JSON.stringify(value)});}catch(e){return {error:e.code};}`});
@@ -1330,17 +1351,18 @@ test("registered remote methods reuse their exact schema in Registry and Worker,
     assert.equal((await call({value:true})).error,"invalid_arguments");
     assert.deepEqual(await call({value:8}),{value:8,compiles:1,calls:2});
     assert.equal(compiles,1,"trusted bridge reused Registry validator");
-    assert.equal((await f.registry.disable(active)).status,"disabled");
-    active=undefined;
+    await disableActive();
     await install("string","reuse-string");
     assert.equal(compiles,2,"new version has a new validator, even with same schema IDs");
     assert.equal((await call({value:7})).error,"invalid_arguments");
     assert.deepEqual(await call({value:"new"}),{value:"new",compiles:1,calls:1});
     assert.equal(compiles,2);
   } finally {
-    if(active)await f.registry.disable(active);
-    if(descriptor)Object.defineProperty(Ajv.prototype,"compile",descriptor);
-    else delete Ajv.prototype.compile;
+    try {await disableActive();}
+    finally {
+      if(descriptor)Object.defineProperty(Ajv.prototype,"compile",descriptor);
+      else delete Ajv.prototype.compile;
+    }
   }
 });
 
