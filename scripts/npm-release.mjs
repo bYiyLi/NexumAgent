@@ -353,10 +353,18 @@ function inspectRelease() {
   return packageEntries;
 }
 
+function execNpm(args, options) {
+  if (process.platform === "win32") {
+    const cli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+    return execFileSync(process.execPath, [cli, ...args], options);
+  }
+  return execFileSync("npm", args, options);
+}
+
 function inspectArchive(dir) {
   const scratch = mkdtempSync(path.join(tmpdir(), "nexum-npm-release-"));
   try {
-    const [pack] = JSON.parse(execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], {
+    const [pack] = JSON.parse(execNpm(["pack", "--ignore-scripts", "--json", "--pack-destination", scratch], {
       cwd: dir, encoding: "utf8",
     }));
     const archive = path.join(scratch, pack.filename);
@@ -450,8 +458,7 @@ async function publish() {
   for (const { item, registry, found } of existing) {
     if (found) {
       if (registry["dist-tags"]?.[tag] !== version) {
-        execFileSync(
-          "npm",
+        execNpm(
           ["dist-tag", "add", `${item.name}@${version}`, tag],
           { cwd: item.dir, stdio: "inherit" },
         );
@@ -459,8 +466,7 @@ async function publish() {
       console.log(`Reused immutable ${item.name}@${version}`);
     } else {
       // No blind retry: a successful upload can take time to become visible.
-      execFileSync(
-        "npm",
+      execNpm(
         [
           "publish",
           "--access",
