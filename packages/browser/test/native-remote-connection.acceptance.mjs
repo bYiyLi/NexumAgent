@@ -198,10 +198,12 @@ async function ownedInspector(t, { stderr, extension }) {
   const id = extensionId(JSON.parse(readFileSync(path.join(extension, "manifest.json"), "utf8")).key);
   const optionsUrl = `chrome-extension://${id}/options.html`, workerUrl = `chrome-extension://${id}/worker.js`;
   const browser = await cdp(t, version.webSocketDebuggerUrl);
-  const { targetId } = await browser.call("Target.createTarget", { url: optionsUrl, background: true });
+  const { targetId } = await browser.call("Target.createTarget", { url: optionsUrl, background: false });
   const target = await until(async () => (await list()).find(item => item.id === targetId && item.url === optionsUrl), "BLOCKED: actual extension Options target was not created.");
   const options = await cdp(t, target.webSocketDebuggerUrl);
   await until(() => options.evaluate(`location.href===${JSON.stringify(optionsUrl)}&&document.readyState==='complete'`), "BLOCKED: actual Options document did not load.");
+  await browser.call("Target.activateTarget", { targetId });
+  await until(() => options.evaluate("document.hasFocus()&&document.visibilityState==='visible'"), "BLOCKED: owned Options input needs an observed foreground document.");
   const workerTarget = await until(async () => (await list()).find(item => item.type === "service_worker" && item.url === workerUrl), "BLOCKED: exact fixture Worker is unavailable.");
   const worker = await cdp(t, workerTarget.webSocketDebuggerUrl), candidateUrls = [];
   worker.listen(({ method, params }) => {
@@ -209,7 +211,8 @@ async function ownedInspector(t, { stderr, extension }) {
   });
   await worker.call("Network.enable");
   const clickUi = async id => {
-    const point = await options.evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)});if(!e||e.disabled)throw Error('Options control unavailable');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+    await options.evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)});if(!e||e.disabled)throw Error('Options control unavailable');e.scrollIntoView({behavior:'instant',block:'center'});return true;})()`);
+    const point = await until(() => options.evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)}),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);return !e.disabled&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight&&hit&&(hit===e||e.contains(hit))?{x,y}:null;})()`), "BLOCKED: the owned Options button did not become hittable.");
     await options.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
     await options.call("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
     await options.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
@@ -226,10 +229,19 @@ async function ownedInspector(t, { stderr, extension }) {
         await options.call("Input.insertText", { text: value });
       }
       assert.equal(await options.evaluate("document.querySelector('#remote-token').value.length===0"), true, "The test must never type or read a raw Token.");
+      if (!await options.evaluate("document.querySelector('#advanced-credentials').open"))
+        await clickUi("advanced-credentials");
       await clickUi("generate-credential");
       // The button is clicked exactly once. Lost/failed acknowledgment ends
       // this check; credential generation is never replayed by the harness.
-      const text = await until(() => options.evaluate("document.querySelector('#registration-panel').hidden?'':document.querySelector('#registration-material').value"), "The real Options Generate action did not display its nonsecret registration.");
+      let text;
+      try {
+        text = await until(() => options.evaluate("document.querySelector('#registration-panel').hidden?'':document.querySelector('#registration-material').value"), "The real Options Generate action did not display its nonsecret registration.");
+      } catch (error) {
+        const facts = await options.evaluate("(()=>({feedback:document.querySelector('#options-feedback').textContent,remote:document.querySelector('#mode-remote').checked,address:document.querySelector('#remote-url').value,portCount:document.querySelector('#remote-port-count').value,generateDisabled:document.querySelector('#generate-credential').disabled,registrationHidden:document.querySelector('#registration-panel').hidden,tokenBlank:document.querySelector('#remote-token').value.length===0,focused:document.hasFocus(),visibility:document.visibilityState,events:globalThis.__nexumRemoteUiFacts??[]}))()");
+        error.message += " Safe owned form state: " + JSON.stringify(facts);
+        throw error;
+      }
       assert.equal(text.includes("nxbt1."), false, "Options registration must contain no raw Token.");
       const registration = JSON.parse(text);
       assert.deepEqual(Object.keys(registration).sort(), ["browserProfileId", "id", "verifier"]);

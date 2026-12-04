@@ -143,7 +143,7 @@ async function cdp(owned, endpoint) {
   socket.on("close", () => { for (const item of pending.values()) { clearTimeout(item.timer); item.reject(Error("Owned Inspector closed.")); } pending.clear(); });
   await once(socket, "open", { signal: AbortSignal.timeout(3000) });
   const call = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++serial, timer = setTimeout(() => { pending.delete(id); reject(Error("Owned Inspector command timed out.")); }, 5000);
+    const id = ++serial, timer = setTimeout(() => { pending.delete(id); reject(Error(`Owned Inspector ${method} command timed out.`)); }, 5000);
     pending.set(id, { resolve, reject, timer }); socket.send(JSON.stringify({ id, method, params }));
   });
   return { call, async evaluate(expression) {
@@ -161,13 +161,54 @@ async function inspector(owned, stderr, extension) {
   const version = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(3000) })).json();
   const id = extensionId(JSON.parse(readFileSync(path.join(extension, "manifest.json"), "utf8")).key);
   const browser = await cdp(owned, version.webSocketDebuggerUrl), url = `chrome-extension://${id}/options.html`;
-  const { targetId } = await browser.call("Target.createTarget", { url, background: true });
+  const { targetId } = await browser.call("Target.createTarget", { url, background: false });
   const target = await until(async () => (await list()).find(item => item.id === targetId && item.url === url), "Own Options target unavailable.");
   const options = await cdp(owned, target.webSocketDebuggerUrl);
   await until(() => options.evaluate(`location.href===${JSON.stringify(url)}&&document.readyState==='complete'`), "Own Options document unavailable.");
+  await browser.call("Target.activateTarget", { targetId });
+  await until(() => options.evaluate("document.hasFocus()&&document.visibilityState==='visible'"), "BLOCKED: own Options diagnostics need an observed foreground document.");
+  const clickUi = async id => {
+    await options.evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)});if(!e||e.disabled)throw Error('Owned Options control unavailable');e.scrollIntoView({behavior:'instant',block:'center'});return true;})()`);
+    const point = await until(() => options.evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)}),r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);return !e.disabled&&hit&&(hit===e||e.contains(hit))?{x,y}:null;})()`), "Owned Options control is not hittable.");
+    for (const [type, fields] of [["mouseMoved", {}], ["mousePressed", { button: "left", clickCount: 1 }], ["mouseReleased", { button: "left", clickCount: 1 }]])
+      await options.call("Input.dispatchMouseEvent", { type, ...point, ...fields });
+  };
   return { version: version.Browser,
+    async editAddresses(endpoints, portCount) {
+      await browser.call("Target.activateTarget", { targetId });
+      await until(() => options.evaluate("document.hasFocus()&&!document.querySelector('#save-settings').disabled"), "Owned Options must be focused and ready before editing.");
+      for (const [id, text] of [["remote-url", endpoints.join("\n")], ["remote-port-count", String(portCount)]]) {
+        await clickUi(id);
+        const modifiers = process.platform === "darwin" ? 4 : 2;
+        await options.call("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers, windowsVirtualKeyCode: 65,
+          ...(process.platform === "darwin" ? { commands: ["SelectAll"] } : {}) });
+        await options.call("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 0, windowsVirtualKeyCode: 65 });
+        await options.call("Input.insertText", { text });
+      }
+      assert.equal(await options.evaluate("document.querySelector('#remote-token').value.length===0"), true);
+      await clickUi("save-settings");
+    },
+    async reloadForm() {
+      await options.call("Page.reload");
+      return until(async () => {
+        try { return await options.evaluate("document.readyState==='complete'&&!document.querySelector('#save-settings')?.disabled?{addresses:document.querySelector('#remote-url').value,portCount:Number(document.querySelector('#remote-port-count').value)}:null"); }
+        catch { return null; }
+      }, "Owned Options did not finish reloading.");
+    },
+    async restoreDefaults() { await clickUi("restore-agent-defaults"); },
     async state() {
-      return options.evaluate(`(async()=>{const reply=await chrome.runtime.sendMessage({type:'nexum.connection.get'});if(!reply?.ok)throw Error('Connection state unavailable');const local=await chrome.storage.local.get(['nexumBrowserProfileId','nexumConnectionSettings']);const settings=local.nexumConnectionSettings;return {public:reply.value,profileId:local.nexumBrowserProfileId,credentialId:settings?.bootstrap?.credentialId,owned:(await chrome.storage.session.get('nexumOwnedControls')).nexumOwnedControls?.length??0};})()`);
+      let phase = "local-metadata";
+      try {
+        const metadata = await options.evaluate(`(async()=>{const local=await chrome.storage.local.get(['nexumBrowserProfileId','nexumConnectionSettings']);return {profileId:local.nexumBrowserProfileId,credentialId:local.nexumConnectionSettings?.bootstrap?.credentialId};})()`);
+        phase = "connection-get";
+        const connection = await options.evaluate(`(async()=>{const reply=await chrome.runtime.sendMessage({type:'nexum.connection.get'});if(!reply?.ok)throw Error('Connection state unavailable');return reply.value;})()`);
+        phase = "owned-count";
+        const count = await options.evaluate(`(async()=>(await chrome.storage.session.get('nexumOwnedControls')).nexumOwnedControls?.length??0)()`);
+        return { public: connection, ...metadata, owned: count };
+      } catch (error) {
+        error.message += " Owned state phase: " + phase;
+        throw error;
+      }
     } };
 }
 
@@ -202,6 +243,9 @@ function secondProfile(owned, extension, base, binary) {
 }
 
 const formRun = clientCode + `const selected=await client.browsers.get(context.input.browserId);const item=(await selected.tabs.list()).find(x=>x.url===context.input.url);if(!item)throw Error('Exact owned page missing');const tab=await selected.tabs.get(item.id);
+await selected.tabs.select(tab.id);const native=await selected.management.tabs.get(tab.id);await selected.management.windows.update(native.windowId,{focused:true});
+let prepared;const focusDeadline=Date.now()+3000;do{prepared=(await selected.management.windows.getAll()).find(w=>w.id===native.windowId);if(prepared?.focused)break;await new Promise(resolve=>setTimeout(resolve,50));}while(Date.now()<focusDeadline);
+if(!prepared?.focused)throw Error('BLOCKED: the exact owned Profile window did not become focused before native input');
 const snapshot=await tab.semanticSnapshot(),save=snapshot.nodes.find(x=>x.attributes?.id==='save');if(!save?.ref)throw Error('Owned Save Ref missing');
 await tab.click(save.ref,{expect:{kind:'text',value:'Saved',timeoutMs:1000}});
 for(const [selector,value] of [['#first',context.input.first],['#second',context.input.second]]){const field=tab.playwright.locator(selector);await field.fill(value,{expect:{kind:'value',value}});await field.press('ControlOrMeta+A');await field.pressSequentially(value);}
@@ -314,11 +358,26 @@ test(preflightOnly ? "preflight only: private installation native prerequisites 
   assert.equal(afterA.credentialId, reset.id); assert.equal(afterB.credentialId, reset.id);
   assert.equal(afterA.owned, 0); assert.equal(afterB.owned, 0);
   assert.equal(hostile.facts.clientFrames, 0);
+  const defaults = afterB.public.settings, edited = [...defaults.remoteUrls].reverse();
+  assert.ok(edited.length >= 2, "The private WS defaults must include LAN and same-machine candidates.");
+  await newB.editAddresses(edited, 3);
+  let editedState;
+  try {
+    await until(async () => { const state = await newB.state(); editedState = state.public; return state.public.connection.connected && state.public.settings.addressOverride && state.public.settings.portCount === 3 && JSON.stringify(state.public.settings.remoteUrls) === JSON.stringify(edited); }, "Trusted Options editing did not persist the ordered addresses and port range.");
+  } catch (error) {
+    error.message += " Safe Options state: " + JSON.stringify(editedState);
+    throw error;
+  }
+  const reloaded = await newB.reloadForm();
+  assert.deepEqual(reloaded, { addresses: edited.join("\n"), portCount: 3 });
+  await newB.restoreDefaults();
+  await until(async () => { const state = await newB.state(); return state.public.connection.connected && !state.public.settings.addressOverride && state.public.settings.portCount === defaults.portCount && JSON.stringify(state.public.settings.remoteUrls) === JSON.stringify(defaults.remoteUrls); }, "Restore Agent defaults did not restore the actual installation configuration.");
   const facts = { source: "real isolated headful Chrome for Testing", transport: "private-LAN-WS", browsers: [a.version, b.version],
     assetRevision: build.assetRevision, sameCodeRevision: true, automaticProfiles: 2, distinctBrowserProfileIds: true, distinctBrowserIds: true,
     sharedInstallationCredential: true, manualRegistrations: 0, occupiedBase: configuration.port, actualPort: status.port,
     wrongGreetingConnections: hostile.facts.connections, wrongGreetingClientFrames: hostile.facts.clientFrames,
     realPagesPassed: 2, revokedPeers: 2, storeRestartPreservedRevocation: true, resetPrivateCopies: 2, resetRecoveredPeers: 2,
+    optionsForm: { trustedEdit: true, orderedAddresses: edited, editedPortCount: 3, reloadPreserved: true, defaultsRestored: true, defaultAddresses: defaults.remoteUrls, defaultPortCount: defaults.portCount },
     finalCleanup: "pending_after_hooks; read installation-connection-cleanup.json and terminal test status" };
   if (nativeConfig.coverageDir) writeFileSync(path.join(nativeConfig.coverageDir, "installation-connection-facts.json"), JSON.stringify(facts, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   t.diagnostic(JSON.stringify(facts));

@@ -1136,3 +1136,16 @@ Mac arm64／Chrome159／asset66af 的系统采样专项1／1通过；交互专�
 精确e01 CI中，Agent核心三平台通过，Browser macOS Intel整组通过；Browser Windows的三个失败来自CRLF、TypeScript虚拟文件路径和授权夹具路径分隔符，Linux失败来自原生Cancel按钮OCR顺序及18px高度，均已修正对应夹具，未放宽产品权限或原生断言。额外新增取消前的真实窗口前置及可观察的ready标记。上述修改仅涉及test／tools／CI脚本和记录，未修改已安装的运行载荷；新提交的精确SHA CI仍须单独核对。Windows真机、真实锁屏及CBM继续deferred，整Phase保持in_progress。
 
 用户已明确“CBM验收暂缓”，当前Dev未建立CBM实例或管理连接，未读取生产凭据或动生产Profile。共享正式安装撤销／reset、Options GUI手改、主Chrome新候选、最小化和其余原生矩阵仍待；CBM／Windows／真实锁屏继续deferred，Phase55仍in_progress。上述正式Dev局部实证不合并旧292／新294台账，也不掩盖752隔离运行额外monitor未通过。
+
+
+### 当前0403／184738候选的正式补验（2026-12-04）
+
+运行载荷保持Root89933／Agent e01／Native及Host0403，Browser184738的Development asset66af／client d84f不变；ea0081及之后的改动仅为测试夹具和工程记录，不替代运行源身份。ea0081的Agent核心与Browser三平台CI均success；Windows CI不代替用户暂缓的真机验收。当前Browser完整检查883pass／0fail／0skip，Agent719项691pass／28平台条件skip／0fail，主仓check:quick通过。
+
+主Chrome当前严格17操作与BitBrowser A/B当前严格闭环分别保留，后者官方内核148，不能用指纹UA的147／Windows当实际内核或平台。正式Native SDK撤销使peer归零，受身份栅栏的development重启后仍保持撤销；显式reset仅一次，新副本恢复并保留各browserId，旧副本有界观察未建立peer。用户已重载主Chrome，A/B正常关闭，私有旧副本清除；不返回或记录Token。
+
+真实ChatGPT专用对话的HAR、Trace、TXT、MP4及PDF均已逐项核原始Run／资源的MIME、大小和SHA256；实体化确认由用户在Host完成。PDF实际解析13页，同一交付MP4在隔离Linux Chrome159解码480×230且presentedFrames=2，无mediaError。BitBrowser隐藏video期限、AVFoundation失败及一次缺少fixture base的准备失败保留，不把文件签名或模型自述当可播放／已交付证据。
+
+Linux当前Remote两场在source611c61下passed，8项passed_in_run及其余状态按原报告保留，不扩写成294全绿；Options的三地址改序／数量3／刷新保留／恢复默认10在Mac隔离Chrome159／同66af载荷的独立source中通过，同场首端口占用29130→29131、双Profile、撤销／Store重建／reset恢复及最终清理均通过；Linux新增输入的启动期限失败单独保留，不移用Mac结果。Mac逐页指针／键入／Worker恢复、实际失焦窗口保持及动画中途取消的有效结果复用。最小化新增自有PID／唯一标题的只读AX观察、初始化完成后的ready提示和分离硬件干扰事实；前置未观察到minimized时input派发为0，不把失焦或用户按钮动作当通过。为窗口准备曾误用Test Mac遗留、Phase57已搁置的Desktop扩展；用户指出后停止，不安装／更新该包，也不把它加入Phase55产品或测试依赖。现有Codex电脑控制最小化另报ScreenCaptureKit -3812且动作后状态未变，该失败动作不重放；受管测试资源按各Run终态清理。
+
+完整Run ID、候选、文件摘要、工具阻塞、私有目录／进程清理及后续补验统一由[Phase55 §7.29](../../../docs/development/55-browser-control-v2/README.md#729-当前候选的正式认证文件交付及最终补验2026-12-04)拥有。本阶段继续in_progress；Windows真机、真实锁屏及CBM deferred，CPU Profile／通用React Inspector NO-GO、通用多浏览器评估取消；未公开npm发布或部署Production。

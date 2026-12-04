@@ -689,6 +689,7 @@ export async function nativeFixture(t, options = {}) {
     base,
     extension,
     get browserId() { return fixtureBrowserId; },
+    get processId() { return child.pid; },
     restartWorker,
     async restartInstallation() {
       for (const runId of runs)

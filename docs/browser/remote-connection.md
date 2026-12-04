@@ -2,7 +2,7 @@
 
 日期：2026-12-04
 
-状态：实施合同；Agent专属私有插件自动配对、多LAN及动态端口已有实现。Native0402／Browser121906 的真实Dev及BitBrowser A/B正向闭环已取得证据；Options正式表单、撤销／reset及其余完整矩阵仍在验收。CloakBrowser（CBM）验收按用户2026-12-04的决定暂缓，不能记为通过。实施及证据由 [Phase 55](../../../docs/development/55-browser-control-v2/README.md) 记录。用户于 2026-12-03 明确要求支持 IP＋端口和动态发现，替代附件中的 WSS-only 前提。
+状态：实施合同；Agent专属私有插件自动配对、多LAN及动态端口已有实现。当前Native0403／Browser184738的主Chrome与BitBrowser A/B闭环、正式Native撤销／跨重启保持／显式reset及新副本恢复已有实证；Options真实表单在同载荷Mac隔离Chrome159中通过，完整矩阵按当前Phase记录，历史121906结果独立保留。CloakBrowser（CBM）验收按用户2026-12-04的决定暂缓，不能记为通过。实施及证据由 [Phase 55](../../../docs/development/55-browser-control-v2/README.md) 记录。用户于 2026-12-03 明确要求支持 IP＋端口和动态发现，替代附件中的 WSS-only 前提。
 
 ## 1. 目标与职责
 
@@ -110,7 +110,7 @@ Options／Worker WebCrypto生成／粘贴Token及`{id,verifier,browserProfileId}
 
 禁用／撤销跨Agent及Worker重启保留；普通prepare、资产刷新、地址变化不清撤销。reset是已授权的明确轮换，不是网络故障自动重试；保留既有启用／端点配置，不把停用改为开启。凭据代次与端点／bootstrap修订分开，地址变化清旧endpoint Scope，不能无端使未轮换的同Token失效。
 
-安装记录的内部访问不使用普通Run的私有根目录权限。JS仅把当前Browser方法的严格自有record／临时文件／必要父目录及extension物化目标转换为内部material scope `read-browser-installation`／`write-browser-installation`；Native核已验证的`@nexum-hub/browser` origin、当前Run／operation／method／args及实际安全路径。`remote.status`／`remote.credentials.list`只读安装材料并返回安全元数据；`remote.configure`／`remote.credentials.revoke`／`remote.installation.reset`才可维护这些自有材料，仍要求`connection browser.remote`对应read／write授权。方法的业务级别决定Run权限，写方法不能借一次文件read或owner_session读权限取得维护权；不扩大generic路径roots，不让普通Run读取Token。当前精确material准入已进入JS／Native接线，完整实现终态与门禁仍待独立回执，authorize-all conformance不算真实Native接入。工厂恢复不绕过生命周期写授权；认证后、Profile持久化await后及安装peer前仍复查凭据代次／撤销，常量时间比较摘要，Token／private bootstrap／内部错误正文不跨公开Schema。
+安装记录的内部访问不使用普通Run的私有根目录权限。JS仅把当前Browser方法的严格自有record／临时文件／必要父目录及extension物化目标转换为内部material scope `read-browser-installation`／`write-browser-installation`；Native核已验证的`@nexum-hub/browser` origin、当前Run／operation／method／args及实际安全路径。`remote.status`／`remote.credentials.list`只读安装材料并返回安全元数据；`remote.configure`／`remote.credentials.revoke`／`remote.installation.reset`才可维护这些自有材料，仍要求`connection browser.remote`对应read／write授权。方法的业务级别决定Run权限，写方法不能借一次文件read或owner_session读权限取得维护权；不扩大generic路径roots，不让普通Run读取Token。精确material准入已在正式Dev的Native0403／Browser184738中实际执行status／list／revoke／reset并取得独立回执，见Phase55 §7.29；authorize-all conformance仍不替代真实Native准入。工厂恢复不绕过生命周期写授权；认证后、Profile持久化await后及安装peer前仍复查凭据代次／撤销，常量时间比较摘要，Token／private bootstrap／内部错误正文不跨公开Schema。
 
 ## 5. 连接身份与恢复
 

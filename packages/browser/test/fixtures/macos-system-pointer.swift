@@ -7,6 +7,33 @@ import Foundation
 // Read-only sampling. This process creates no NSApplication, window or event.
 let workspace = NSWorkspace.shared
 var baselineWindow: CFTypeRef?
+let targetPid = CommandLine.arguments.count == 3 ? Int32(CommandLine.arguments[1]) : nil
+let targetTitle = CommandLine.arguments.count == 3 ? CommandLine.arguments[2] : nil
+
+func targetWindowSample() -> [String: Any] {
+    guard let pid = targetPid, let title = targetTitle, AXIsProcessTrusted() else {
+        return ["targetWindowStatus": "unavailable"]
+    }
+    let application = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(application, 0.25)
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
+          let windows = value as? [AXUIElement] else { return ["targetWindowStatus": "unavailable"] }
+    var matches: [AXUIElement] = []
+    for window in windows {
+        var actualTitle: CFTypeRef?
+        if AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &actualTitle) == .success,
+           let text = actualTitle as? String,
+           // Chrome may append its application name to the page title. The
+           // unique test title and the owned process must still match once.
+           text.contains(title) { matches.append(window) }
+    }
+    guard matches.count == 1 else { return ["targetWindowStatus": "unconfirmed", "targetMatches": matches.count] }
+    var minimized: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(matches[0], kAXMinimizedAttribute as CFString, &minimized) == .success,
+          let actual = minimized as? NSNumber else { return ["targetWindowStatus": "unavailable"] }
+    return ["targetWindowStatus": "observed", "targetPid": pid, "targetMinimized": actual.boolValue]
+}
 
 func focusedWindowSample(pid: pid_t) -> [String: Any] {
     guard pid > 0, AXIsProcessTrusted() else {
@@ -31,7 +58,8 @@ func focusedWindowSample(pid: pid_t) -> [String: Any] {
 while let command = readLine() {
     if command == "stop" { break }
     let fields = command.split(separator: " ")
-    guard fields.count == 2, fields[0] == "sample", let id = Int(fields[1]) else { continue }
+    guard fields.count == 2, fields[0] == "sample" || fields[0] == "reset", let id = Int(fields[1]) else { continue }
+    if fields[0] == "reset" { baselineWindow = nil }
     // readLine blocks the main run loop. Service workspace activation updates
     // before reading its cached frontmostApplication in this long-lived process.
     CFRunLoopRunInMode(.defaultMode, 0.002, false)
@@ -47,6 +75,7 @@ while let command = readLine() {
         "hidDrags": CGEventSource.counterForEventType(.hidSystemState, eventType: .leftMouseDragged)
     ]
     sample.merge(focusedWindowSample(pid: frontmostPid)) { _, current in current }
+    if targetPid != nil { sample.merge(targetWindowSample()) { _, current in current } }
     if let data = try? JSONSerialization.data(withJSONObject: sample, options: [.sortedKeys]) {
         FileHandle.standardOutput.write(data)
         FileHandle.standardOutput.write(Data([10]))

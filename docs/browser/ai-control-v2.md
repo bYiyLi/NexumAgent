@@ -1,6 +1,6 @@
 # Nexum Browser · AI Browser Control V2
 
-状态：Phase 55 整阶段实施中；前序候选验证按开发计划的实际身份保留。2026-12-03 新增 Remote Agent Connection 和 BitBrowser 明确兼容目标，2026-12-04 进一步纳入 CloakBrowser（CBM）兼容验收；适用合同见下方链接，其余浏览器引擎评估仍取消。X055／最小化及其他未闭合验收继续保留，锁屏／Windows 按用户决定暂缓；CPU Profile／通用 React Inspector 为 NO-GO。
+状态：Phase 55 整阶段实施中；前序候选验证按开发计划的实际身份保留。2026-12-03 新增 Remote Agent Connection 和 BitBrowser 明确兼容目标，2026-12-04 进一步纳入 CloakBrowser（CBM）兼容验收；适用合同见下方链接，其余浏览器引擎评估仍取消。X055／最小化及其他未闭合验收继续保留，锁屏／Windows／CBM 按用户决定暂缓；CPU Profile／通用 React Inspector 为 NO-GO。
 
 日期：2026-12-02
 
@@ -39,7 +39,7 @@ AI Browser Control V2 不是重建浏览器、替换现有 Browser SDK 或增加
 | 实现台账 | status=in_progress；nativeBrowserAcceptance=in_progress |
 | 浏览器安装验收 | test_profiles_only |
 | 受管原生路由 | 当前 MV3 183；旧台账 131 个漏列 31 个既有路由，前序本轮新增 21 个。Node受管方法为196，Remote六个管理方法不进入MV3 |
-| 当前公开成员 | 294；安装管理门面X151及reset X152已声明，新增原生状态仍not_run；各候选实际信用见Phase55，不跨旧292身份累计 |
+| 当前公开成员 | 294；X151／X152静态台账的not_run不代表当前没有实证，隔离Chrome及正式Native0403的实际回执见Phase55 §7.29；不同候选、平台与配置分别记录 |
 | 原始接口基线 | 22 个来源接口、148 个成员；其中 3 个独立文档成员已撤销 |
 | 原始额外项 | X001–X102，共 102 项 |
 | 后续语义观察成员 | X103 tab.semanticSnapshot、X104 tab.writeObservation，共 2 项 |

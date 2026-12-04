@@ -4,6 +4,9 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { nativeFixture, select, nativeConfig } from "./helpers/native.mjs";
 
 // Only call with the explicit facts of the owned pages below. Never retain an
@@ -25,6 +28,43 @@ const percentile = (samples, fraction) => {
 const getTab = `const {createBrowserClient}=await import('@nexum-hub/browser');const selected=await createBrowserClient(browser).browsers.get(context.input.fixtureBrowserId);const tab=await selected.tabs.get(context.input.tabId);`;
 
 const visualPosition = `() => {const layer=document.querySelector('[data-nexum-visual-layer]');if(!layer)return null;const matrix=new DOMMatrixReadOnly(layer.style.transform);return {x:matrix.m41,y:matrix.m42,state:layer.getAttribute('data-nexum-visual-state')};}`;
+
+function ownedMacWindowSampler(pid, title) {
+  const child = spawn("/usr/bin/swift", [fileURLToPath(new URL("fixtures/macos-system-pointer.swift", import.meta.url)), String(pid), title], { stdio: ["pipe", "pipe", "pipe"] });
+  const lines = createInterface({ input: child.stdout }), pending = new Map();
+  let serial = 0;
+  const closed = new Promise(resolve => child.once("close", resolve));
+  const rejectPending = error => {
+    for (const item of pending.values()) { clearTimeout(item.timer); item.reject(error); }
+    pending.clear();
+  };
+  child.on("error", rejectPending);
+  child.once("close", () => rejectPending(Error("The owned OS sampler exited.")));
+  child.stdin.on("error", rejectPending);
+  child.stderr.resume();
+  lines.on("line", line => {
+    const value = JSON.parse(line), item = pending.get(value.id);
+    if (!item) return;
+    pending.delete(value.id); clearTimeout(item.timer); item.resolve(value);
+  });
+  return {
+    sample(reset = false) {
+      if (child.exitCode !== null || child.signalCode !== null) return Promise.reject(Error("The owned OS sampler is no longer running."));
+      return new Promise((resolve, reject) => {
+        const id = ++serial, timer = setTimeout(() => { pending.delete(id); reject(Error("The owned macOS window sample timed out.")); }, 10000);
+        pending.set(id, { resolve, reject, timer }); child.stdin.write(`${reset ? "reset" : "sample"} ${id}\n`);
+      });
+    },
+    async close() {
+      for (const item of pending.values()) { clearTimeout(item.timer); item.reject(Error("The owned sampler closed.")); }
+      pending.clear(); child.stdin.end("stop\n");
+      const exited = await Promise.race([closed.then(() => true), delay(3000).then(() => false)]);
+      if (!exited) { child.kill("SIGTERM"); await Promise.race([closed, delay(3000)]); }
+      lines.close();
+      assert.ok(child.exitCode !== null || child.signalCode !== null, "The owned OS sampler must confirm process exit.");
+    },
+  };
+}
 
 test("native V2 pointer positions stay independent across tabs, Runs, same-document navigation and Worker recovery", { timeout: 180000 }, async (t) => {
   assert.equal(nativeConfig.headful, true);
@@ -320,17 +360,38 @@ for (const scenario of ["unfocused", "minimized"]) {
     assert.equal(nativeConfig.headful, true);
     const title = `V2 ${scenario} native acceptance ${Date.now()}`;
     const minimizeUI = scenario === "minimized" && nativeConfig.minimizeUI === true;
+    const systemWindow = scenario === "minimized" && process.platform === "darwin";
     // nativeFixture starts its owned local Chrome binary; this selects only
     // the test expectation, never the product's native-platform decision.
     const expectDenied = process.platform === "linux";
     const marker = "nexum-native-window-input-" + randomUUID();
+    let windowSampler, minimizeReady = false;
+    t.after(async () => { await windowSampler?.close(); });
     const f = await nativeFixture(t, {
       html: `<!doctype html><title>${title}</title><button id='action' data-clicks='0' onclick='this.dataset.clicks=String(Number(this.dataset.clicks)+1)'>Safe window action</button><script>
       window.pointerFacts=[];window.pointerOverflow=false;
       for(const type of ['mousemove','mousedown','mouseup','click'])document.addEventListener(type,event=>{if(pointerFacts.length<64)pointerFacts.push({type,trusted:event.isTrusted});else pointerOverflow=true;},true);
       </script>`,
+      handleRequest(request, response) {
+        if (request.url === "/owned-minimize-ready" && minimizeUI) {
+          if (!minimizeReady) { minimizeReady = true; console.log(JSON.stringify({ readyForNativeMinimize: true, title, url: f.base })); }
+          response.writeHead(200).end("ready");
+          return true;
+        }
+        if (!systemWindow) return false;
+        if (!request.url?.startsWith("/owned-window-state")) return false;
+        void windowSampler.sample(request.url.includes("reset=1")).then(value => {
+          response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+        }, () => response.writeHead(503).end("unavailable"));
+        return true;
+      },
     });
-    if (minimizeUI) console.log(JSON.stringify({ readyForNativeMinimize: true, title, url: f.base }));
+    if (systemWindow) {
+      windowSampler = ownedMacWindowSampler(f.processId, title);
+      const first = await windowSampler.sample();
+      assert.equal(first.targetWindowStatus, "observed", "The exact owned Chrome PID/title must be observed before the test.");
+      assert.equal(first.targetPid, f.processId);
+    }
     const sampler = await f.nativeDispatchSampler(marker);
     let result, proof;
     try {
@@ -343,6 +404,9 @@ for (const scenario of ["unfocused", "minimized"]) {
       const windowId=native.windowId;
       const before=(await selected.management.windows.getAll()).find(window=>window.id===windowId);
       if(!before)throw Error('The owned native window was not observed');
+      const readSystem=async(reset=false)=>await tab.playwright.evaluate('reset=>fetch("/owned-window-state"+(reset?"?reset=1":"")).then(response=>{if(!response.ok)throw Error("Owned OS observation unavailable");return response.json();})',reset);
+      if(context.input.systemWindow)await readSystem();
+      if(context.input.minimizeUI)await tab.playwright.evaluate('()=>fetch("/owned-minimize-ready").then(response=>{if(!response.ok)throw Error("Owned readiness unavailable");return true;})');
       let spare;
       try{
         if(context.input.scenario==='unfocused'){
@@ -352,11 +416,12 @@ for (const scenario of ["unfocused", "minimized"]) {
         /** @type {{state?:'minimized',focused?:boolean}} */
         const requested=context.input.scenario==='minimized'?{state:'minimized'}:{focused:false};
         const changed=context.input.minimizeUI?null:await selected.management.windows.update(windowId,requested);
-        let prepared=before;const deadline=Date.now()+(context.input.minimizeUI?120000:3000);
-        const matches=()=>context.input.scenario==='minimized'?prepared.state==='minimized':prepared.focused===false;
-        do{const current=(await selected.management.windows.getAll()).find(window=>window.id===windowId);if(!current)throw Error('The owned native window disappeared');prepared=current;if(matches())break;await new Promise(resolve=>setTimeout(resolve,25));}while(Date.now()<deadline);
-        if(!matches()||(context.input.expectDenied&&prepared.focused!==false))return {windowPreparationFailed:true,requested,changed,prepared};
+        let prepared=before,systemBefore;const deadline=Date.now()+(context.input.minimizeUI?120000:3000);
+        const matches=()=>context.input.systemWindow?systemBefore?.targetWindowStatus==='observed'&&systemBefore.targetPid===context.input.processId&&systemBefore.targetMinimized===true:context.input.scenario==='minimized'?prepared.state==='minimized':prepared.focused===false;
+        do{const current=(await selected.management.windows.getAll()).find(window=>window.id===windowId);if(!current)throw Error('The owned native window disappeared');prepared=current;if(context.input.systemWindow)systemBefore=await readSystem();if(matches())break;await new Promise(resolve=>setTimeout(resolve,25));}while(Date.now()<deadline);
+        if(!matches()||(context.input.expectDenied&&prepared.focused!==false))return {windowPreparationFailed:true,requested,changed,prepared,systemBefore};
         await tab.playwright.evaluate('()=>{window.pointerFacts=[];window.pointerOverflow=false;return true;}');
+        if(context.input.systemWindow){systemBefore=await readSystem(true);if(!matches())return {windowPreparationFailed:true,requested,changed,prepared,systemBefore};}
         let error=null;
         try{await tab.playwright.locator('#action').click({timeoutMs:15000});}
         catch(cause){error={
@@ -366,12 +431,13 @@ for (const scenario of ["unfocused", "minimized"]) {
           effect:cause!==null&&typeof cause==='object'&&'effect' in cause&&typeof cause.effect==='string'?cause.effect:null,
         };}
         const after=(await selected.management.windows.getAll()).find(window=>window.id===windowId);
-        return {requested,changed,prepared,after,error,clicks:await tab.playwright.locator('#action').getAttribute('data-clicks'),page:await tab.playwright.evaluate('()=>({events:window.pointerFacts,overflow:window.pointerOverflow})')};
+        const systemAfter=context.input.systemWindow?await readSystem():null;
+        return {requested,changed,prepared,after,error,systemBefore,systemAfter,clicks:await tab.playwright.locator('#action').getAttribute('data-clicks'),page:await tab.playwright.evaluate('()=>({events:window.pointerFacts,overflow:window.pointerOverflow})')};
       }finally{
         try{await selected.management.windows.update(windowId,{state:before.state,focused:false});}
         finally{if(spare)await spare.close();}
       }
-    `, { base: f.base, scenario, minimizeUI, expectDenied }, { timeoutMs: 160000 });
+    `, { base: f.base, scenario, minimizeUI, expectDenied, systemWindow, processId: f.processId }, { timeoutMs: 160000 });
     await sampler.command({ action: "end", label: "background:0" });
     } finally {
       try { proof = await sampler.close(); }
@@ -384,6 +450,7 @@ for (const scenario of ["unfocused", "minimized"]) {
           prepared: facts?.prepared && { id: facts.prepared.id, focused: facts.prepared.focused, state: facts.prepared.state },
           after: facts?.after && { id: facts.after.id, focused: facts.after.focused, state: facts.after.state },
           clicks: facts?.clicks, error: facts?.error, page: facts?.page,
+          systemBefore: facts?.systemBefore, systemAfter: facts?.systemAfter,
           sampler: { restored: proof?.restored ?? null, overflow: proof?.overflow ?? null, scopes: proof?.scopes } });
       }
     }
@@ -416,7 +483,18 @@ for (const scenario of ["unfocused", "minimized"]) {
     }
     assert.equal(data.after.focused, data.prepared.focused);
     assert.equal(data.after.state, data.prepared.state);
-    for (const [key, value] of Object.entries(data.requested)) assert.equal(data.after[key], value);
+    if (systemWindow) {
+      assert.equal(data.systemBefore.targetMinimized, true);
+      assert.equal(data.systemAfter.targetMinimized, true, "The exact native macOS window must remain minimized after input.");
+      assert.equal(data.systemAfter.targetPid, f.processId);
+      const hardware = data.systemBefore.hidMoves !== data.systemAfter.hidMoves || data.systemBefore.hidDrags !== data.systemAfter.hidDrags;
+      if (!hardware) {
+        assert.equal(data.systemBefore.x, data.systemAfter.x);
+        assert.equal(data.systemBefore.y, data.systemAfter.y);
+        assert.equal(data.systemBefore.frontmostPid, data.systemAfter.frontmostPid);
+        assert.equal(data.systemAfter.focusedWindowMatchesBaseline, true);
+      }
+    } else for (const [key, value] of Object.entries(data.requested)) assert.equal(data.after[key], value);
     assert.deepEqual(result.run.cleanup.unconfirmed, []);
     assert.deepEqual((await f.cleanupFacts()).owned, []);
   });
