@@ -273,8 +273,21 @@ test("native V2 cancellation stops a live visual trajectory and never reaches th
       return true;
     },
   });
-  const setup = await f.run(select + `await selected.tabs.select(tab.id);await tab.cua.move({x:40,y:80});await tab.playwright.waitForTimeout(550);await tab.playwright.evaluate('()=>{window.observeCancel=true;return true;}');return tab.id;`, { base: f.base });
-  const pending = await f.start(getTab + `await tab.cua.move({x:650,y:220});await tab.playwright.locator('#later').click();return true;`, { tabId: setup.result.data });
+  assert.equal(nativeConfig.headful, true, "Live visual cancellation needs a real foreground window.");
+  console.log(JSON.stringify({ readyForNativeFocus: true, title: "V2 visual cancellation", url: f.base }));
+  const setup = await f.run(select + `
+    await selected.tabs.select(tab.id);
+    const native=await selected.management.tabs.get(tab.id);
+    let window;const deadline=Date.now()+45000;
+    do{window=(await selected.management.windows.getAll()).find(item=>item.id===native.windowId);if(window?.focused)break;await new Promise(resolve=>setTimeout(resolve,250));}while(Date.now()<deadline);
+    const document=await tab.evaluate('()=>({visibility:document.visibilityState,reducedMotion:matchMedia("(prefers-reduced-motion: reduce)").matches})');
+    if(!window?.focused||document.visibility!=='visible'||document.reducedMotion)return {preparationFailed:true,window,document};
+    await tab.cua.move({x:40,y:80});await tab.playwright.waitForTimeout(550);
+    await tab.playwright.evaluate('()=>{window.observeCancel=true;return true;}');return {tabId:tab.id,window,document};`, { base: f.base }, { timeoutMs: 60000 });
+  retainInteractionFacts("cancel-preparation", setup.result.data);
+  assert.notEqual(setup.result.data.preparationFailed, true, "BLOCKED: live cancellation needs an observed focused, visible window without reduced motion: " + JSON.stringify(setup.result.data));
+  const cancelTabId = setup.result.data.tabId;
+  const pending = await f.start(getTab + `await tab.cua.move({x:650,y:220});await tab.playwright.locator('#later').click();return true;`, { tabId: cancelTabId });
   await Promise.race([moving.promise, delay(15000).then(() => { throw Error("The actual visual trajectory never started."); })]);
   f.cancel(pending.run.runId);
   let stopped = await f.observe(pending.run.runId);
@@ -287,14 +300,14 @@ test("native V2 cancellation stops a live visual trajectory and never reaches th
     cleanup: stopped.run.cleanup });
   assert.equal(stopped.run.status, "cancelled");
   assert.deepEqual(stopped.run.cleanup.unconfirmed, []);
-  const first = await f.cleanupFacts({ visualTabId: setup.result.data });
+  const first = await f.cleanupFacts({ visualTabId: cancelTabId });
   await delay(600);
-  const last = await f.cleanupFacts({ visualTabId: setup.result.data });
+  const last = await f.cleanupFacts({ visualTabId: cancelTabId });
   retainInteractionFacts("cancel-position", { firstVisual: first.visual, lastVisual: last.visual,
     owned: last.owned });
   assert.equal(last.visual?.hasCurrent, false);
   assert.deepEqual(last.visual?.position, first.visual?.position);
-  const actual = await f.run(getTab + `return await tab.playwright.evaluate('()=>window.clicks');`, { tabId: setup.result.data });
+  const actual = await f.run(getTab + `return await tab.playwright.evaluate('()=>window.clicks');`, { tabId: cancelTabId });
   retainInteractionFacts("cancel-effect", { runId: actual.run.runId, cleanup: actual.run.cleanup,
     actualClicks: actual.result.data });
   assert.equal(actual.result.data, 0);

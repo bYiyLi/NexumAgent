@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import path from "node:path";
 import Ajv from "ajv";
 import ts from "typescript";
 import { fileURLToPath } from "node:url";
@@ -289,7 +290,7 @@ const legacyOnly: Promise<BrowserRemoteCredential[]> = remote.credentials.list()
     types: ["node"], typeRoots: [fileURLToPath(new URL("../node_modules/@types", import.meta.url))] };
   const host = ts.createCompilerHost(options), original = host.getSourceFile.bind(host);
   host.getSourceFile = (name, languageVersion, onError, shouldCreateNewSourceFile) =>
-    name === filename ? ts.createSourceFile(filename, source, languageVersion, true)
+    path.resolve(name) === path.resolve(filename) ? ts.createSourceFile(name, source, languageVersion, true)
       : original(name, languageVersion, onError, shouldCreateNewSourceFile);
   const program = ts.createProgram([filename], options, host);
   const diagnostics = ts.getPreEmitDiagnostics(program);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const source = readFileSync(new URL("./native.acceptance.mjs", import.meta.url), "utf8");
+const source = readFileSync(new URL("./native.acceptance.mjs", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const start = source.indexOf("let stage='read-original'");
 const end = source.indexOf("`,\n    { base: f.base, png:", start);
 assert.ok(start >= 0 && end > start);

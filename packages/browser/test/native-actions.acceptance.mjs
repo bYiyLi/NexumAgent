@@ -849,6 +849,7 @@ test("native same-URL download in another tab keeps its normal filename", async 
 
 test("native download started before a new wait keeps its original filename", async (t) => {
   let started = false;
+  const responseAllowed = Promise.withResolvers();
   const original = Buffer.from("download started before the waiter");
   const f = await nativeFixture(t, {
     html: '<!doctype html><title>Earlier download</title><a href="/old" download="prior.bin">Earlier download</a>',
@@ -860,7 +861,7 @@ test("native download started before a new wait keeps its original filename", as
       }
       if (request.url !== "/old") return false;
       started = true;
-      setTimeout(() => {
+      void responseAllowed.promise.then(() => {
         if (response.destroyed) return;
         response.writeHead(200, {
           "Content-Type": "application/octet-stream",
@@ -868,13 +869,13 @@ test("native download started before a new wait keeps its original filename", as
           "Content-Length": original.length,
         });
         response.end(original);
-      }, 1500);
+      });
       return true;
     },
   });
   let view, bytes, lastReadError = null, attempts = 0;
   try {
-    view = await f.run(
+    view = await f.start(
       select +
       `
     await tab.playwright.getByRole('link',{name:'Earlier download'}).click();
@@ -885,6 +886,24 @@ test("native download started before a new wait keeps its original filename", as
     return {error};`,
       { base: f.base },
     );
+    // The request must predate the waiter, while its response must remain in
+    // flight until arm-ready. A fixed sleep races slow headful CDP dispatch.
+    const armDeadline = Date.now() + 15000;
+    while (view.run.endedAt === null && !view.operations?.items?.some(operation =>
+      operation.method === "waiters.arm" && operation.status === "succeeded")) {
+      assert.ok(Date.now() < armDeadline, "The original Run did not confirm its download waiter.");
+      view = await f.observe(view.run.runId);
+    }
+    assert.equal(started, true, "The earlier request must already be in flight.");
+    assert.ok(view.operations?.items?.some(operation => operation.method === "waiters.arm" && operation.status === "succeeded"),
+      "The response must not race ahead of the actual waiter receipt.");
+    responseAllowed.resolve();
+    const finishDeadline = Date.now() + 15000;
+    while (view.run.endedAt === null) {
+      assert.ok(Date.now() < finishDeadline, "The original download Run did not settle.");
+      view = await f.observe(view.run.runId);
+    }
+    assert.equal(view.run.status, "succeeded", JSON.stringify(view.run.error));
     assert.equal(view.result.data.error, "CAPABILITY_NOT_ALLOWED");
     const filename = path.join(f.root, "native-downloads", "prior.bin");
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -900,6 +919,7 @@ test("native download started before a new wait keeps its original filename", as
       "prior.bin",
     ]);
   } finally {
+    responseAllowed.resolve();
     // Collect only after the original assertions: no extra page requests,
     // downloads, retries or time are added to the five-second file observation.
     if (nativeConfig.coverageDir) {

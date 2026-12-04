@@ -90,7 +90,7 @@ export default async function* nativeCoverageReporter(events) {
       for (const line of event.data.message.split("\n")) {
         try {
           const ready = JSON.parse(line);
-          if (ready.readyForNativeCancel || ready.readyForNativeMinimize || ready.readyForNativeScreenLock) yield JSON.stringify({ kind: "ready", ...ready }) + "\n";
+          if (ready.readyForNativeCancel || ready.readyForNativeMinimize || ready.readyForNativeScreenLock || ready.readyForNativeFocus) yield JSON.stringify({ kind: "ready", ...ready }) + "\n";
         } catch { /* Ordinary test stdout is outside the coverage contract. */ }
       }
     }

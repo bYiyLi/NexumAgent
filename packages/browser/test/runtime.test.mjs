@@ -798,7 +798,7 @@ test("Remote Browser management uses the real SDK registry and ordinary Run path
 
 test("Remote Browser management cannot bypass a denied ordinary Run data write", async (t) => {
   const f = await fixture(t, { authorize: (policy) => {
-    if (policy.target?.type === "path" && policy.target.access === "write" && policy.target.value.endsWith("data/browser/remote-access.json"))
+    if (policy.target?.type === "path" && policy.target.access === "write" && policy.target.value.endsWith(path.join("data", "browser", "remote-access.json")))
       throw Object.assign(new Error("The fixture denies this data write."), { code: "forbidden" });
   } });
   const result = await f.start(`

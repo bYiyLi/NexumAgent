@@ -1123,4 +1123,16 @@ Dev已运行上述0402镜像。原部署末端公网curl连接超时exit1保留�
 
 五类active再次为空后仅官方正常关闭A/B，各自原回执成功，19个owned进程均消失、无PID复用；自有HTTP精确SIGTERM后退出0，全部五个测试／供包端口关闭。development服务及Browser121906 enabled／安装身份保留，专用ChatGPT结果页保留；主Chrome旧资产mismatch仍未解决。Agent文档补录后完整pnpm check为719项691pass／28Windows skip／0fail；精确原件及清理链接由Phase55 §7.25拥有。
 
+### 多地址候选66af的当前验收与测试夹具修正（2026-12-04）
+
+当前运行源码为 Agent `e01dbe1`，Browser 候选 `0.0.1-phase55.20261204184738`，Development asset `66af533a08b02bfdc8e2b32f8c73bb6cbc5893bfaf3e5211f54d7a0574a6004d`，client `d84f2601477a6b931442ceca5e4556d6e9b254d98126c8466e49fea39faa897c`。全量 Dev0403、实际 Test Mac Native／Host、维护申请与主 Chrome 握手，以及各原始回执由 [Phase55 当前交付记录](../../../docs/development/55-browser-control-v2/README.md#728-全量0403与184738候选的正式生效及接续验收2026-12-04)拥有；旧0402／121906及上述“尚未生效”文字是对应时点的历史状态。
+
+主 Chrome 的独立严格 Run 已完成同 Run 语义 Ref 点击、input.fill／textarea.pressSequentially、两次实际指针落点、expect 回读及原生文本／JPEG交付，17项 operation 全部 succeeded，输入区间73个事件、零额外鼠标事件，effects=1，原活动标签前后相同，cleanup无未确认项。首次尝试将原生图文结果嵌入普通对象而失败的结果仍保留；先只读回收结果，再使用独立新页面进行严格验收，没有重放旧副作用。
+
+Linux x64／Chrome159／asset66af 的固定输入：core 72项中71pass／1fail，phase55 12／12、WebMCP 7／7、公开Docs／Sheets／Slides／YouTube 4／4；所有自有进程已退出、Xvfb退出0、xauth已删除。core失败为早于新waiter的下载夹具固定延时竞争；修正后使用实际waiters.arm成功回执释放原HTTP响应，单独新输入的该场景通过，文件名、字节、未授权path拒绝及清理断言均保留。两个尚未执行测试的Linux准备尝试因副本权限失败，亦保留原始结果；不跨source／配置身份拼接全绿矩阵。
+
+Mac arm64／Chrome159／asset66af 的系统采样专项1／1通过；交互专项原6pass／2fail，后续在实际focused／visible／非减少动态效果前置下，动画中途取消独立通过：停止在最后实际位置，后续点击0、资源清理完整。最小化仍未闭合：电脑工具未选中隔离进程，另一次主Chrome按钮操作后，Chrome及只读AX回读仍为normal／未最小化，动作前置即终止；没有派发业务点击。同期出现真实硬件鼠标活动与前台应用切换，系统保持结论不成立；该采样保留为inconclusive。
+
+精确e01 CI中，Agent核心三平台通过，Browser macOS Intel整组通过；Browser Windows的三个失败来自CRLF、TypeScript虚拟文件路径和授权夹具路径分隔符，Linux失败来自原生Cancel按钮OCR顺序及18px高度，均已修正对应夹具，未放宽产品权限或原生断言。额外新增取消前的真实窗口前置及可观察的ready标记。上述修改仅涉及test／tools／CI脚本和记录，未修改已安装的运行载荷；新提交的精确SHA CI仍须单独核对。Windows真机、真实锁屏及CBM继续deferred，整Phase保持in_progress。
+
 用户已明确“CBM验收暂缓”，当前Dev未建立CBM实例或管理连接，未读取生产凭据或动生产Profile。共享正式安装撤销／reset、Options GUI手改、主Chrome新候选、最小化和其余原生矩阵仍待；CBM／Windows／真实锁屏继续deferred，Phase55仍in_progress。上述正式Dev局部实证不合并旧292／新294台账，也不掩盖752隔离运行额外monitor未通过。

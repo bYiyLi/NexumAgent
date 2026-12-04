@@ -30,13 +30,14 @@ for _ in $(seq 1 120); do
     if [[ "$ready_at" -ge 0 ]] && (( SECONDS - ready_at >= 35 )); then
       break
     fi
+    # OCR may emit the button block before its neighboring debugger text.
     coords=$(printf '%s\n' "$words" | awk -F '\t' '
       NR > 1 && tolower($12) ~ /debug/ { debugY=$8+$10/2; debugRight=$7+$9; found=1 }
       NR > 1 && tolower($12) == "cancel" { n++; x[n]=$7+$9/2; y[n]=$8+$10/2 }
-      NR > 1 && found && $1 == 5 && $7 > debugRight && $9 >= 30 && $10 >= 20 && ($8+$10/2)-debugY < 25 && debugY-($8+$10/2) < 25 { buttonX=$7+$9/2; buttonY=$8+$10/2 }
+      NR > 1 && $1 == 5 && $9 >= 30 && $10 >= 15 { b++; left[b]=$7; bx[b]=$7+$9/2; by[b]=$8+$10/2 }
       END {
         if (found) for (i=1;i<=n;i++) if (y[i]-debugY<30 && debugY-y[i]<30) { printf "%d %d",x[i],y[i]; exit }
-        if (found && buttonX) printf "%d %d",buttonX,buttonY
+        if (found) for (i=1;i<=b;i++) if (left[i]>debugRight && by[i]-debugY<25 && debugY-by[i]<25) { printf "%d %d",bx[i],by[i]; exit }
       }
     ')
     if [[ -n "$coords" && -s "$NEXUM_NATIVE_STOP_READY_FILE" ]]; then
