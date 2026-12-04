@@ -1108,3 +1108,19 @@ N/O最终聚合SHA `de25dc4af898cc62b0fe51e14d15251a3f1408926daaed8dd522bc21ab27
 Dev已运行上述0402镜像。原部署末端公网curl连接超时exit1保留；后续独立同口径curl及health／Native／Host清单通过，没有重放迁移。Test Mac公网Native下载deadline／EOF后，经已验证镜像的development制品缓存恢复，由既有升级器完成校验与替换；实际0402／boot_96ea3ccb171e30002abafc2f7e134f8a／online／executionReady／originMatches=true。只证明此次缓存恢复后升级，不声称公网冷下载通过。
 
 新0402实际受管maintenance申请Run成功且cleanup0[]；Browser121906申请已交用户确认，记录时pending，实际Browser仍03557。因此新私有副本／多LAN在正式Dev、BitBrowser及CBM的闭环尚未通过；本地752／bb8的X151／X152 case及额外monitor未通过限制按原身份保留。整Phase仍in_progress，当前提交与真实发行不覆盖其余未闭合原生验收。
+
+### Browser121906正式Dev双Profile、键入跟随与受管取消（2026-12-04）
+
+接续上节批准前快照。用户已批准Browser121906更新及条件安全重启；五类active Run均为空后仅登记一次重启，原Run最终succeeded、cleanup0[]。Native仍0402，新boot_9df40ce0da5a6c2f8a7c6f32c72385ba／Node Host07:03:57Z，online／executionReady／originMatches=true；Browser installed／active121906且enabled，198个普通文件与SHA70d68159…c54b候选逐项同字节。临时单版本Registry退出0、无监听／连接，任务创建且未变的npmrc已删除，expiry watcher亦清理，未公开npm发布。精确身份、Run、资源、SHA和原件链接由[Phase55 §7.25](../../../docs/development/55-browser-control-v2/README.md#725-browser121906正式生效与bitbrowser真实dev验收2026-12-04)拥有。
+
+正式Native实际自动生成一份scope:installation身份／revision1，两个LAN候选加127兼容均监听29130，默认池29130–39。官方MCP专用A/B经已验证私有副本自动连接，无人工Token／JSON；先单开A、再新增B以官方PID和peer集合差关联，实际两内核Chrome148.0.7778.289，Browser／Session各自独立而credentialId相同。正式Run b4a7236…两页各在同Run通过主文档、跨源单层及嵌套Frame Ref单次点击／结果1；aria-hidden／inert保留语义但无actionable／Ref，disabled独立。普通input、textarea、富文本、开放Shadow、嵌套Frame及隐式已确认焦点合计12次指针落点均在目标矩形内，值匹配，键入片段及嵌套Frame零额外鼠标事件。fill原有synthetic input行为保留，逐字／Raw可信事件另据实际记录，不概称全部事件可信。
+
+三页不同位置跨Run保留，跨Run及刷新旧Ref均STALE_REF／false／none且无重复效果；同文档保留位置，刷新回(32,72)。首次tabs.select后实际仍hidden，保留为后台直达；后续先等actual visible再测，曲线确从各文档保存位置起步并记录多帧moving，到位aiming，距离对应约156ms／323ms，不冒充成对P50／P95。独立Swift07:15:08Z–07:15:57Z共488个数值样本覆盖后台业务／跨Run：系统坐标(617,1)、HID计数和前台应用PID6967均不变，原活动标签保持，sampler正常退出；没有采OS focused-window ID，也不覆盖后续显式切页。准备阶段sampler编译竞态ENOENT及一个脚本prepare语法失败／零operation均保留，修正后才执行正式场景。
+
+真实active Run取消发生在确认一次可信点击／结果1后等待期间，原Run cancelled、cleanup1[]／browser.run closed；独立间隔1.2s回读仍一次click／结果1，不重放且不改写unknown语义。A/B语义文本及26533B／26583B原生JPEG已实际交付并由Root看见两页值与独立蓝指针。新Dev经10.168.155.155实际取得匹配remote_agent greeting，无WSS／零客户端应用帧；192.168.81.4为utun4，虽监听但探测超时，不能写两网络均可达。A官方正常关闭／重开时B持续同Session在线，A Browser ID保留、generation1→2／Session更换，installation id／revision／createdAt不变，无重新配对；不当Worker同文档恢复证明。
+
+真实ChatGPT首场使用Function调用tab.evaluate在成功点击后失败，随后分Run输入又显式hover，保留partial，不当严格键入证明；未重放原点击。新独立页严格Run13e6766…在同Run完成建页／语义Ref点击＋expect／input.fill／textarea.pressSequentially／回读，值Strict121906／No extra mouse及两指针落点正确；实际26项operation无hover／move／额外click，整个键入区间57事件／零pointer-mouse，effects1及原活动标签保留。原Run及只读截图交付Run均succeeded／cleanup1[]；JPEG27750B／SHA596926e7…45be99由Root在Chrome的ChatGPT工作卡片实际打开，看见两值、一次结果及textarea蓝指针，最终报告亦已显示，非仅metadata通过。严格资格17项均true；Native版本另依真实Native回读，不取Host以Node Host路径推断的旧文字。
+
+五类active再次为空后仅官方正常关闭A/B，各自原回执成功，19个owned进程均消失、无PID复用；自有HTTP精确SIGTERM后退出0，全部五个测试／供包端口关闭。development服务及Browser121906 enabled／安装身份保留，专用ChatGPT结果页保留；主Chrome旧资产mismatch仍未解决。Agent文档补录后完整pnpm check为719项691pass／28Windows skip／0fail；精确原件及清理链接由Phase55 §7.25拥有。
+
+用户已明确“CBM验收暂缓”，当前Dev未建立CBM实例或管理连接，未读取生产凭据或动生产Profile。共享正式安装撤销／reset、Options GUI手改、主Chrome新候选、最小化和其余原生矩阵仍待；CBM／Windows／真实锁屏继续deferred，Phase55仍in_progress。上述正式Dev局部实证不合并旧292／新294台账，也不掩盖752隔离运行额外monitor未通过。
