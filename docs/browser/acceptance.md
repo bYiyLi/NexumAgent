@@ -77,6 +77,8 @@ P0-1 Unified Observation 的隔离原生用例通过 `NEXUM_BROWSER_NATIVE_BINAR
 2. 普通输入框、textarea、contenteditable、开放 Shadow DOM 与嵌套跨源 Frame 中，fill/type/pressSequentially 及目标按键的蓝色指针与实际输入目标一致。无目标文字输入跟随已确认的可编辑焦点，全局快捷键或无坐标时留在原位；键盘联动为零额外原生鼠标事件，系统鼠标坐标保持原位。
 3. 前台距离自适应轨迹、到位反馈、Hover、按下/释放、可信点击、连续 Drag、键入与业务结果按真实回执表现。后台和 Reduced Motion 不依赖绘制帧。正常短 Run 在原生动作完成后，只用方法剩余期限内至多 500ms 等待本次轨迹到位一次；取消时停止实际动画和定时器，保留中途已绘制位置，零迟到点击及零重复副作用。
 4. Headful 独立覆盖前台、曾激活后台、从未激活后台、窗口失焦、最小化、锁屏、切标签、断连、Worker 重启和用户接管。核对真实可信事件顺序、原活动标签与窗口焦点。缺少必验环境时保留阻塞，准确区分原生能力限制与包实现缺陷。
+   macOS最小化须同时记录Chrome窗口状态和按自有PID／唯一标题匹配的独立AX状态；台前调度侧边缩略图、页面隐藏或用户表示已操作不能单独证明真实最小化。先确认目标AXMinimized=true，再派发一次业务动作并核对状态保持。临时改变台前调度等系统设置需要本次明确授权，测试后恢复；这不是Browser运行依赖，也不引入旧Desktop扩展。
+
    Linux 窗口失焦或焦点无法确认时，点击、双击、拖拽、AX 点击及 Raw 鼠标按下须在派发前返回 `CAPABILITY_NOT_ALLOWED`，检查无鼠标按下、点击副作用和窗口抢焦点；聚焦窗口继续验证正常输入。全新点击拒绝的 SDK 回执须为 `dispatched=false / effect=none`，原生采样覆盖所有目标并核对零 Native Input、页面零 down/up/click、原窗口焦点及状态不变、清理已确认。另覆盖窗口与平台都无法确认、准备后才失焦、取消、期限和已有按钮释放。此前已派发的移动继续按实际 dispatched/unknown 记录。
 
    `background_input_unavailable` 是组件内诊断，由 guard 组件测试严格验证。SDK 层沿用 Core 的既有安全边界：[componentError](../../src/extensions/worker-entry.ts#L101) 对普通扩展包错误仅放行 [failureFacts](../../src/contracts/error-data.ts#L31) 中的规范化派发事实，`reason` 不在其中；[既有边界测试](../../test/extension-worker-boundary.test.mjs#L275) 明确验证该过滤。Native SDK 验收保留实际 reason 投影（当前缺失记为 `null`），不要求 reason 透传，也不从 code 补造它。

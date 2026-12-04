@@ -1,6 +1,6 @@
 # Nexum Browser · AI Browser Control V2
 
-状态：Phase 55 整阶段实施中；前序候选验证按开发计划的实际身份保留。2026-12-03 新增 Remote Agent Connection 和 BitBrowser 明确兼容目标，2026-12-04 进一步纳入 CloakBrowser（CBM）兼容验收；适用合同见下方链接，其余浏览器引擎评估仍取消。X055／最小化及其他未闭合验收继续保留，锁屏／Windows／CBM 按用户决定暂缓；CPU Profile／通用 React Inspector 为 NO-GO。
+状态：Phase 55 整阶段实施中；前序候选验证按开发计划的实际身份保留。2026-12-03 新增 Remote Agent Connection 和 BitBrowser 明确兼容目标，2026-12-04 进一步纳入 CloakBrowser（CBM）兼容验收；适用合同见下方链接，其余浏览器引擎评估仍取消。约定功能已实现，当前Mac真实最小化与原生Cancel X055已补验通过，适用分组及其身份边界见开发计划7.28–7.30；Windows真机／真实锁屏／CBM验收按用户决定暂缓，恢复并通过前不宣布整阶段全部验收完成；CPU Profile／通用 React Inspector 为 NO-GO。
 
 日期：2026-12-02
 

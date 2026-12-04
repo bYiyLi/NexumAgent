@@ -1149,3 +1149,12 @@ Mac arm64／Chrome159／asset66af 的系统采样专项1／1通过；交互专�
 Linux当前Remote两场在source611c61下passed，8项passed_in_run及其余状态按原报告保留，不扩写成294全绿；Options的三地址改序／数量3／刷新保留／恢复默认10在Mac隔离Chrome159／同66af载荷的独立source中通过，同场首端口占用29130→29131、双Profile、撤销／Store重建／reset恢复及最终清理均通过；Linux新增输入的启动期限失败单独保留，不移用Mac结果。Mac逐页指针／键入／Worker恢复、实际失焦窗口保持及动画中途取消的有效结果复用。最小化新增自有PID／唯一标题的只读AX观察、初始化完成后的ready提示和分离硬件干扰事实；前置未观察到minimized时input派发为0，不把失焦或用户按钮动作当通过。为窗口准备曾误用Test Mac遗留、Phase57已搁置的Desktop扩展；用户指出后停止，不安装／更新该包，也不把它加入Phase55产品或测试依赖。现有Codex电脑控制最小化另报ScreenCaptureKit -3812且动作后状态未变，该失败动作不重放；受管测试资源按各Run终态清理。
 
 完整Run ID、候选、文件摘要、工具阻塞、私有目录／进程清理及后续补验统一由[Phase55 §7.29](../../../docs/development/55-browser-control-v2/README.md#729-当前候选的正式认证文件交付及最终补验2026-12-04)拥有。本阶段继续in_progress；Windows真机、真实锁屏及CBM deferred，CPU Profile／通用React Inspector NO-GO、通用多浏览器评估取消；未公开npm发布或部署Production。
+
+
+### 当前Mac真实最小化与原生Cancel闭合（2026-12-04）
+
+运行载荷继续Root89933／Agent e01／Native及Host0403／Browser184738，asset66af不变。此前最小化前置失败、硬件活动干扰及unknown回执保留。用户表示已最小化的又一场，独立AX仍为false，WindowServer为台前调度侧边155×150窗口；原Run input_timeout且零业务点击。用户明确批准临时关闭台前调度后，正式当前主Chrome的`run_7788bbb9a670c48c32fecb15f5a05eed`通过：Chrome与独立AX在点击前后都确认minimized，一次可信mousemove／down／up／click、effects=1；系统指针、硬件moves／drags、前台PID及实际焦点窗口对象均不变，cleanup1[]。随后立即恢复台前调度，UI及系统只读回读均为开启。此为一次测试准备，不是产品依赖，不再使用Phase57旧Desktop包。
+
+当前Mac X055由`run_f843f6053477726ac4f89b7beba0813a`补验：真实下载等待running后，Codex电脑控制在匹配的自有Chrome窗口单击原生调试提示条“取消”。等待结束为USER_TAKEOVER／dispatched=true／effect=unknown，未知效果不重放；旧控制写入在派发前拒绝为USER_TAKEOVER／dispatched=false／effect=none。独立新Run两次间隔1秒回读，原值`Before native cancel`、effects=0且无业务down／up／click，最后关闭专用标签；原Run和读回Run均cleanup1[]。准备时的mousemove按实际记录，不当作系统静置通过证据。
+
+Agent精确dac4ae3的核心与Browser CI均三平台success，Windows CI不替代用户真机。专用标签／三个HTTP端口／自有进程及五类活动Run已确认清理，台前调度恢复。完整候选、原Run、OS事实、CI及安全证据统一见[Phase55 §7.30](../../../docs/development/55-browser-control-v2/README.md#730-mac真实最小化与原生取消终态2026-12-04)。当前可执行补验收口；Windows真机、真实锁屏及CBM仍用户deferred，Phase55保持in_progress。纯记录变更不重新构建或部署0403，不改写历史失败，不新增公开npm或Production交付。
