@@ -1098,3 +1098,13 @@ N/O最终聚合SHA `de25dc4af898cc62b0fe51e14d15251a3f1408926daaed8dd522bc21ab27
 独立最小化新尝试仍blocked：自有PID／nonce／windowId已匹配，SDK只请求一次minimized，返回normal／focused=false，64次实际回读均normal，clickRequested=false，零业务点击／重放。实际输入采样区间未进入，不能声称鼠标／焦点保持通过；额外PID身份告警原因unknown。SDK、observer／CDP及短TMP已清，保护的既存CfT13881未变且未发信号。原O失败保留；[新单次结果](/Users/yi/.codex/tmp/nexum-phase55-20261203/evidence/remote-network/mac-minimized-owned-preparation/runs/first/result.json)不改判为产品根因。
 
 两个自有Mac运行holder已[清理](/Users/yi/.codex/tmp/nexum-phase55-20261203/evidence/mac-native-built752-preparation/holder-cleanup-final.json)，原始证据／固定归档／候选摘要保留。正式Dev仍为Native0401／Browser03557；Native0402的七Go＋版本字段交付提案尚未执行，部署后的既有Native自动更新影响不限于Test Mac。Browser121906未正式安装／发布；后续正式Dev／BitBrowser、CBM、系统鼠标／焦点及最小化等未闭合验收继续，Windows／锁屏deferred，Phase55in_progress。未提交或推送本次增量。
+
+### 全量源码Dev发布与实际Native升级（2026-12-04）
+
+用户扩大交付为全部代码提交、推送、构建并在真实Dev完成发布测试。实际Cloud源码为Root`36eb1a4c46fafc900dd99c07dee184baeca5e5e1`、Agent`87888dad183a7059bbf07c084305bad49f1363e1`，两仓main均已推送；不再使用旧bb8 Host或仅七Go文件覆盖作为部署源。版本0402的单镜像包含Server／Web／MCP App、六平台Native、官方Node与新Node Host，真实Go／Node Host Bundle Smoke通过；Hosted及Group同digest `sha256:ba543deaff5b8952e1f09eb81afbec4148bdcc3349bc8eafff1bd6d336433e4f`。源码、版本、回执及限制由[Phase55 §7.24](../../../docs/development/55-browser-control-v2/README.md#724-全量源码的真实dev交付2026-12-04)拥有。
+
+本机完整Agent691pass／28Windows skip，Browser870pass／0skip；Agent878三平台CI均success。此前全量构建缺本地SDK目录及Windows npm启动失败均保留，经具体输入／调用修复后实际通过，不降低断言。CI的Windows组件结果不改变用户暂缓的实体Windows／锁屏验收状态。
+
+Dev已运行上述0402镜像。原部署末端公网curl连接超时exit1保留；后续独立同口径curl及health／Native／Host清单通过，没有重放迁移。Test Mac公网Native下载deadline／EOF后，经已验证镜像的development制品缓存恢复，由既有升级器完成校验与替换；实际0402／boot_96ea3ccb171e30002abafc2f7e134f8a／online／executionReady／originMatches=true。只证明此次缓存恢复后升级，不声称公网冷下载通过。
+
+新0402实际受管maintenance申请Run成功且cleanup0[]；Browser121906申请已交用户确认，记录时pending，实际Browser仍03557。因此新私有副本／多LAN在正式Dev、BitBrowser及CBM的闭环尚未通过；本地752／bb8的X151／X152 case及额外monitor未通过限制按原身份保留。整Phase仍in_progress，当前提交与真实发行不覆盖其余未闭合原生验收。
