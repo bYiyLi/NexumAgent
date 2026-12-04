@@ -65,7 +65,7 @@ jobs:
       - name: Build SDK
         run: node scripts/build-extension-api.mjs
       - name: Build optional Browser and check its package
-        if: env.RELEASE_TAG == 'next' && !inputs.publish_agent_desktop
+        if: ${{ !inputs.publish_agent_desktop }}
         run: |
           pnpm --dir packages/browser install --ignore-workspace --frozen-lockfile
           pnpm --dir packages/browser check

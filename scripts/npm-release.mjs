@@ -30,8 +30,7 @@ export function packagesForTag(tag, desktopOnly = false, androidOnly = false) {
       throw new Error("Android publishing requires the next dist-tag.");
     return [packages[0], androidPackage];
   }
-  if (tag === "latest") return packages.filter((item) => item.key === "sdk");
-  if (tag === "next") return [...packages];
+  if (tag === "latest" || tag === "next") return [...packages];
   throw new Error(`Unsupported npm dist-tag: ${tag}`);
 }
 
@@ -210,7 +209,8 @@ function prepare() {
     assert.ok(privateValue === undefined || privateValue === false,
       "Android release preparation cannot override a private or invalid package marker.");
   }
-  for (const item of packagesForTag(plan.tag, includeDesktop(), includeAndroid())) {
+  const selectedPackages = packagesForTag(plan.tag, includeDesktop(), includeAndroid());
+  for (const item of selectedPackages) {
     const relative = path.join(item.dir, "package.json");
     const manifest = json(relative);
     assert.equal(manifest.name, item.name);
@@ -221,7 +221,7 @@ function prepare() {
     if (item.key === "android") manifest.private = false;
     save(relative, manifest);
   }
-  if (plan.tag === "next" && !includeDesktop() && !includeAndroid()) {
+  if (selectedPackages.some((item) => item.key === "browser")) {
     const ledger = json("packages/browser/implementation.json");
     ledger.packageVersion = plan.version;
     save("packages/browser/implementation.json", ledger);
@@ -349,6 +349,15 @@ function inspectRelease() {
     assert.equal(ledger.packageVersion, version);
     assert.equal(extension.packageVersion, version);
     assert.equal(extension.extensionVersion, version.split("-")[0]);
+    for (const profile of ["production", "development"]) {
+      const directory = "packages/browser/browser-extension/dist/" + profile;
+      const manifest = json(directory + "/manifest.json");
+      assert.equal(manifest.manifest_version, 3);
+      assert.equal(manifest.version, extension.extensionVersion);
+      assert.deepEqual(json(directory + "/nexum-agent-bootstrap.json"), {
+        version: 1, kind: "unconfigured",
+      }, "Public Browser archives must not contain Agent-specific credentials.");
+    }
   }
   return packageEntries;
 }

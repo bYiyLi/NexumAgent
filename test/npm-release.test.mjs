@@ -32,8 +32,8 @@ test("stable release versions come from the pushed vX.Y.Z tag", () => {
     assert.throws(() => parseTag(tag), /stable vX.Y.Z/);
 });
 
-test("stable latest releases publish only the SDK while next keeps the optional Browser package", () => {
-  assert.deepEqual(packagesForTag("latest").map((item) => item.key), ["sdk"]);
+test("stable and preview releases publish SDK before the optional Browser package", () => {
+  assert.deepEqual(packagesForTag("latest").map((item) => item.key), ["sdk", "browser"]);
   assert.deepEqual(packagesForTag("next").map((item) => item.key), ["sdk", "browser"]);
   assert.throws(() => packagesForTag("beta"), /Unsupported npm dist-tag/);
 });
@@ -147,4 +147,76 @@ test("registry verification tolerates delayed indexing but never accepts differe
   await assert.rejects(waitUntilIndexed("fixture","1.0.0","next",pack,{
     lookup:async()=>({...indexed,versions:{"1.0.0":{dist:{...pack,integrity:"other"}}}}),
   }),/different contents/);
+});
+
+test("stable preparation stamps both packages and verifies matching public plugin artifacts", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "nexum-browser-stable-release-"));
+  try {
+    const write = async (file, value) => {
+      const target = path.join(root, file);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, typeof value === "string" ? value : JSON.stringify(value));
+    };
+    const read = async (file) => JSON.parse(await readFile(path.join(root, file), "utf8"));
+    await write("package.json", { type: "module" });
+    await mkdir(path.join(root, "scripts"));
+    await copyFile(new URL("../scripts/npm-release.mjs", import.meta.url), path.join(root, "scripts/npm-release.mjs"));
+    for (const [dir, name] of [["extension-api", "@nexum-hub/sdk"], ["browser", "@nexum-hub/browser"]]) {
+      const manifest = {
+        name, version: "0.0.1", private: false, license: "UNLICENSED",
+        files: dir === "browser" ? ["dist", "browser-extension", "implementation.json"] : ["dist"],
+        publishConfig: { tag: "next", access: "public" },
+      };
+      if (dir === "browser") manifest.peerDependencies = { "@nexum-hub/sdk": "0.0.1" };
+      await write("packages/" + dir + "/package.json", manifest);
+    }
+    for (const file of ["extension-api/dist/index.js", "extension-api/dist/index.d.ts", "browser/dist/client/index.js", "browser/dist/extension/index.js"])
+      await write("packages/" + file, "export {};\n");
+    await write("packages/browser/implementation.json", { packageVersion: "0.0.1", status: "in_progress" });
+    const assets = "packages/browser/browser-extension/";
+    await write(assets + "release-info.json", { packageVersion: "0.0.1", extensionVersion: "0.0.1", protocolVersion: 1 });
+    await write("packages/android/package.json", "preserve Android");
+    await write("packages/agent-desktop/package.json", "preserve Desktop");
+    const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+    git("init", "-b", "main");
+    git("-c", "user.name=Release fixture", "-c", "user.email=fixture@example.invalid",
+      "-c", "commit.gpgsign=false", "commit", "--allow-empty", "--no-verify", "-m", "fixture");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("tag", "v1.4.2");
+    const env = {
+      ...process.env, NEXUM_RELEASE_ANDROID: "false", NEXUM_RELEASE_AGENT_DESKTOP: "false",
+      GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/tags/v1.4.2",
+      GITHUB_ENV: "", RELEASE_VERSION: "1.4.2", RELEASE_TAG: "latest",
+      PATH: path.dirname(process.execPath) + path.delimiter + (process.env.PATH ?? ""),
+      npm_config_cache: path.join(root, "npm-cache"),
+    };
+    const command = (name) => execFileSync(process.execPath, [path.join(root, "scripts/npm-release.mjs"), name], {
+      cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    });
+    command("prepare");
+    for (const dir of ["extension-api", "browser"]) {
+      const manifest = await read("packages/" + dir + "/package.json");
+      assert.equal(manifest.version, "1.4.2");
+      assert.equal(manifest.publishConfig.tag, "latest");
+      if (dir === "browser") assert.equal(manifest.peerDependencies["@nexum-hub/sdk"], "1.4.2");
+    }
+    assert.deepEqual(await read("packages/browser/implementation.json"), { packageVersion: "1.4.2", status: "in_progress" });
+    assert.deepEqual(await read(assets + "release-info.json"), { packageVersion: "1.4.2", extensionVersion: "1.4.2", protocolVersion: 1 });
+    for (const profile of ["production", "development"]) {
+      await write(assets + "dist/" + profile + "/manifest.json", { manifest_version: 3, version: "1.4.2" });
+      await write(assets + "dist/" + profile + "/nexum-agent-bootstrap.json", { version: 1, kind: "unconfigured" });
+    }
+    const output = command("verify");
+    assert.match(output, /Verified @nexum-hub\/sdk@1\.4\.2/);
+    assert.match(output, /Verified @nexum-hub\/browser@1\.4\.2/);
+    assert.equal(await readFile(path.join(root, "packages/android/package.json"), "utf8"), "preserve Android");
+    assert.equal(await readFile(path.join(root, "packages/agent-desktop/package.json"), "utf8"), "preserve Desktop");
+    await write(assets + "dist/development/manifest.json", { manifest_version: 3, version: "0.0.1" });
+    assert.throws(() => command("verify"), /AssertionError/);
+    await write(assets + "dist/development/manifest.json", { manifest_version: 3, version: "1.4.2" });
+    await write(assets + "dist/production/nexum-agent-bootstrap.json", { version: 1, kind: "configured", token: "fixture-only" });
+    assert.throws(() => command("verify"), /must not contain Agent-specific credentials/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

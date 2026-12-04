@@ -51,7 +51,7 @@ test("Android is explicit next-only and publishes the SDK before Android", () =>
   );
   assert.deepEqual(
     packagesForTag("latest").map((item) => item.key),
-    ["sdk"],
+    ["sdk", "browser"],
   );
   assert.deepEqual(
     packagesForTag("next", true).map((item) => item.key),
