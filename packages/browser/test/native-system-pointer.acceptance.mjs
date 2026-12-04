@@ -47,8 +47,12 @@ test("native Chrome CDP input preserves independently sampled macOS system point
   let timer, before, after, view;
   const evidenceFile = nativeConfig.coverageDir
     ? path.join(nativeConfig.coverageDir, `native-system-pointer-${randomUUID()}.json`) : undefined;
-  const numericSample = item => item ? Object.fromEntries(
-    ["id", "x", "y", "uptime", "frontmostPid", "hidMoves", "hidDrags"].map(key => [key, Number.isFinite(item[key]) ? item[key] : null])) : null;
+  const numericSample = item => item ? {
+    ...Object.fromEntries(["id", "x", "y", "uptime", "frontmostPid", "hidMoves", "hidDrags", "focusedWindowPid", "focusedWindowError"]
+      .map(key => [key, Number.isFinite(item[key]) ? item[key] : null])),
+    focusedWindowStatus: item.focusedWindowStatus === "observed" ? "observed" : "unavailable",
+    focusedWindowMatchesBaseline: typeof item.focusedWindowMatchesBaseline === "boolean" ? item.focusedWindowMatchesBaseline : null,
+  } : null;
   const retainSamples = phase => {
     if (!evidenceFile) return;
     const facts = { phase, runId: view?.run?.runId ?? null, runStatus: view?.run?.status ?? null,
@@ -64,6 +68,7 @@ test("native Chrome CDP input preserves independently sampled macOS system point
   };
   try {
     before = await sample();
+    assert.equal(before.focusedWindowStatus, "observed", "BLOCKED: the read-only AX sampler could not observe the actual focused window.");
     timer = setInterval(() => sampler.stdin.write(`sample ${++sequence}\n`), 100);
     view = await f.run(select + `await tab.cua.move({x:350,y:180});await tab.playwright.locator('#action').click();await tab.playwright.locator('#field').pressSequentially('Native CDP typing');return {clicked:await tab.playwright.locator('#action').getAttribute('data-clicked'),value:await tab.playwright.locator('#field').evaluate('element=>element.value')};`, { base: f.base });
     clearInterval(timer);
@@ -77,6 +82,9 @@ test("native Chrome CDP input preserves independently sampled macOS system point
     assert.equal(hardwareMovementObserved, false, "Concurrent hardware pointer activity makes this measurement inconclusive.");
     assert.ok(samples.every(item => item.frontmostPid === before.frontmostPid), "The foreground application changed during the sample window. Concurrent user application switching makes this measurement inconclusive.");
     assert.equal(after.frontmostPid, before.frontmostPid, "The foreground application changed during isolated background input; concurrent user switching makes this measurement inconclusive.");
+    assert.ok(samples.every(item => item.focusedWindowStatus === "observed" &&
+      item.focusedWindowPid === before.frontmostPid && item.focusedWindowMatchesBaseline === true),
+    "The actual focused AX window changed or became unavailable during input; application PID alone cannot confirm window focus preservation.");
     assert.deepEqual(view.run.cleanup.unconfirmed, []);
   } finally {
     clearInterval(timer);

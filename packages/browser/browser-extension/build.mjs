@@ -50,6 +50,7 @@ export async function buildExtensions(
     "performance.js",
     "accessibility-audit.js",
     "connection.js",
+    "remote-discovery.js",
     "connection-settings.js",
     "connection-controller.js",
     "bootstrap.js",

@@ -483,6 +483,6 @@ test('manual address and port overrides survive coincident future defaults until
   const f3=fixture({bootstrap:rev3,local:f.local,session:f.session});await f3.controller.start();
   assert.deepEqual(f3.local[key].remoteUrls,b);assert.equal(f3.local[key].portCount,3);assert.equal(f3.local[key].token,token);
   await f3.controller.request({type:'nexum.connection.defaults'});
-  assert.deepEqual(f3.local[key].remoteUrls,c);assert.equal(f3.local[key].portCount,4);assert.equal(f3.local[key].addressOverride,false);
+  assert.deepEqual(f3.local[key].remoteUrls,[...c,"ws://127.0.0.1:29130/nexum-browser/remote/v1"]);assert.equal(f3.local[key].portCount,4);assert.equal(f3.local[key].addressOverride,false);
   assert.equal(f3.local[key].token,token);await f3.controller.dispose();
 });

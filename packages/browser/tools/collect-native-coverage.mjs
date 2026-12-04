@@ -14,9 +14,15 @@ export function collectNativeCoverage(directory, packageRoot = fileURLToPath(new
   const fixtures = traces.filter(entry => entry.kind === "fixture");
   const tests = outcomes.filter(entry => entry.kind === "test");
   if (directories.length > 1) {
-    const environments = new Set(fixtures.map(({ platform, arch, clientSha256, headful }) => JSON.stringify({ platform, arch, clientSha256, headful })));
+    const sources = new Set(directories.map(directory => {
+      const source = JSON.parse(readFileSync(path.join(directory, "source.json"), "utf8"));
+      return JSON.stringify({ sourceSha256: source.sourceSha256,
+        coreDist: source.configuration?.coreDist ?? null,
+        webmcpTesting: source.configuration?.webmcpTesting ?? false });
+    }));
+    const environments = new Set(fixtures.map(({ platform, arch, node, clientSha256, headful }) => JSON.stringify({ platform, arch, node, clientSha256, headful })));
     const browsers = new Set(traces.filter(entry => entry.kind === "browser").map(({ browserVersion, assetRevision }) => JSON.stringify({ browserVersion, assetRevision })));
-    if (environments.size > 1 || browsers.size > 1) throw Error("Mixed native identities cannot be aggregated; use separately reported identity buckets.");
+    if (sources.size > 1 || environments.size > 1 || browsers.size > 1) throw Error("Mixed native identities cannot be aggregated; use separately reported identity buckets.");
   }
   // Explicit input order is authoritative. A newer selected failure supersedes
   // an older pass, and only calls from the selected case's own Run can count.

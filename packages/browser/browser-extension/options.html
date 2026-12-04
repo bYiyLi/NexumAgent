@@ -24,20 +24,20 @@
       <fieldset class="mode-fieldset">
         <legend>连接模式</legend>
         <label class="mode-choice"><input id="mode-local" type="radio" name="mode" value="local" checked><span><strong>Local Agent</strong><span class="helper">自动发现本机 Agent，沿用当前环境的本地连接。</span></span></label>
-        <label class="mode-choice"><input id="mode-remote" type="radio" name="mode" value="remote"><span><strong>Remote Agent</strong><span class="helper">连接指定的 Agent Browser Service。断线时不会连接本机 Agent。</span></span></label>
+        <label class="mode-choice"><input id="mode-remote" type="radio" name="mode" value="remote"><span><strong>Remote Agent</strong><span class="helper">连接指定的 Agent Browser Service，始终核对绑定的 Agent 身份。</span></span></label>
       </fieldset>
       <fieldset id="remote-fields" class="remote-fields" hidden disabled>
         <legend class="section-title">远程连接</legend>
         <div class="field">
-          <label for="remote-url">Agent Browser 地址</label>
+          <label for="remote-url">Agent Browser 起始地址</label>
           <textarea id="remote-url" class="remote-addresses" rows="3" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.0.2.10:29140&#10;192.0.2.11:29140" aria-describedby="remote-url-hint remote-url-error"></textarea>
-          <p id="remote-url-hint" class="helper">每行输入一个 IP:起始端口或 WS／WSS 地址，最多 16 个，按填写顺序尝试。多个地址应指向同一 Agent；空路径会补齐 Browser Service 路径。这里不是 Nexum Cloud 网站地址。</p>
+          <p id="remote-url-hint" class="helper">每行一个 IP:起始端口或 WS／WSS 地址，最多 16 个。自动默认先尝试首选内网地址，1 秒未成功即并发探测其他 IP（含本机 127.0.0.1），使用先通过身份校验的通道；VPN 地址不一定可达。手动填写的列表会完整保留。多个地址应指向同一 Agent，这里不是 Nexum Cloud 网站地址。</p>
           <p id="remote-url-error" class="field-error" aria-live="polite"></p>
         </div>
         <div class="field port-count-field">
           <label for="remote-port-count">端口数量</label>
           <input id="remote-port-count" type="number" inputmode="numeric" min="1" max="10" step="1" value="10" aria-describedby="remote-port-count-hint remote-range-summary remote-port-count-error">
-          <p id="remote-port-count-hint" class="helper">从每个地址的起始端口依次尝试，数量为 1–10。每个范围的末端都不能超过端口 65535。</p>
+          <p id="remote-port-count-hint" class="helper">起始地址不是固定单端口。例如起点 29130、数量 10，就会自动寻找 29130–29139；多个 IP 交替尝试。每个范围的末端不能超过 65535。</p>
           <p id="remote-range-summary" class="helper"></p>
           <p id="remote-port-count-error" class="field-error" aria-live="polite"></p>
         </div>

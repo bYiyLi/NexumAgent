@@ -6,7 +6,7 @@
 
 1. 核对本次Open的真实Agent／production或development及已登记能力。先client.remote.status()，记录agent、enabled/listening、publicUrls/activeUrls、实际port、可选installation及错误。旧包没有入口时按本次登记的维护流程处理，不猜私有API。
 2. 默认加载该Agent安装诊断提供的私有插件副本，加载后自动认证，不要求用户复制Token／JSON或逐Profile注册。公开npm仅是无秘密unconfigured模板；资产ready、目录已复制、显示版本相同均不证明Worker已重读或握手匹配，需重载时按[安装与重载](installation.md)。不读取installation.json、私有bootstrap或Token来代替安装诊断。
-3. Options自动预填多个真实LAN起点及portCount，逐候选发现，仍在当前Scope的last-success优先。用户手改地址／数量跨重启和后续默认值更新保留；明确恢复安装默认才回默认。127不是远端默认地址。地址是Browser Service，不是Nexum Cloud网页；IP＋WS不需要域名证书，WSS使用时校验证书，不能忽略证书错误。
+3. Options预填多个真实LAN起点及portCount；直接WS专属包保留首选LAN在前并补127.0.0.1作为同机Remote候选。首选1秒未完成发现时，其他配置IP有界并发探测，先通过绑定Agent身份校验的通道进入认证，其余关闭；各IP仍扫描自己的动态端口范围，重连可优先仍在Scope的last-success。Agent在该范围换端口无需刷新插件。用户手改地址／数量跨重启和后续默认值更新保留；明确恢复安装默认才回默认。127只连接同机Agent，不是另一台设备的地址。地址是Browser Service，不是Nexum Cloud网页；IP＋WS不需要域名证书，WSS使用时校验证书，不能忽略证书错误。
 4. 候选须先通过remote_agent greeting的Agent ID/Profile、protocol、extensionId/version/assetRevision与私有绑定校验，才发送hello凭据；Ready须同身份。greeting不替代Token或TLS，WS没有传输加密。失败不回落Local、不扫描其他设备。再用client.browsers.list()和BrowserInfo.metadata核实际agentId/agentProfile/connectionMode/credentialId；不按名称／UA／列表顺序猜目标。
 
 ```javascript

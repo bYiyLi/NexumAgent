@@ -30,14 +30,17 @@ export function remoteAddress(value) {
 
 export function remoteEndpoints(value, portCount = 10) {
   fail(Number.isInteger(portCount) && portCount >= 1 && portCount <= 10, "Select between one and ten Browser ports.");
-  return [...new Set(remoteAddresses(value).flatMap(address => {
+  const groups = remoteAddresses(value).map(address => {
     const base = new URL(address);
     const port = Number(base.port || (base.protocol === "wss:" ? 443 : 80));
     fail(port >= 1 && port + portCount - 1 <= 65535, "The Browser port range exceeds the valid port limit.");
     return Array.from({ length: portCount }, (_, index) => {
       const endpoint = new URL(base); endpoint.port = String(port + index); return endpoint.href;
     });
-  }))];
+  });
+  // Try each address at the same offset before advancing the port. One
+  // unreachable interface must not consume every port before another IP runs.
+  return [...new Set(Array.from({ length: portCount }, (_, index) => groups.map(group => group[index])).flat())];
 }
 
 export function remoteAddresses(value) {

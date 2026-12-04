@@ -2,7 +2,7 @@
 
 日期：2026-12-04
 
-状态：实施合同；2026-12-04已批准Agent专属私有插件自动配对与多LAN地址增量，实施／新候选验收中；IP／动态端口及真实BitBrowser联合验收尚未全部完成；2026-12-04 新增 CloakBrowser（CBM）兼容验收，尚未实测。实施及证据由 [Phase 55](../../../docs/development/55-browser-control-v2/README.md) 记录。用户于 2026-12-03 明确要求支持 IP＋端口和动态发现，替代附件中的 WSS-only 前提。
+状态：实施合同；Agent专属私有插件自动配对、多LAN及动态端口已有实现。Native0402／Browser121906 的真实Dev及BitBrowser A/B正向闭环已取得证据；Options正式表单、撤销／reset及其余完整矩阵仍在验收。CloakBrowser（CBM）验收按用户2026-12-04的决定暂缓，不能记为通过。实施及证据由 [Phase 55](../../../docs/development/55-browser-control-v2/README.md) 记录。用户于 2026-12-03 明确要求支持 IP＋端口和动态发现，替代附件中的 WSS-only 前提。
 
 ## 1. 目标与职责
 
@@ -27,7 +27,7 @@ Chrome 继续是既有支持目标，BitBrowser 和 CloakBrowser（CBM）作为�
 | R11 | 实际网络入口覆盖配置的 Remote 动态范围；WSS 为可选部署方式，不要求用户拥有域名或证书 | 真实 IP／端口发现、握手、换端口恢复及网页闭环 |
 | R12 | CBM 用同一 MV3 扩展和 Remote 合同接入，管理 API 与网页控制、管理凭据与 Browser Access Token 分离；真实 CBM Profile ID 由 owner 明确关联 | R5：专用测试 Profile 的真实扩展加载、鉴权、SDK 网页闭环、正常停止与重新启动后的恢复、撤销及资源清理 |
 
-2026-12-04用户批准默认免人工配对：Agent首次启用Browser时生成一次专属Browser Access Token及私有插件副本，用户加载后自动连接，无需复制Token／verifier JSON。多个真实LAN地址默认预填、逐个探测、last-success优先；手改地址和端口数量跨重载及默认值更新保留。公开npm仍是无秘密模板，旧手动登记仅作兼容路径。
+2026-12-04用户批准默认免人工配对：Agent首次启用Browser时生成一次专属Browser Access Token及私有插件副本，用户加载后自动连接，无需复制Token／verifier JSON。同日用户要求坏内网地址不拖住其他候选：专属插件的直接WS默认保留首选LAN地址在前，补同起始端口的127.0.0.1作为同机Remote候选；首选地址1秒未完成发现时，启动其他已配置IP的并发探测，拒绝或明确失败可提前启动。最多同时保留4个探测socket，每个IP串行扫描自己的动态端口范围，优先尚未尝试的IP。先通过匹配Agent／Profile／版本／资产greeting的通道胜出，关闭其他探测后仅由胜出通道发送一次Hello认证；胜出不等于Ready。探测打开期限1秒，打开后greeting期限3秒，每批扫描最多8秒，未完成的候选保留到下一批，暂停约1秒后继续；整轮失败沿既有有界退避重试。胜出后的所有权核对及Ready认证另有3秒期限，超时立即标为离线并封禁该socket的迟到消息。未确认关闭的探测仍占并发名额，胜出交接等待关闭确认最多0.5秒，清理未确认则离线、不发送Token。重连可优先仍在Scope内的last-success，不需要用户刷新插件来跟随Agent在配置范围内换端口。手改地址和端口数量跨重载及默认值更新保留，不擅自向手改列表插入本机地址。WSS保持原证书与端点配置，不自动加入WS回环候选；公开npm仍是无秘密模板，旧手动登记仅作兼容路径。
 
 ## 2. 部署与信任边界
 
@@ -35,9 +35,9 @@ Local继续使用独立Profile的`127.0.0.1:29030–29039`（development）或`2
 
 公开unconfigured模板不自动启动Remote；Agent首次有效启用专属安装时，有真实LAN地址才创建安装身份并启用Remote。已停用／撤销状态跨重启保留，不因重新启用包或地址变化复活。Remote独立池development默认29130–29139、production默认29140–29149；port至少1024、portCount为1–10且首次默认10、范围末端不超过65535；路径固定`/nexum-browser/remote/v1`。
 
-自动候选来自Agent进程实际可见、非internal的RFC1918 IPv4／RFC4193 ULA IPv6，去重、最多16个，确认的默认路由地址优先，其余稳定排序。只绑定经Native／Host真实授权的这些地址，并保留127.0.0.1同端口Remote兼容监听；不绑定wildcard／公网接口，不向远端advertise 127／localhost／wildcard。每个候选监听逐个执行真实connection/listen授权，监听组使用同一选中端口、部分失败须收尾；只有EADDRINUSE才推进下一端口。旧式显式WS loopback反代配置仍只监听127；私有自动LAN安装与公开模板的手动兼容路径分别验证，自动默认永不advertise127。
+网络候选来自Agent进程实际可见、非internal的RFC1918 IPv4／RFC4193 ULA IPv6，去重、最多16个，确认的默认路由地址优先，其余稳定排序；网卡存在及监听成功不保证路由可达，VPN候选同样受连接期限约束。只绑定经Native／Host真实授权的这些地址，并保留127.0.0.1同端口Remote兼容监听；不绑定wildcard／公网接口。Agent向外公布的网络端点不含loopback／wildcard；插件的自动WS连接默认另在前端补同端口127.0.0.1用于同机发现，列表最多16项（含该项），仍要求匹配Agent／Profile／版本／资产greeting后才发送Token。每个候选监听逐个执行真实connection/listen授权，监听组使用同一选中端口、部分失败须收尾；只有EADDRINUSE才推进下一端口。旧式显式WS loopback反代配置仍只监听127；私有自动LAN安装与公开模板的手动兼容路径分别验证。
 
-`publicUrls`为公开范围起点数组、`publicUrl`为第一项；`activeUrls`按实际内部端口的共同偏移映射各外部起点、`activeUrl`为第一项。持久化保存起点／数量／地址组，不保存上次实际端口。扩展只探测明确候选组及各自端口范围，先试仍在当前Scope的last-success，再逐个探测，不扫其他设备、不回退Local。显式endpoints可保留容器／反代映射，不能从容器内IP推定宿主／公网可达。
+`publicUrls`为公开范围起点数组、`publicUrl`为第一项；`activeUrls`按实际内部端口的共同偏移映射各外部起点、`activeUrl`为第一项。持久化保存起点／数量／地址组，不保存上次实际端口。扩展只探测明确候选组及各自端口范围，可先试仍在当前Scope的last-success，随后按限时首选和多IP有界并发发现，不扫其他设备、不回退Local。显式endpoints可保留容器／反代映射，不能从容器内IP推定宿主／公网可达。
 
 首次无LAN不生成Token、合法公开模板保Local；已有automatic安装失去LAN则保留私有Store，物化不含Token的`agent-installation-unavailable` marker、Remote不监听，status据实返回REMOTE_LISTENER_UNAVAILABLE。不能用127假装远端默认地址。显式手配端点不被自动探测覆盖，可用性仍以实际回执判断。
 
@@ -62,7 +62,7 @@ flowchart LR
 Remote listener 独立校验：
 
 - 请求落在当前经授权的LAN或loopback Remote监听上，方法为GET，路径精确匹配Remote路径；代理头不能取得Local准入。
-- Host 精确匹配实际选中候选映射后的外部主机及端口，Origin 精确匹配该 Profile 编译的扩展 ID；按 WS／WSS 默认端口进行规范化。
+- Host 精确匹配实际选中候选映射后的外部主机及端口；直接LAN安装额外允许已授权127监听上的同机Remote Host，且来源须为loopback，不向LAN绑定或纯WSS反代扩展。Origin 精确匹配该 Profile 编译的扩展 ID；按 WS／WSS 默认端口进行规范化。
 - WS 不要求 `X-Forwarded-Proto`，存在时必须为 `http`；可选 WSS 必须为 `https`。`X-Forwarded-Host` 若存在必须等于实际候选 Host。拒绝 `Forwarded`、`X-Original-URL`，不使用 `X-Forwarded-For` 作为授权依据。
 - 反代仅向 Remote 入口转发，保留扩展真实 Origin，剥离客户端伪造的代理控制头，并设置核定的 Host／传输事实；不把 Local 路径公开出去。
 
@@ -128,7 +128,7 @@ Browser 的持久身份仍由真实 Agent work 内的 `browserProfileId → brow
 
 ## 6. Popup 与 Options
 
-Popup显示连接状态、真实Agent ID／Profile、Local／Remote、实际端点，以及连接设置／欢迎页。专属包默认自动配对，不要求复制Token／JSON或逐Profile注册；Options预填全部真实LAN起点和端口数量，显示实际连接／错误，允许手改多地址与数量并保留。last-success优先、再逐候选探测，不要求用户知道实际选中端口。
+Popup显示连接状态、真实Agent ID／Profile、Local／Remote、实际端点，以及连接设置／欢迎页。专属包默认自动配对，不要求复制Token／JSON或逐Profile注册；Options预填LAN起点、直接WS安装的同机Remote候选和端口数量，显示实际连接／错误，允许手改多地址与数量并保留。last-success可优先，随后按有界多IP并发发现，不要求用户知道实际选中端口。
 
 受管凭据不回填、不能在浏览器端随意生成／替换；轮换走Agent明确reset并重载私有目录。坏／无LAN／撤销只给固定安全提示与只读诊断，不以saveLocal或清Token绕过。公开unconfigured模板保留原password和明确手动登记兼容模式。页面使用打包内HTML／module JS／共享CSS，不加UI运行时或远程脚本。
 

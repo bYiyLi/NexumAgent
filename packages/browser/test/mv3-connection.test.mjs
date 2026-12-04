@@ -85,6 +85,162 @@ test("Remote discovery scans only its configured port range and rediscovers a re
   assert.deepEqual(f.sockets.map(value => new URL(value.url).port), ["29130", "29131", "29131", "29130", "29132"]);
 });
 
+test("LAN gets one second before other IPs race, and only the matching winner authenticates", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const urls = ["ws://192.168.81.4:29130/nexum-browser/remote/v1", remoteUrl, "ws://127.0.0.1:29130/nexum-browser/remote/v1"];
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrls: urls, portCount: 2,
+    pinnedAgent: { id: "fixture-agent", profile: "development" }, authentication: { token: remoteToken } });
+  await f.connection.start(); await turn();
+  assert.deepEqual(f.sockets.map(s => s.url), [urls[0]]);
+  f.sockets[0].open();
+  t.mock.timers.tick(999); await turn(); assert.equal(f.sockets.length, 1);
+  t.mock.timers.tick(1); await turn();
+  assert.deepEqual(f.sockets.map(s => s.url), urls);
+  assert.equal(f.connection.state().parallelCount, 3);
+  const wrong = f.sockets[1], winner = f.sockets[2];
+  wrong.open(); wrong.message({ ...f.greeting(), agent: { id: "wrong-agent", profile: "development" } });
+  winner.open(); winner.message(f.greeting()); await turn();
+  assert.equal(wrong.sent.length, 0);
+  assert.ok(f.sockets.filter(s => s !== winner).every(s => s.readyState === 3 && s.sent.length === 0));
+  assert.equal(winner.sent.length, 1);
+  winner.message(f.ready()); await turn();
+  assert.equal(f.connection.state().connected, true);
+  assert.equal(f.connection.state().endpoint, urls[2]);
+});
+
+test("a pre-greeting timeout fences late messages even before the browser confirms close", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 2, authentication: { token: remoteToken } });
+  await f.connection.start(); await turn();
+  const socket = f.sockets[0], close = socket.close.bind(socket);
+  let closeRequests = 0; socket.close = () => { closeRequests++; };
+  socket.open(); t.mock.timers.tick(3000); await turn();
+  assert.equal(closeRequests, 1);
+  assert.equal(f.connection.state().phase, "offline");
+  assert.equal(f.connection.state().lastFailure, "HANDSHAKE_TIMEOUT");
+  socket.message(f.greeting()); await turn(); assert.equal(socket.sent.length, 0);
+  assert.equal(f.sockets.length, 1, "Unconfirmed closing probes consume the bounded socket budget and host lane.");
+  socket.close = close; socket.close(); await turn();
+});
+
+test("a timed-out owner callback cannot send Token or accept a late Ready", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const barrier = Promise.withResolvers(); let checking = false;
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 1, authentication: { token: remoteToken },
+    onRemoteAgent: async () => { checking = true; await barrier.promise; } });
+  await f.connection.start(); await turn();
+  const socket = f.sockets[0], close = socket.close.bind(socket);
+  socket.open(); socket.message(f.greeting()); await turn(); assert.equal(checking, true);
+  socket.close = () => {};
+  t.mock.timers.tick(3000); await turn(); barrier.resolve(); await turn();
+  socket.message(f.ready()); await turn();
+  assert.equal(socket.sent.length, 0); assert.equal(f.connection.state().connected, false);
+  socket.close = close; socket.close(); await turn();
+});
+
+test("parallel discovery stays bounded at four IPs and advances after a failed candidate", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const urls = Array.from({ length: 16 }, (_, index) => `ws://10.0.0.${index + 1}:29130/nexum-browser/remote/v1`);
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrls: urls, portCount: 10, authentication: { token: remoteToken } });
+  await f.connection.start(); await turn(); f.sockets[0].open();
+  t.mock.timers.tick(1000); await turn();
+  assert.equal(f.sockets.length, 4);
+  for (const socket of f.sockets.slice(1)) socket.open();
+  f.sockets[1].message({ ...f.greeting(), profile: "production" }); await turn();
+  assert.equal(f.sockets.length, 5);
+  assert.equal(f.sockets[4].url, urls[4], "An untried IP is not starved behind the failed IP's remaining ports.");
+  assert.equal(f.sockets.filter(socket => socket.readyState !== 3).length, 4);
+  assert.ok(f.sockets.every(socket => socket.sent.length === 0));
+});
+
+test("an unconfirmed loser close blocks winner authentication and later greetings stay fenced", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const f = fixture(t, undefined, { connectionMode: "remote", portCount: 1,
+    remoteUrls: [remoteUrl, "ws://127.0.0.1:29130"], authentication: { token: remoteToken } });
+  await f.connection.start(); await turn();
+  const loser = f.sockets[0], close = loser.close.bind(loser); loser.open();
+  loser.close = () => {};
+  t.mock.timers.tick(1000); await turn();
+  const winner = f.sockets[1]; winner.open(); winner.message(f.greeting()); await turn();
+  assert.equal(winner.sent.length, 0);
+  t.mock.timers.tick(500); await turn();
+  assert.equal(f.connection.state().lastFailure, "CLEANUP_UNCONFIRMED");
+  loser.message(f.greeting()); winner.message(f.greeting()); await turn();
+  assert.ok(f.sockets.every(socket => socket.sent.length === 0));
+  loser.close = close; loser.close(); await turn();
+});
+
+test("stopping parallel discovery closes every probe and late messages cannot authenticate", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const f = fixture(t, undefined, { connectionMode: "remote", portCount: 1,
+    remoteUrls: [remoteUrl, "ws://127.0.0.1:29130"], authentication: { token: remoteToken } });
+  await f.connection.start(); await turn(); f.sockets[0].open();
+  t.mock.timers.tick(1000); await turn();
+  assert.equal(f.sockets.length, 2);
+  await f.connection.dispose();
+  for (const socket of f.sockets) socket.message(f.greeting());
+  await turn(); t.mock.timers.tick(30000); await turn();
+  assert.ok(f.sockets.every(socket => socket.readyState === 3 && socket.sent.length === 0));
+  assert.equal(f.sockets.length, 2);
+});
+
+test("real WebSocket discovery authenticates one winner and closes all losing peers", async t => {
+  const peers = [], frames = [], timers = new Set();
+  const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await once(server, "listening");
+  t.after(async () => {
+    for (const timer of timers) clearTimeout(timer);
+    for (const peer of peers) peer.terminate();
+    await new Promise(resolve => server.close(resolve));
+  });
+  class CandidateSocket extends WebSocket {
+    constructor(endpoint) {
+      super(`ws://127.0.0.1:${server.address().port}/${new URL(endpoint).hostname}`);
+    }
+  }
+  const f = fixture(t, undefined, { WebSocket: CandidateSocket, connectionMode: "remote", portCount: 1,
+    remoteUrls: ["ws://10.0.0.1:29130", "ws://10.0.0.2:29130", "ws://10.0.0.3:29130"], authentication: { token: remoteToken } });
+  server.on("connection", (peer, request) => {
+    peers.push(peer);
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      if (peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify(f.greeting()));
+    }, request.url === "/10.0.0.1" ? 2500 : 0);
+    timers.add(timer);
+    peer.on("message", raw => {
+      const frame = JSON.parse(raw); frames.push(frame);
+      if (frame.type === "hello") peer.send(JSON.stringify(f.ready()));
+    });
+  });
+  await f.connection.start(); await until(() => f.connection.state().connected);
+  await delay(30);
+  assert.equal(peers.length, 3);
+  assert.equal(frames.filter(frame => frame.type === "hello").length, 1);
+  assert.equal(peers.filter(peer => peer.readyState === WebSocket.OPEN).length, 1);
+  assert.ok(!JSON.stringify(f.connection.state()).includes(remoteToken));
+});
+
+test("bounded Remote batches resume untried ports rather than starving them", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 10, authentication: { token: remoteToken }, random: () => 0.5 });
+  await f.connection.start(); await turn();
+  for (let index = 0; index < 3; index++) {
+    assert.equal(Number(new URL(f.sockets[index].url).port), 29130 + index);
+    f.sockets[index].open(); t.mock.timers.tick(index === 2 ? 2000 : 3000); await turn();
+  }
+  assert.equal(f.connection.state().phase, "offline");
+  t.mock.timers.tick(1000); await turn();
+  assert.equal(Number(new URL(f.sockets[3].url).port), 29133);
+  assert.ok(f.sockets.every(socket => socket.sent.length === 0));
+});
+
 test("Remote wrong or missing discovery greetings disclose zero authentication frames", async t => {
   const invalid = [{ type: "ready" }, { agent: { id: "", profile: "development" } },
     { agent: { id: "wrong-profile", profile: "production" } }, { profile: "production" },
@@ -296,8 +452,10 @@ function fixture(
     lastEndpoint,
     portCount,
     authentication,
+    pinnedAgent,
     onRemoteAgent,
     onReady,
+    random,
   } = {},
 ) {
   const sockets = [],
@@ -415,6 +573,8 @@ function fixture(
     lastEndpoint,
     portCount,
     authentication,
+    pinnedAgent,
+    ...(random ? { random } : {}),
     ...(onRemoteAgent ? { onRemoteAgent } : {}),
     ...(onReady ? { onReady } : {}),
   });
@@ -1431,25 +1591,26 @@ test("attachment reception consumes the original action budget and late streams 
   assert.equal(socket.readyState,1);
 });
 
-test('Remote multi-address discovery prefers only an approved last endpoint and never authenticates the wrong pinned Agent', async t => {
-  const urls=['ws://10.0.0.2:29130/nexum-browser/remote/v1','ws://10.0.0.3:29130/nexum-browser/remote/v1'];
-  const preferred='ws://10.0.0.3:29131/nexum-browser/remote/v1';
+test('Remote discovery rejects the wrong pinned Agent before racing only approved addresses and ports', async t => {
+  const urls = ['ws://10.0.0.2:29130/nexum-browser/remote/v1', 'ws://10.0.0.3:29130/nexum-browser/remote/v1'];
+  const preferred = 'ws://10.0.0.3:29131/nexum-browser/remote/v1';
   let confirmedEndpoint;
-  const f=fixture(t,undefined,{connectionMode:'remote',remoteUrls:urls,lastEndpoint:preferred,portCount:2,authentication:{token:remoteToken},
-    onRemoteAgent:async message=>{if(message.agent.id!=='fixture-agent')throw new BrowserActionError('PROFILE_CONFLICT','Another Agent');},
-    onReady:async(_message,_current,endpoint)=>{confirmedEndpoint=endpoint;}});
-  await f.connection.start();await until(()=>f.sockets.length===1);
-  assert.equal(f.sockets[0].url,preferred);
-  const wrong=f.sockets[0];wrong.open();wrong.message({...f.greeting(),agent:{id:'wrong-agent',profile:'development'}});
-  await until(()=>f.sockets.length===2);assert.equal(wrong.sent.length,0);
-  f.sockets[1].close();await until(()=>f.sockets.length===3);
-  f.sockets[2].close();await until(()=>f.sockets.length===4);
-  assert.deepEqual(f.sockets.map(socket=>socket.url),[preferred,urls[0],'ws://10.0.0.2:29131/nexum-browser/remote/v1',urls[1]]);
-  const accepted=f.sockets[3];accepted.open();assert.equal(accepted.sent.length,0);
-  accepted.message(f.greeting());await until(()=>accepted.sent.length===1);
-  accepted.message(f.ready());await until(()=>f.connection.state().connected);
-  assert.equal(confirmedEndpoint,urls[1]);assert.equal(f.connection.state().endpoint,urls[1]);
-  assert.ok(f.sockets.every(socket=>!socket.url.includes('127.0.0.1')));
+  const f = fixture(t, undefined, { connectionMode: 'remote', remoteUrls: urls, lastEndpoint: preferred, portCount: 2,
+    pinnedAgent: { id: 'fixture-agent', profile: 'development' }, authentication: { token: remoteToken },
+    onReady: async (_message, _current, endpoint) => { confirmedEndpoint = endpoint; } });
+  await f.connection.start(); await until(() => f.sockets.length === 1);
+  assert.equal(f.sockets[0].url, preferred);
+  const wrong = f.sockets[0]; wrong.open(); wrong.message({ ...f.greeting(), agent: { id: 'wrong-agent', profile: 'development' } });
+  await until(() => f.sockets.length >= 3); assert.equal(wrong.sent.length, 0);
+  f.sockets.find(socket => socket.url === urls[0]).close();
+  const target = 'ws://10.0.0.2:29131/nexum-browser/remote/v1';
+  await until(() => f.sockets.some(socket => socket.url === target));
+  const accepted = f.sockets.find(socket => socket.url === target);
+  accepted.open(); accepted.message(f.greeting()); await until(() => accepted.sent.length === 1);
+  accepted.message(f.ready()); await until(() => f.connection.state().connected);
+  assert.equal(confirmedEndpoint, target); assert.equal(f.connection.state().endpoint, target);
+  assert.ok(f.sockets.every(socket => urls.some(base => new URL(base).hostname === new URL(socket.url).hostname)));
+  assert.equal(f.sockets.reduce((count, socket) => count + socket.sent.filter(frame => frame.type === 'hello').length, 0), 1);
 });
 
 test('a stale last endpoint outside the configured address ranges cannot redirect a fresh Worker',async t=>{

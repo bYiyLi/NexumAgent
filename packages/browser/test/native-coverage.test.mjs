@@ -49,7 +49,7 @@ test("selected native runs use the latest actual case and never borrow earlier m
   const create = (name, status, members) => {
     const directory = path.join(root, name);
     mkdirSync(path.join(directory, "traces"), { recursive: true });
-    writeFileSync(path.join(directory, "source.json"), JSON.stringify({ sourceSha256: name, group: "observation", filter: "actual-selected-filter", files: [scenario.file], platform: "darwin", arch: "arm64" }));
+    writeFileSync(path.join(directory, "source.json"), JSON.stringify({ sourceSha256: "candidate-a", group: "observation", filter: "actual-selected-filter", files: [scenario.file], platform: "darwin", arch: "arm64" }));
     writeFileSync(path.join(directory, "events.jsonl"), JSON.stringify({ kind: "test", name: scenario.test, file: "/fixture/" + scenario.file, status }) + "\n");
     const traces = [{ kind: "fixture", platform: "darwin", arch: "arm64", node: "v24.22.1", headful: true, clientSha256: "client-a" }, { kind: "browser", browserVersion: "Chrome/160", assetRevision: "asset-a", extensionVersion: "0.0.1" }, ...members.map(member => ({ kind: "sdk", test: scenario.test, member, outcome: "succeeded" }))];
     writeFileSync(path.join(directory, "traces/actual.jsonl"), traces.map(entry => JSON.stringify(entry)).join("\n") + "\n");
@@ -63,7 +63,7 @@ test("selected native runs use the latest actual case and never borrow earlier m
   assert.equal(merged.buckets[0].failedCases.length, 1);
   assert.equal(merged.buckets[0].failedCases[0].runDirectory, failure);
   assert.equal(merged.buckets[0].selectedRuns[1].source.filter, "actual-selected-filter");
-  assert.deepEqual(merged.buckets[0].selectedRuns.map(run => run.source.sourceSha256), ["older", "failure"]);
+  assert.deepEqual(merged.buckets[0].selectedRuns.map(run => run.source.sourceSha256), ["candidate-a", "candidate-a"]);
   const later = create("later", "passed", ["tab.semanticSnapshot"]);
   merged = mergeNativeCoverage([older, failure, later]);
   assert.equal(merged.buckets[0].failedCases.length, 0);
@@ -97,6 +97,32 @@ test("native evidence keeps platforms, headful modes and browser versions in ind
   writeFileSync(trace, readFileSync(trace, "utf8") + JSON.stringify({ kind: "browser", browserVersion: "Chrome/161", assetRevision: "asset-a", extensionVersion: "0.0.1" }) + "\n");
   assert.throws(() => mergeNativeCoverage([mac]), /Mixed browser\/asset versions/);
   assert.throws(() => mergeNativeCoverage([linux, linux]), /same run twice/);
+});
+
+test("native evidence cannot combine changed source, Node, Host overrides or experimental browser features", t => {
+  const root = mkdtempSync(path.join(tmpdir(), "nexum-native-source-identities-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const create = (name, { sourceSha256 = "candidate-a", node = "v24.22.1", coreDist, webmcpTesting = false } = {}) => {
+    const directory = path.join(root, name);
+    mkdirSync(path.join(directory, "traces"), { recursive: true });
+    writeFileSync(path.join(directory, "source.json"), JSON.stringify({ sourceSha256, platform: "darwin", arch: "arm64", configuration: { coreDist, webmcpTesting } }));
+    writeFileSync(path.join(directory, "events.jsonl"), "");
+    writeFileSync(path.join(directory, "traces/actual.jsonl"), [
+      { kind: "fixture", platform: "darwin", arch: "arm64", node, headful: true, clientSha256: "client-a" },
+      { kind: "browser", browserVersion: "Chrome/159", assetRevision: "asset-a" },
+    ].map(entry => JSON.stringify(entry)).join("\n") + "\n");
+    return directory;
+  };
+  const original = create("original"), same = create("same");
+  assert.equal(mergeNativeCoverage([original, same]).buckets.length, 1);
+  for (const [name, changed] of [
+    ["source", { sourceSha256: "candidate-b" }], ["node", { node: "v22.22.0" }],
+    ["host", { coreDist: "/fixture/previous-host" }], ["feature", { webmcpTesting: true }],
+  ]) {
+    const other = create(name, changed);
+    assert.equal(mergeNativeCoverage([original, other]).buckets.length, 2, name);
+    assert.throws(() => collectNativeCoverage([original, other]), /Mixed native identities/, name);
+  }
 });
 
 test("native coverage failure diagnostics retain bounded causes without assertion values or credentials", async () => {

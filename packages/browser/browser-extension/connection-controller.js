@@ -123,7 +123,7 @@ export function createConnectionController({ chrome, profile, extensionVersion, 
       connectionMode: settings.mode,
       ...(settings.mode === "remote" ? { remoteUrl: settings.remoteUrl, remoteUrls: settings.remoteUrls,
         lastEndpoint: settings.lastEndpoint, portCount: settings.portCount ?? 10,
-        authentication: { token: settings.token } } : {}),
+        authentication: { token: settings.token }, pinnedAgent: settings.pinnedAgent } : {}),
       async onRemoteAgent(message, isCurrent = () => true) {
         requireValue(!stopped && epoch === ownEpoch && settings.revision === ownRevision &&
           unit?.connection === connection && isCurrent(), "EXTENSION_OFFLINE", "The connection settings changed during discovery.");

@@ -6,6 +6,13 @@ const invalid = () => new BrowserActionError("CONFIGURATION_FAILED", "The Agent 
 const exact = (value, keys) => value && typeof value === "object" && !Array.isArray(value) &&
   Object.keys(value).every(key => keys.includes(key));
 
+function installationDefaults(bundle) {
+  const first = new URL(bundle.endpoints[0]);
+  if (first.protocol !== "ws:") return bundle.endpoints;
+  const local = new URL(first); local.hostname = "127.0.0.1";
+  return [...new Set([first.href, local.href, ...bundle.endpoints])].slice(0, 16);
+}
+
 /** Private installation input; neither its token nor parse errors reach UI/logs. */
 export async function readAgentBootstrap({ chrome, profile, fetch: fetchFile = globalThis.fetch,
   crypto: cryptoApi = globalThis.crypto }) {
@@ -58,20 +65,22 @@ export function bootstrapConnectionSettings(bundle, current, cryptoApi = globalT
   requireValue(bundle.kind !== "agent-installation-unavailable", "INSTALLATION_ADDRESS_UNAVAILABLE", "The Agent installation has no available LAN address.");
   const sameAgent = current.pinnedAgent?.id === bundle.agent.id && current.pinnedAgent?.profile === bundle.agent.profile;
   const previous = sameAgent ? current.bootstrap : undefined;
+  const defaults = installationDefaults(bundle);
   if (previous) {
     requireValue(bundle.revision >= previous.revision && (bundle.revision !== previous.revision || bundle.fingerprint === previous.fingerprint),
       "PROFILE_CONFLICT", "The Agent installation bootstrap revision conflicts with saved state.");
-    if (bundle.fingerprint === previous.fingerprint) return current;
+    if (bundle.fingerprint === previous.fingerprint && JSON.stringify(previous.defaultEndpoints) === JSON.stringify(defaults)) return current;
   }
   const edited = previous && (current.addressOverride === true || JSON.stringify(current.remoteUrls) !== JSON.stringify(previous.defaultEndpoints) || current.portCount !== previous.portCount);
   const next = { ...current, mode: "remote", revision: cryptoApi.randomUUID(), pinnedAgent: bundle.agent,
-    remoteUrls: edited ? current.remoteUrls : bundle.endpoints, portCount: edited ? current.portCount : bundle.portCount,
+    remoteUrls: edited ? current.remoteUrls : defaults, portCount: edited ? current.portCount : bundle.portCount,
     addressOverride: !!edited,
-    bootstrap: { revision: bundle.revision, fingerprint: bundle.fingerprint, defaultEndpoints: bundle.endpoints,
+    bootstrap: { revision: bundle.revision, fingerprint: bundle.fingerprint, defaultEndpoints: defaults,
       portCount: bundle.portCount, credentialId: bundle.credential.id, revoked: bundle.revoked } };
   next.remoteUrl = next.remoteUrls[0];
   if (bundle.revoked) delete next.token;
   else next.token = bundle.credential.token;
-  if (!sameAgent || !remoteEndpoints(next.remoteUrls, next.portCount).includes(next.lastEndpoint)) delete next.lastEndpoint;
+  if (!sameAgent ||
+      !remoteEndpoints(next.remoteUrls, next.portCount).includes(next.lastEndpoint)) delete next.lastEndpoint;
   return next;
 }

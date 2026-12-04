@@ -143,6 +143,41 @@ test("same immutable bootstrap preserves deliberate addresses and the existing s
   assert.equal(current.portCount, 2);
 });
 
+test("automatic WS installation keeps LAN first and adds same-machine fallback without changing Agent material or credentials", async () => {
+  const bundle = await parse(active()), current = apply(bundle);
+  assert.deepEqual(current.remoteUrls, [bundle.endpoints[0], endpoint("127.0.0.1"), ...bundle.endpoints.slice(1)]);
+  assert.deepEqual(current.bootstrap.defaultEndpoints, current.remoteUrls);
+  assert.equal(current.remoteUrl, bundle.endpoints[0]);
+  assert.equal(current.token, firstToken);
+  assert.deepEqual(bundle.endpoints, active().endpoints);
+  assert.equal(apply(bundle, current), current);
+  const maximum = await parse({ ...active(), endpoints: Array.from({ length: 16 }, (_, index) => endpoint(`10.0.1.${index + 1}`)) });
+  const defaults = apply(maximum).remoteUrls;
+  assert.equal(defaults.length, 16);
+  assert.equal(defaults[0], maximum.endpoints[0]);
+  assert.equal(defaults[1], endpoint("127.0.0.1"));
+  assert.ok(defaults.includes(endpoint("10.0.1.15")));
+});
+
+test("the loopback-default upgrade preserves deliberate overrides and rotates neither the Token nor Agent pin", async () => {
+  const bundle = await parse(active()), current = apply(bundle);
+  const old = { ...current, remoteUrls: bundle.endpoints, remoteUrl: bundle.endpoints[0],
+    lastEndpoint: bundle.endpoints[0], bootstrap: { ...current.bootstrap, defaultEndpoints: bundle.endpoints } };
+  const upgraded = apply(bundle, old);
+  assert.equal(upgraded.remoteUrls[0], bundle.endpoints[0]);
+  assert.equal(upgraded.remoteUrls[1], endpoint("127.0.0.1"));
+  assert.equal(upgraded.lastEndpoint, old.lastEndpoint);
+  assert.equal(upgraded.token, old.token);
+  assert.deepEqual(upgraded.pinnedAgent, old.pinnedAgent);
+  assert.notEqual(upgraded.revision, old.revision);
+  const manual = { ...old, addressOverride: true, remoteUrls: [endpoint("192.168.8.9")], remoteUrl: endpoint("192.168.8.9"), portCount: 3 };
+  const retained = apply(bundle, manual);
+  assert.deepEqual(retained.remoteUrls, manual.remoteUrls);
+  assert.equal(retained.portCount, 3);
+  assert.equal(retained.token, old.token);
+  assert.equal(retained.bootstrap.defaultEndpoints[1], endpoint("127.0.0.1"));
+});
+
 test("new revisions update untouched defaults but retain edited address lists and port counts", async () => {
   const first = await parse(active());
   const current = apply(first);
@@ -150,7 +185,7 @@ test("new revisions update untouched defaults but retain edited address lists an
   const input = active(); input.revision = 2; input.endpoints = [endpoint("192.168.7.3")]; input.portCount = 3;
   const nextBundle = await parse(input);
   const updated = apply(nextBundle, current);
-  assert.deepEqual(updated.remoteUrls, nextBundle.endpoints);
+  assert.deepEqual(updated.remoteUrls, [nextBundle.endpoints[0], endpoint("127.0.0.1"), ...nextBundle.endpoints.slice(1)]);
   assert.equal(updated.portCount, 3);
   assert.notEqual(updated.revision, current.revision);
   assert.equal(updated.lastEndpoint, undefined);
@@ -160,9 +195,9 @@ test("new revisions update untouched defaults but retain edited address lists an
   assert.deepEqual(retained.remoteUrls, edited.remoteUrls);
   assert.equal(retained.portCount, 2);
   assert.equal(retained.lastEndpoint, edited.lastEndpoint);
-  assert.deepEqual(retained.bootstrap.defaultEndpoints, nextBundle.endpoints);
+  assert.deepEqual(retained.bootstrap.defaultEndpoints, [nextBundle.endpoints[0], endpoint("127.0.0.1"), ...nextBundle.endpoints.slice(1)]);
   assert.equal(retained.bootstrap.portCount, 3);
-  assert.deepEqual(current.remoteUrls, first.endpoints);
+  assert.deepEqual(current.remoteUrls, [first.endpoints[0], endpoint("127.0.0.1"), ...first.endpoints.slice(1)]);
 });
 
 test("credential rotation and a different Agent installation create new bound scopes", async () => {

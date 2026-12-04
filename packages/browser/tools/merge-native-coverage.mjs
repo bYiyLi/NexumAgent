@@ -20,8 +20,11 @@ export function mergeNativeCoverage(directories, packageRoot) {
     const browsers = [...new Map(report.browsers.map(browser => [JSON.stringify(browser), browser])).values()];
     assert.ok(browsers.length <= 1, "Mixed browser/asset versions inside one run cannot be merged.");
     const browser = browsers[0] ?? { browserVersion: "unconfirmed", assetRevision: "unconfirmed" };
-    const identity = { clientSha256: environment.clientSha256, assetRevision: browser.assetRevision, browserVersion: browser.browserVersion, platform: environment.platform, arch: environment.arch, headful: environment.headful };
-    for (const key of ["clientSha256", "assetRevision", "browserVersion", "platform", "arch"]) assert.ok(typeof identity[key] === "string" && identity[key].length, `Missing actual ${key}.`);
+    const identity = { sourceSha256: source.sourceSha256, node: environment.node,
+      coreDist: source.configuration?.coreDist ?? null,
+      webmcpTesting: source.configuration?.webmcpTesting ?? false,
+      clientSha256: environment.clientSha256, assetRevision: browser.assetRevision, browserVersion: browser.browserVersion, platform: environment.platform, arch: environment.arch, headful: environment.headful };
+    for (const key of ["sourceSha256", "node", "clientSha256", "assetRevision", "browserVersion", "platform", "arch"]) assert.ok(typeof identity[key] === "string" && identity[key].length, `Missing actual ${key}.`);
     assert.equal(source.platform, identity.platform, "Source metadata and actual native platform disagree.");
     assert.equal(source.arch, identity.arch, "Source metadata and actual native architecture disagree.");
     const key = JSON.stringify(identity);

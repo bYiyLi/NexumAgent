@@ -71,7 +71,7 @@ test("multiple addresses normalize each line, preserve order, and validate every
   const first = "ws://192.0.2.10:29140/nexum-browser/remote/v1";
   const second = "ws://[::1]:29140/nexum-browser/remote/v1";
   assert.deepEqual(remoteAddresses("\n192.0.2.10:29140\r\n[::1]:29140\n192.0.2.10:29140\n"), [first, second]);
-  assert.deepEqual(remoteRange([first, second], 2), [first, first.replace(":29140/", ":29141/"), second, second.replace(":29140/", ":29141/")]);
+  assert.deepEqual(remoteRange([first, second], 2), [first, second, first.replace(":29140/", ":29141/"), second.replace(":29140/", ":29141/")]);
   assert.equal(remoteAddresses("192.0.2.10:29140\nhttps://other.example.test"), undefined);
   assert.equal(remoteAddresses(Array.from({ length: 17 }, (_, index) => `192.0.2.${index + 1}:29140`)), undefined);
   assert.equal(remoteRange([first, "192.0.2.11:65535"], 2), undefined);
@@ -88,6 +88,19 @@ test("registration copy serializes only the three non-secret registration fields
     settings: { mode, remoteUrl: url, hasToken: true },
     connection: { connected: true, phase: "connected" },
   })), { code: "PROTOCOL_MISMATCH" });
+});
+
+test("connection progress shows the actual candidate and timeout never exposes endpoint query text", () => {
+  const progress = connectionView(snapshot({ connection: { connected: false, phase: "connecting",
+    candidate: "ws://192.168.81.4:29133/nexum-browser/remote/v1", candidateIndex: 4, candidateCount: 10 } }));
+  assert.equal(progress.label, "正在连接");
+  assert.equal(progress.detail, "正在尝试 192.168.81.4:29133（4/10）");
+  const timeout = connectionView(snapshot({ connection: { connected: false, phase: "offline", lastFailure: "HANDSHAKE_TIMEOUT" } }));
+  assert.equal(timeout.label, "未连接");
+  assert.match(timeout.detail, /超时/);
+  const unsafe = connectionView(snapshot({ connection: { connected: false, phase: "connecting",
+    candidate: "ws://example.test:29130/?token=private", candidateIndex: 1, candidateCount: 1 } }));
+  assert.equal(unsafe.detail, "");
 });
 
 test("Options never backfills a stored token and refuses to carry it to a changed address", async () => {

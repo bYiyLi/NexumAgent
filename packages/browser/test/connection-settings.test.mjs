@@ -59,8 +59,8 @@ test("multiple Agent start addresses normalize in order and expand into at most 
   const urls = remoteAddresses(' 10.0.0.2:29130\n\nws://10.0.0.3:29130/\n10.0.0.2:29130 ');
   assert.deepEqual(urls, ['ws://10.0.0.2:29130/nexum-browser/remote/v1', 'ws://10.0.0.3:29130/nexum-browser/remote/v1']);
   assert.deepEqual(remoteEndpoints(urls, 2), [
-    'ws://10.0.0.2:29130/nexum-browser/remote/v1','ws://10.0.0.2:29131/nexum-browser/remote/v1',
-    'ws://10.0.0.3:29130/nexum-browser/remote/v1','ws://10.0.0.3:29131/nexum-browser/remote/v1']);
+    'ws://10.0.0.2:29130/nexum-browser/remote/v1','ws://10.0.0.3:29130/nexum-browser/remote/v1',
+    'ws://10.0.0.2:29131/nexum-browser/remote/v1','ws://10.0.0.3:29131/nexum-browser/remote/v1']);
   assert.equal(remoteEndpoints(Array.from({length:16},(_,i)=>`10.0.0.${i+1}:29130`),10).length,160);
   for(const input of [[],Array.from({length:17},(_,i)=>`10.0.0.${i+1}:29130`),['10.0.0.1:29130','bad'],['10.0.0.1:65535','10.0.0.2:29130']])
     assert.throws(()=>remoteEndpoints(input,2),{code:'INVALID_ARGUMENT'});

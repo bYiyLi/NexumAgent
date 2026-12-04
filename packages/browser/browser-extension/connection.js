@@ -17,6 +17,7 @@ import {
 import { deadlineTimer, timeoutError } from "./deadline.js";
 import { routeDefinitions } from "./router.js";
 import { browserToken, remoteEndpoints } from "./connection-settings.js";
+import { createRemoteDiscovery } from "./remote-discovery.js";
 
 const encode = new TextEncoder();
 const wait = (milliseconds) =>
@@ -55,6 +56,7 @@ export function createExtensionConnection({
   lastEndpoint,
   portCount = 10,
   authentication,
+  pinnedAgent,
   onRemoteAgent = async () => {},
   onReady = async () => {},
   random = Math.random,
@@ -98,6 +100,8 @@ export function createExtensionConnection({
     preferredUrl = remote && endpoints.includes(lastEndpoint) ? lastEndpoint : undefined,
     socketUrl,
     scanIndex = 0,
+    discoveryTask,
+    discoveryProgress,
     phase = "offline",
     scanFailure,
     lastFailure,
@@ -113,6 +117,7 @@ export function createExtensionConnection({
     remoteAgent,
     helloSent = false,
     disposal;
+  const expired = new WeakSet();
   const clientInstanceId = crypto.randomUUID(),
     inbox = new BrowserBinaryInbox(),
     actions = new Map(),
@@ -134,7 +139,8 @@ export function createExtensionConnection({
     connectionMode,
     phase,
     ...(lastFailure ? { lastFailure } : {}),
-    connected: !!ready && socket?.readyState === Socket.OPEN,
+    connected: !!ready && !expired.has(socket) && socket?.readyState === Socket.OPEN,
+    ...(phase === "connecting" && remote ? discoveryProgress : {}),
     ...(ready && remote ? { endpoint: socketUrl } : {}),
     ...(ready
       ? {
@@ -168,7 +174,7 @@ export function createExtensionConnection({
   });
   const send = (value, expected = socket) => {
     requireValue(
-      expected && expected === socket && expected.readyState === Socket.OPEN,
+      expected && expected === socket && !expired.has(expected) && expected.readyState === Socket.OPEN,
       "EXTENSION_OFFLINE",
       "The Browser connection is not open.",
     );
@@ -378,12 +384,13 @@ export function createExtensionConnection({
         (!scanFailure || rejectionCodes.has(failureCode) ||
           (failureCode === "HANDSHAKE_TIMEOUT" && scanFailure === "EXTENSION_OFFLINE")))
       scanFailure = failureCode;
-    if (++scanIndex < endpoints.length) {
+    const complete = ++scanIndex >= endpoints.length;
+    if (complete) scanIndex = 0;
+    if (!complete) {
       queueMicrotask(() => void connect().catch(schedule));
     } else {
       lastFailure = scanFailure ?? "EXTENSION_OFFLINE";
       scanFailure = undefined;
-      scanIndex = 0;
       status("offline");
       schedule();
     }
@@ -420,16 +427,20 @@ export function createExtensionConnection({
         scanIndex = 0;
         status("offline");
         schedule();
+      } else if (remote) {
+        lastFailure = probeFailure ?? "EXTENSION_OFFLINE";
+        status("offline");
+        schedule();
       } else {
         nextCandidate(probeFailure ?? "EXTENSION_OFFLINE");
       }
     }
   };
-  const schedule = () => {
+  const schedule = (options = {}) => {
     if (stopped || reconnectTimer) return;
     const steps = [1000, 2000, 4000, 8000, 16000, 30000],
       delay =
-        steps[Math.min(reconnectAttempt++, steps.length - 1)] *
+        (options?.continuingScan === true ? 1000 : steps[Math.min(reconnectAttempt++, steps.length - 1)]) *
         (0.8 + random() * 0.4);
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined;
@@ -593,8 +604,20 @@ export function createExtensionConnection({
       if (expected === socket) expected.close(4002, "protocol failure");
     });
   };
+  const validateGreeting = message => {
+    requireValue(message.type === "remote_agent", "PROTOCOL_MISMATCH", "The Agent must identify itself before Browser authentication.");
+    requireValue(message.profile === profile && message.agent?.profile === profile,
+      "PROFILE_MISMATCH", "The discovered Agent belongs to another profile.");
+    record(message.agent); text(message.agent.id, 256);
+    requireValue(!/[\u0000-\u001f\u007f]/.test(message.agent.id), "PROTOCOL_MISMATCH", "The discovered Agent identity is invalid.");
+    requireValue(message.extensionId === chrome.runtime.id && message.extensionVersion === extensionVersion && message.assetRevision === assetRevision,
+      "PLUGIN_VERSION_MISMATCH", "The discovered Agent requires another plugin build.");
+    requireValue(message.protocolVersion === 1, "PROTOCOL_MISMATCH", "The discovered Agent uses another protocol.");
+    requireValue(!pinnedAgent || pinnedAgent.id === message.agent.id && pinnedAgent.profile === message.agent.profile,
+      "PROFILE_CONFLICT", "The discovered endpoint belongs to another Agent installation.");
+  };
   const receive = async (event, expected) => {
-    if (expected !== socket || stopped) return;
+    if (expected !== socket || stopped || expired.has(expected)) return;
     if (typeof event.data !== "string") {
       requireValue(
         ready,
@@ -609,15 +632,9 @@ export function createExtensionConnection({
     lastMessage = Date.now();
     if (remote && message.type === "remote_agent") {
       requireValue(!ready && !helloSent && acceptingGreeting !== expected, "PROTOCOL_MISMATCH", "Only one Agent greeting may be accepted per connection.");
-      requireValue(message.profile === profile && message.agent?.profile === profile,
-        "PROFILE_MISMATCH", "The discovered Agent belongs to another profile.");
-      record(message.agent); text(message.agent.id, 256);
-      requireValue(!/[\u0000-\u001f\u007f]/.test(message.agent.id), "PROTOCOL_MISMATCH", "The discovered Agent identity is invalid.");
-      requireValue(message.extensionId === chrome.runtime.id && message.extensionVersion === extensionVersion && message.assetRevision === assetRevision,
-        "PLUGIN_VERSION_MISMATCH", "The discovered Agent requires another plugin build.");
-      requireValue(message.protocolVersion === 1, "PROTOCOL_MISMATCH", "The discovered Agent uses another protocol.");
+      validateGreeting(message);
       acceptingGreeting = expected;
-      const stillCurrent = () => expected === socket && !stopped && !ready && !helloSent && acceptingGreeting === expected;
+      const stillCurrent = () => expected === socket && !stopped && !expired.has(expected) && !ready && !helloSent && acceptingGreeting === expected;
       await onRemoteAgent(message, stillCurrent);
       requireValue(stillCurrent(), "EXTENSION_OFFLINE", "The discovered Agent connection is no longer current.");
       remoteAgent = { id: message.agent.id, profile: message.agent.profile };
@@ -673,13 +690,14 @@ export function createExtensionConnection({
           "The plugin and package use incompatible wire budgets.",
         );
       acceptingReady = expected;
-      const stillCurrent = () => expected === socket && !stopped && !ready && acceptingReady === expected;
+      const stillCurrent = () => expected === socket && !stopped && !expired.has(expected) && !ready && acceptingReady === expected;
       await onReady(message, stillCurrent, socketUrl);
       requireValue(stillCurrent(), "EXTENSION_OFFLINE", "The original Browser connection is no longer current.");
       router.bind(message);
       ready = Object.freeze(message);
       acceptingReady = undefined;
       preferredUrl = socketUrl;
+      discovery?.reset(socketUrl);
       scanIndex = 0;
       clearTimeout(probeTimer);
       probeTimer = undefined;
@@ -908,7 +926,7 @@ export function createExtensionConnection({
     );
   };
   const sendHello = expected => {
-    requireValue(expected === socket && !stopped && !helloSent, "EXTENSION_OFFLINE", "The Browser handshake is no longer current.");
+    requireValue(expected === socket && !stopped && !expired.has(expected) && !helloSent, "EXTENSION_OFFLINE", "The Browser handshake is no longer current.");
     helloSent = true;
     send({ v: 1, type: "hello", ...(remote ? { authentication: { token: credential.token } } : {}),
       profile, extensionId: chrome.runtime.id, extensionVersion, assetRevision,
@@ -916,74 +934,87 @@ export function createExtensionConnection({
       attemptSequence: ++attemptSequence,
       metadata: { name: "Nexum browser", extensionVersion, versionSource: "unknown" } }, expected);
   };
+  const discovery = remote ? createRemoteDiscovery({
+    WebSocket: Socket, endpoints, preferredUrl,
+    validate(event) {
+      requireValue(typeof event.data === "string" && encode.encode(event.data).byteLength <= 16384,
+        "PROTOCOL_MISMATCH", "The Agent greeting exceeds its discovery budget.");
+      const message = parseControl(event.data);
+      if (message.type === "error") throw new BrowserActionError(
+        rejectionCodes.has(message.code) ? message.code : "PROTOCOL_MISMATCH", "The Agent rejected Browser discovery.");
+      validateGreeting(message);
+      return message;
+    },
+    progress(value) {
+      if (value.failure) { lastFailure = value.failure; status("offline"); }
+      else { discoveryProgress = value; status("connecting"); }
+    },
+  }) : undefined;
   const connect = async () => {
-    if (stopped || socket || reconnectTimer) return;
+    if (stopped || socket || reconnectTimer || discoveryTask) return;
     await initialize;
-    // Recheck after initialization. A socket, including one still closing,
-    // remains the current owner until its close handler starts cleanup.
-    if (stopped || socket || reconnectTimer) return;
-    const choices = preferredUrl
-      ? [preferredUrl, ...endpoints.filter((candidate) => candidate !== preferredUrl)]
-      : endpoints;
-    status("connecting");
+    if (stopped || socket || reconnectTimer || discoveryTask) return;
     probeFailure = undefined;
-    socketUrl = choices[scanIndex];
-    let expected;
-    try {
-      expected = new Socket(socketUrl);
-    } catch {
-      nextCandidate("EXTENSION_OFFLINE");
-      return;
+    status("connecting");
+    let expected, greeting;
+    if (remote) {
+      const task = discovery.discover();
+      discoveryTask = task;
+      try {
+        const found = await task;
+        expected = found.socket; socketUrl = found.endpoint; greeting = found.greeting;
+      } catch (cause) {
+        if (!stopped) {
+          const code = ["CLEANUP_UNCONFIRMED", "HANDSHAKE_TIMEOUT", "EXTENSION_OFFLINE"].includes(cause?.code) ? cause.code : "EXTENSION_OFFLINE";
+          lastFailure = connectionFailure(cause, code);
+          status("offline"); schedule({ continuingScan: discovery.hasPending() });
+        }
+        return;
+      } finally { discoveryTask = undefined; }
+      if (stopped) { expected.close(); return; }
+    } else {
+      const choices = preferredUrl ? [preferredUrl, ...endpoints.filter(candidate => candidate !== preferredUrl)] : endpoints;
+      socketUrl = choices[scanIndex];
+      try { expected = new Socket(socketUrl); }
+      catch { nextCandidate("EXTENSION_OFFLINE"); return; }
     }
     socket = expected;
-    acceptingReady = undefined;
-    acceptingGreeting = undefined;
-    remoteAgent = undefined;
-    helloSent = false;
+    acceptingReady = undefined; acceptingGreeting = undefined; remoteAgent = undefined; helloSent = false;
+    const close = (code, reason, wireCode = 4002) => {
+      if (expected !== socket) return;
+      expired.add(expected);
+      probeFailure = code;
+      if (remote && !ready) { lastFailure = code; status("offline"); }
+      expected.close(wireCode, reason);
+    };
     probeTimer = setTimeout(() => {
-      if (expected === socket && !ready && expected.readyState !== Socket.CLOSED) {
-        probeFailure = "HANDSHAKE_TIMEOUT";
-        expected.close();
-      }
+      if (expected === socket && !ready) close("HANDSHAKE_TIMEOUT", "handshake timeout");
     }, 3000);
     expected.binaryType = "arraybuffer";
-    expected.addEventListener("open", () => {
-      if (expected !== socket || stopped) {
-        expected.close();
-        return;
-      }
+    const opened = () => {
+      if (expected !== socket || stopped || expired.has(expected)) { expected.close(); return; }
       lastMessage = Date.now();
       if (!remote) sendHello(expected);
       keepAlive = setInterval(() => {
-        if (expected !== socket || expected.readyState !== Socket.OPEN) return;
-        if (Date.now() - lastMessage >= offlineMs) {
-          probeFailure = "EXTENSION_OFFLINE";
-          expected.close(4001, "peer offline");
-          return;
-        }
+        if (expected !== socket || expired.has(expected) || expected.readyState !== Socket.OPEN) return;
+        if (Date.now() - lastMessage >= offlineMs) { close("EXTENSION_OFFLINE", "peer offline", 4001); return; }
         if (ready) send(bound({ type: "ping" }), expected);
       }, pingMs);
-    });
-    expected.addEventListener("message", (event) => {
+    };
+    expected.addEventListener("open", opened);
+    const incoming = event => {
       const receiving = receive(event, expected);
       receivingMessages.add(receiving);
-      void receiving.catch((cause) => {
-        if (expected === socket) {
-          probeFailure = connectionFailure(cause);
-          expected.close(4002, "protocol failure");
-        }
-      }).finally(() => receivingMessages.delete(receiving));
-    });
+      void receiving.catch(cause => close(connectionFailure(cause), "protocol failure"))
+        .finally(() => receivingMessages.delete(receiving));
+    };
+    expected.addEventListener("message", incoming);
     expected.addEventListener("close", () => {
       if (expected === socket) clearTimeout(probeTimer);
       void disconnected(expected).catch(() => schedule());
     });
-    expected.addEventListener("error", () => {
-      if (expected === socket && expected.readyState !== Socket.CLOSED) {
-        probeFailure ??= "EXTENSION_OFFLINE";
-        expected.close();
-      }
-    });
+    expected.addEventListener("error", () => close("EXTENSION_OFFLINE", "connection failed"));
+    if (remote) { opened(); incoming({ data: JSON.stringify(greeting) }); }
   };
   const api = {
     start() {
@@ -1082,6 +1113,8 @@ export function createExtensionConnection({
         clearTimeout(reconnectTimer);
         clearTimeout(probeTimer);
         clearInterval(keepAlive);
+        await discovery?.dispose();
+        await discoveryTask?.catch(() => {});
         for (const remove of listeners.splice(0)) remove();
         for (const action of actions.values()) action.controller.abort(new BrowserActionError(
           "EXTENSION_OFFLINE", "The plugin connection stopped.",

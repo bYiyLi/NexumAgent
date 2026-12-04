@@ -436,6 +436,13 @@ export class BrowserService extends EventEmitter {
           const scope = this.options.remote?.endpointScope;
           const endpoints = configuration ? this.options.remote!.allowedPublicUrls.map((publicUrl) =>
             new URL(remoteActiveUrl({ ...configuration, publicUrl }, listener.port)!)) : [];
+          // Direct LAN installations also bind an explicitly authorized local
+          // Remote listener. It still uses Origin, Agent pin and Token auth;
+          // this is not a fallback to the unauthenticated Local protocol.
+          if (host === "127.0.0.1" &&
+              ["127.0.0.1", "::ffff:127.0.0.1"].includes((socket as NetSocket).remoteAddress ?? "") &&
+              this.options.remoteHosts?.length && endpoints.some(value => value.protocol === "ws:" && !remoteProxyEndpoint(value)))
+            endpoints.push(new URL(`ws://127.0.0.1:${listener.port}${remoteSocketPath}`));
           const endpoint = endpoints.find((value) => value.host === request.headers.host);
           const authority = endpoint?.host, forwardedProto = request.headers["x-forwarded-proto"];
           const invalid = this.#stopping || !listener.ready || this.#remoteListener !== listener || !configuration?.enabled || !scope || !endpoint ||

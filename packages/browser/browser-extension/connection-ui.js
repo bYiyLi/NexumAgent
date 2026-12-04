@@ -8,10 +8,10 @@ const messages = Object.freeze({
   PROFILE_CONFLICT: "连接身份存在冲突，请检查当前浏览器与目标 Agent。",
   PLUGIN_VERSION_MISMATCH: "插件版本与 Agent 不一致，请核对已安装的 Browser 候选。",
   PROTOCOL_MISMATCH: "插件与 Agent 的连接协议不一致。",
-  HANDSHAKE_TIMEOUT: "连接未完成，请检查 Agent Browser 地址和服务状态。",
+  HANDSHAKE_TIMEOUT: "候选地址连接超时，将按配置尝试其他地址或端口。请确认 Agent 在线，以及目标网络可以到达。",
   EXTENSION_OFFLINE: "尚未连接，请检查目标 Agent 和连接设置。",
   INITIALIZATION_FAILED: "连接初始化未完成，请检查插件状态。",
-  CLEANUP_UNCONFIRMED: "旧连接的控制尚未确认释放，暂不能切换 Agent。",
+  CLEANUP_UNCONFIRMED: "旧连接或控制资源尚未确认释放，暂不能建立新连接。",
   CDP_DISCONNECTED: "旧连接的控制尚未确认释放，请检查后再切换。",
   REMOTE_CONFIGURATION_UNAVAILABLE: "目标 Agent 的远程连接配置当前不可用。",
   INVALID_ARGUMENT: "连接设置无效，请检查地址和凭据。",
@@ -114,7 +114,11 @@ export function connectionView(value) {
     agentId: connection.connected === true && typeof connection.agent?.id === "string" ? connection.agent.id : "",
     environment: connection.connected === true && typeof connection.externalEnvironmentId === "string"
       ? connection.externalEnvironmentId.slice(0, 256) : "",
-    detail: connection.lastFailure ? errorMessage({ code: connection.lastFailure }) : "",
+    detail: connection.phase === "connecting" && publicEndpoint(connection.candidate) &&
+      Number.isInteger(connection.candidateIndex) && Number.isInteger(connection.candidateCount) &&
+      connection.candidateIndex >= 1 && connection.candidateIndex <= connection.candidateCount
+      ? `正在尝试 ${new URL(connection.candidate).host}（${connection.candidateIndex}/${connection.candidateCount}）${Number.isInteger(connection.parallelCount) && connection.parallelCount > 1 && connection.parallelCount <= 4 ? `，${connection.parallelCount} 个 IP 并发探测` : ""}`
+      : connection.lastFailure ? errorMessage({ code: connection.lastFailure }) : "",
     endpoint: connection.connected === true ? publicEndpoint(connection.endpoint) : "",
   };
 }

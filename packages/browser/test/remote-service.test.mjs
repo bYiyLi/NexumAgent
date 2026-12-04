@@ -721,6 +721,28 @@ test("Remote LAN memory validates a second mapped Host and keeps Local source an
   assert.equal(f.service.list().length, 0, "A validated upgrade alone must not allocate authenticated Browser identity");
 });
 
+test("direct LAN Remote permits authenticated loopback fallback only on its local binding", async t => {
+  const f = await memoryLanFixture(t);
+  await f.service.configureRemote({ enabled: true, endpoints: lanEndpoints, port: 29130, portCount: 2 }, f.authorization, active());
+  const local = f.servers.find(value => value.host === "127.0.0.1" && value.port === 29130);
+  const lan = f.servers.find(value => value.host === lanHosts[0] && value.port === 29130);
+  const request = { host: "127.0.0.1:29130", remoteAddress: "127.0.0.1" };
+  for (const change of [
+    { remoteAddress: "10.9.8.7" }, { host: "127.0.0.1:29131" },
+    { origin: "https://example.test" }, { pathname: "/nexum-browser/v1" },
+    { headers: { "x-forwarded-proto": "https" } },
+  ]) assert.equal(f.upgrade(local, { ...request, ...change }).rejected, true);
+  assert.equal(f.upgrade(lan, request).rejected, true);
+  const peer = f.upgrade(local, request);
+  assert.equal(peer.accepted, true);
+  assert.equal(peer.ws.messages[0].type, "remote_agent");
+  assert.equal(f.service.list().length, 0, "The Remote greeting grants no Browser identity or control.");
+  peer.ws.emit("message", Buffer.from(JSON.stringify(hello(undefined))), false);
+  await until(() => peer.ws.readyState === 3);
+  assert.equal(peer.ws.messages.at(-1).code, "AUTHENTICATION_FAILED");
+  assert.equal(f.service.list().length, 0);
+});
+
 test("Remote LAN memory rolls back a ready candidate on persistence denial and preserves the old group", async t => {
   const f = await memoryLanFixture(t);
   await f.service.configureRemote({ enabled: true, endpoints: lanEndpoints, port: 29130, portCount: 2 }, f.authorization, active());
