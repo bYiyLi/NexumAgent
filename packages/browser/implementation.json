@@ -10,7 +10,7 @@
     "members": 148,
     "extraMembers": 102
   },
-  "interpretation": "公开签名、受管路由、组件与原生证据分开记录。实际记录见 docs/development/browser-native-acceptance.md；publicMembers.nativeAcceptance 表示完整逐项原生验收矩阵，当前249项仍未逐项完成该矩阵，局部原生通过不将其标为通过。nativeCases 只关联仓库中按 coverage 标明范围的用例定义，不代表该成员的权限、失效、取消或支持平台矩阵已全部验收；实际执行版本与结果由开发记录维护。",
+  "interpretation": "公开签名、受管路由、组件与原生证据分开记录。实际记录见 docs/development/browser-native-acceptance.md；publicMembers.nativeAcceptance 表示完整逐项原生验收矩阵，当前294项尚未全部完成该矩阵，局部原生通过不将其标为通过。X139–X141 因 Chrome 扩展协议域限制以 NO-GO 撤出活动集合，ID 及原因保留在 cancelledMembers；此前288项候选的原始原生证据不改写。nativeCases 只关联仓库中按 coverage 标明范围的用例定义，不代表该成员的权限、失效、取消或支持平台矩阵已全部验收；实际执行版本与结果由开发记录维护。",
   "registeredNativeRoutes": [
     "tabs.list",
     "tabs.get",
@@ -66,6 +66,7 @@
     "playwright.domSnapshot",
     "tab.semanticSnapshot",
     "dom.getVisibleTree",
+    "tab.frame",
     "tab.snapshot",
     "frame.snapshot",
     "playwright.elementInfo",
@@ -74,7 +75,13 @@
     "frame.fill",
     "tab.focus",
     "tab.selectOption",
+    "tab.scroll",
+    "dom.scroll",
+    "tab.waitFor",
+    "frame.waitFor",
     "clipboard.readText",
+    "clipboard.read",
+    "clipboard.write",
     "clipboard.writeText",
     "tab.contentExport",
     "user.getTabContext",
@@ -84,6 +91,8 @@
     "playwright.waitForLoadState",
     "tab.evaluate",
     "playwright.evaluate",
+    "locator.evaluate",
+    "locator.evaluateAll",
     "cdp.send",
     "cdp.cursor",
     "cdp.events",
@@ -120,6 +129,7 @@
     "locator.uncheck",
     "locator.setChecked",
     "tab.markHandoff",
+    "tab.markDeliverable",
     "tab.getJsDialog",
     "dialogs.accept",
     "dialogs.dismiss",
@@ -138,11 +148,53 @@
     "ax.typeText",
     "ax.setValue",
     "ax.selectText",
+    "ax.performSecondaryAction",
+    "ax.paste",
     "webmcp.listTools",
     "webmcp.fetchTools",
     "webmcp.invokeTool",
     "tab.setFiles",
-    "fileChoosers.setFiles"
+    "fileChoosers.setFiles",
+    "tab.resumeUserControl",
+    "pageAssets.list",
+    "tabs.createTemporary",
+    "tabs.closeTemporary",
+    "pageAssets.plan",
+    "pageAssets.download",
+    "pageAssets.bundle",
+    "content.plan",
+    "content.export",
+    "tab.exportFile",
+    "content.exportGsuite",
+    "content.exportYouTubeTranscript",
+    "cua.downloadMedia",
+    "dom.downloadMedia",
+    "locator.downloadMedia",
+    "capabilities.browserList",
+    "capabilities.browserGet",
+    "capabilities.tabList",
+    "capabilities.tabGet",
+    "network.requests",
+    "network.request",
+    "network.route",
+    "network.unroute",
+    "network.har.start",
+    "network.har.stop",
+    "storage.keys",
+    "storage.entries",
+    "storage.get",
+    "cookies.list",
+    "diagnostics.console",
+    "diagnostics.errors",
+    "diagnostics.trace.start",
+    "diagnostics.trace.stop",
+    "visual.capture",
+    "visual.diff",
+    "visual.recording.start",
+    "visual.recording.stop",
+    "performance.timing",
+    "performance.metrics",
+    "audit.accessibility"
   ],
   "publicMembers": [
     {
@@ -1143,14 +1195,14 @@
       "target": "dialog.type",
       "clientSurface": "declared",
       "nativeAcceptance": "not_run",
-      "nativeCases": ["native-dialog-values"]
+      "nativeCases": ["native-cdp-beforeunload"]
     },
     {
       "id": "B141",
       "target": "dialog.dismiss",
       "clientSurface": "declared",
       "nativeAcceptance": "not_run",
-      "nativeCases": ["native-dialog-values"]
+      "nativeCases": ["native-cdp-beforeunload"]
     },
     {
       "id": "B142",
@@ -1910,6 +1962,437 @@
       "clientSurface": "declared",
       "nativeAcceptance": "not_run",
       "nativeCases": ["native-organization-state"]
+    },
+    {
+      "id": "X105",
+      "target": "tab.network",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-network-capture"
+      ]
+    },
+    {
+      "id": "X106",
+      "target": "tab.network.requests",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-network-capture"
+      ]
+    },
+    {
+      "id": "X107",
+      "target": "tab.network.request",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-network-capture"
+      ]
+    },
+    {
+      "id": "X108",
+      "target": "tab.network.route",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-network-routes"
+      ]
+    },
+    {
+      "id": "X109",
+      "target": "tab.network.unroute",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-network-routes"
+      ]
+    },
+    {
+      "id": "X110",
+      "target": "tab.network.har",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-network-capture"
+      ]
+    },
+    {
+      "id": "X111",
+      "target": "tab.network.har.start",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-network-capture"
+      ]
+    },
+    {
+      "id": "X112",
+      "target": "tab.network.har.stop",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-network-capture"
+      ]
+    },
+    {
+      "id": "X113",
+      "target": "tab.storage",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X114",
+      "target": "tab.storage.local",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X115",
+      "target": "tab.storage.local.keys",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X116",
+      "target": "tab.storage.local.entries",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X117",
+      "target": "tab.storage.local.get",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X118",
+      "target": "tab.storage.session",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X119",
+      "target": "tab.storage.session.keys",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X120",
+      "target": "tab.storage.session.entries",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X121",
+      "target": "tab.storage.session.get",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X122",
+      "target": "selectedBrowser.cookies",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X123",
+      "target": "selectedBrowser.cookies.list",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-storage"
+      ]
+    },
+    {
+      "id": "X124",
+      "target": "tab.diagnostics",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-diagnostics"
+      ]
+    },
+    {
+      "id": "X125",
+      "target": "tab.diagnostics.console",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-diagnostics"
+      ]
+    },
+    {
+      "id": "X126",
+      "target": "tab.diagnostics.errors",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-diagnostics"
+      ]
+    },
+    {
+      "id": "X127",
+      "target": "tab.diagnostics.trace",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-diagnostics"
+      ]
+    },
+    {
+      "id": "X128",
+      "target": "tab.diagnostics.trace.start",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-diagnostics"
+      ]
+    },
+    {
+      "id": "X129",
+      "target": "tab.diagnostics.trace.stop",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-diagnostics"
+      ]
+    },
+    {
+      "id": "X130",
+      "target": "tab.visual",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-visual-diff"
+      ]
+    },
+    {
+      "id": "X131",
+      "target": "tab.visual.capture",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-visual-diff"
+      ]
+    },
+    {
+      "id": "X132",
+      "target": "tab.visual.diff",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-visual-diff"
+      ]
+    },
+    {
+      "id": "X133",
+      "target": "tab.visual.recording",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-visual-recording"
+      ]
+    },
+    {
+      "id": "X134",
+      "target": "tab.visual.recording.start",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-visual-recording"
+      ]
+    },
+    {
+      "id": "X135",
+      "target": "tab.visual.recording.stop",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-visual-recording"
+      ]
+    },
+    {
+      "id": "X136",
+      "target": "tab.performance",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-performance"
+      ]
+    },
+    {
+      "id": "X137",
+      "target": "tab.performance.timing",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-performance"
+      ]
+    },
+    {
+      "id": "X138",
+      "target": "tab.performance.metrics",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-performance"
+      ]
+    },
+    {
+      "id": "X142",
+      "target": "tab.audit",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-accessibility"
+      ]
+    },
+    {
+      "id": "X143",
+      "target": "tab.audit.accessibility",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-phase55-accessibility"
+      ]
+    },
+    {
+      "id": "X144",
+      "target": "client.remote",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-remote-ip-control"
+      ]
+    },
+    {
+      "id": "X145",
+      "target": "client.remote.status",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-remote-ip-control"
+      ]
+    },
+    {
+      "id": "X146",
+      "target": "client.remote.configure",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-remote-ip-control"
+      ]
+    },
+    {
+      "id": "X147",
+      "target": "client.remote.credentials",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-remote-ip-control"
+      ]
+    },
+    {
+      "id": "X148",
+      "target": "client.remote.credentials.register",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-remote-ip-control"
+      ]
+    },
+    {
+      "id": "X149",
+      "target": "client.remote.credentials.list",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-remote-ip-control"
+      ]
+    },
+    {
+      "id": "X150",
+      "target": "client.remote.credentials.revoke",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-remote-ip-control"
+      ]
+    },
+    {
+      "id": "X151",
+      "target": "client.remote.installation",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-installation-lan"
+      ]
+    },
+    {
+      "id": "X152",
+      "target": "client.remote.installation.reset",
+      "clientSurface": "declared",
+      "nativeAcceptance": "not_run",
+      "nativeCases": [
+        "native-installation-lan"
+      ]
+    }
+  ],
+  "cancelledMembers": [
+    {
+      "id": "X139",
+      "target": "tab.performance.profile",
+      "nativeAcceptance": "not_run",
+      "decision": "NO-GO",
+      "reason": "Chrome debugger 允许协议域不含 Profiler，真实 Chrome 159 扩展调用 Profiler.enable 返回 -32601；尚未发布的 CPU Profile 门面撤出当前接口集合，保留 ID 不复用。",
+      "primarySource": "https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains"
+    },
+    {
+      "id": "X140",
+      "target": "tab.performance.profile.start",
+      "nativeAcceptance": "not_run",
+      "decision": "NO-GO",
+      "reason": "Chrome debugger 允许协议域不含 Profiler，真实 Chrome 159 扩展调用 Profiler.enable 返回 -32601；尚未发布的 CPU Profile 启动入口撤出当前接口集合，保留 ID 不复用。",
+      "primarySource": "https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains"
+    },
+    {
+      "id": "X141",
+      "target": "tab.performance.profile.stop",
+      "nativeAcceptance": "not_run",
+      "decision": "NO-GO",
+      "reason": "Chrome debugger 允许协议域不含 Profiler，真实 Chrome 159 扩展调用 Profiler.enable 返回 -32601；尚未发布的 CPU Profile 停止入口撤出当前接口集合，保留 ID 不复用。",
+      "primarySource": "https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains"
     }
   ],
   "componentEvidence": {
@@ -1935,11 +2418,19 @@
       "test": "test/files.test.mjs",
       "scope": "真实本机文件与原生bytes/Blob的权限、固定快照、完整性、no-replace和取消屏障",
       "fixtureCases": 15
+    },
+    "remote": {
+      "test": [
+        "test/remote-client.test.mjs",
+        "test/remote-access.test.mjs",
+        "test/remote-service.test.mjs"
+      ],
+      "scope": "Remote typed SDK、verifier文件安全、真实Node HTTP/WS、IP动态端口与greeting先行；均为组件证据，不代表实际Chrome/BitBrowser原生通过"
     }
   },
   "remaining": [
     "浏览器下载列表允许 AI 选择未自动关联的文件；真实 Host 资源交付仍待验收",
-    "用户现有浏览器环境接入及 Chrome、Edge 在全部支持系统和多配置下的完整验收",
+    "用户现有浏览器环境接入及 Google Chrome 三平台、BitBrowser 明确兼容目标和多配置下的完整验收",
     "B001–B148与X001–X102逐项支持环境、失败路径和精确修订验收",
     "高阶资产、站点导出、用户接管及可视化的完整真实环境、格式与失效路径验收",
     "正式公共协议包、npm/browser制品发行与端到端Host媒体交付"
@@ -2147,7 +2638,7 @@
     },
     "native-peer-metadata": {
       "file": "test/native-capabilities.acceptance.mjs",
-      "test": "native capability revisions, browser identity, tab metadata and packaged documentation describe the actual peer",
+      "test": "native capability revisions, browser identity, tab metadata describe the actual peer",
       "coverage": [
         "actual_peer",
         "user_tab_context",
@@ -2158,7 +2649,7 @@
     },
     "native-viewport-follow": {
       "file": "test/native-capabilities.acceptance.mjs",
-      "test": "native visibility follows the selected target and viewport aliases change and reset actual page dimensions",
+      "test": "native visibility permission preserves background selection and viewport aliases change and reset actual page dimensions",
       "coverage": ["actual_dimensions", "visibility", "aliases", "restoration"]
     },
     "native-ax-cua-dom-actions": {
@@ -2339,12 +2830,125 @@
     },
     "native-visual-feedback": {
       "file": "test/native-visual.acceptance.mjs",
-      "test": "native visual feedback preserves user groups, follows only when enabled and releases the real result marker on tab activation",
+      "test": "native visual feedback preserves user groups and keeps AI markers after run cleanup and tab activation",
       "coverage": [
         "user_group_preserved",
         "session_name",
         "result_marker",
         "follow"
+      ]
+    },
+    "native-phase55-network-capture": {
+      "file": "test/native-network.acceptance.mjs",
+      "test": "native Network capture and HAR return redacted request details and real artifact bytes",
+      "coverage": [
+        "actual_requests",
+        "redacted_bodies",
+        "har_artifact"
+      ]
+    },
+    "native-phase55-network-routes": {
+      "file": "test/native-network.acceptance.mjs",
+      "test": "native Network route abort and same-Origin fulfill preserve unroute and Run cleanup",
+      "coverage": [
+        "actual_fetch",
+        "route_abort",
+        "same_origin_fulfill",
+        "unroute",
+        "cleanup"
+      ]
+    },
+    "native-phase55-storage": {
+      "file": "test/native-storage-diagnostics.acceptance.mjs",
+      "test": "native Phase55 storage and cookie metadata stay document-bound and redact values",
+      "coverage": [
+        "actual_storage",
+        "cookie_metadata",
+        "origin_scope",
+        "redaction",
+        "cursor"
+      ]
+    },
+    "native-phase55-diagnostics": {
+      "file": "test/native-storage-diagnostics.acceptance.mjs",
+      "test": "native Phase55 diagnostics and target trace return bounded current-tab evidence",
+      "coverage": [
+        "actual_console",
+        "uncaught_errors",
+        "tab_scope",
+        "trace_artifact",
+        "cleanup"
+      ]
+    },
+    "native-phase55-visual-diff": {
+      "file": "test/native-visual-debugging.acceptance.mjs",
+      "test": "native screenshot diff binds actual pixels to the original document and viewport",
+      "coverage": [
+        "actual_pixels",
+        "png_decode",
+        "document_scope",
+        "viewport_scope"
+      ]
+    },
+    "native-phase55-visual-recording": {
+      "file": "test/native-visual-debugging.acceptance.mjs",
+      "test": "native bounded recording returns a playable MP4 artifact and confirms cleanup",
+      "coverage": [
+        "actual_video",
+        "video_decode",
+        "resource_bytes",
+        "cleanup"
+      ]
+    },
+    "native-phase55-performance": {
+      "file": "test/native-performance-audit.acceptance.mjs",
+      "test": "native Phase55 timing and metrics contain actual current-page measurements without a CPU profile facade",
+      "coverage": [
+        "resource_timing",
+        "native_metrics",
+        "run_scope"
+      ]
+    },
+    "native-phase55-accessibility": {
+      "file": "test/native-performance-audit.acceptance.mjs",
+      "test": "native Phase55 accessibility audit returns actual same-Run Refs for main and nested documents without page values",
+      "coverage": [
+        "actual_axe",
+        "real_refs",
+        "nested_frame",
+        "redaction",
+        "node_budget"
+      ]
+    },
+    "native-remote-ip-control": {
+      "file": "test/native-remote-connection.acceptance.mjs",
+      "test": "native Remote IP port discovery, settings and revocation preserve actual browser control",
+      "coverage": [
+        "actual_extension_settings",
+        "remote_port_discovery",
+        "greeting_before_token",
+        "real_refs",
+        "native_input",
+        "expect",
+        "reconnect",
+        "revocation",
+        "scope_cleanup"
+      ]
+    },
+    "native-installation-lan": {
+      "file": "test/native-installation-connection.acceptance.mjs",
+      "test": "native private installation auto-connects two Profiles over LAN without manual registration",
+      "coverage": [
+        "actual_private_installation",
+        "automatic_lan_connection",
+        "two_profiles",
+        "greeting_before_token",
+        "dynamic_port_offset",
+        "native_input",
+        "revocation",
+        "restart",
+        "installation_reset",
+        "scope_cleanup"
       ]
     }
   }

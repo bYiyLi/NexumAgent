@@ -68,5 +68,8 @@
     "@nexum-hub/sdk": "file:../extension-api",
     "@types/node": "24.19.2",
     "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "werift": "0.29.2"
   }
 }

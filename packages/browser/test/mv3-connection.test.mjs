@@ -9,12 +9,260 @@ import path from "node:path";
 import WebSocket, { WebSocketServer } from "ws";
 import { BrowserService } from "../dist/extension/service.js";
 import { createExtensionConnection } from "../browser-extension/connection.js";
+import { createBrowserRouter } from "../browser-extension/router.js";
+import { BrowserActionError } from "../browser-extension/errors.js";
 import {
   transportLimits,
   packBrowserValue,
   browserFrames,
 } from "../browser-extension/transport.js";
 const assetRevision = "a".repeat(64);
+const remoteUrl = "ws://203.0.113.7:29130/nexum-browser/remote/v1";
+const remoteToken = "nxbt1." + "1".repeat(32) + "." + "A".repeat(43);
+
+test("Remote hello waits for an exact Agent greeting and never scans Local after rejection", async t => {
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 1, authentication: { token: remoteToken } });
+  await f.connection.start(); await until(() => f.sockets.length === 1);
+  const socket = f.sockets[0]; socket.open();
+  assert.equal(socket.url, remoteUrl);
+  assert.equal(socket.sent.length, 0);
+  socket.message(f.greeting()); await until(() => socket.sent.length === 1);
+  assert.deepEqual(socket.sent[0].authentication, { token: remoteToken });
+  socket.message({ v: 1, type: "error", code: "AUTHENTICATION_FAILED", message: "private server content" });
+  await until(() => f.connection.state().phase === "offline");
+  assert.equal(f.connection.state().lastFailure, "AUTHENTICATION_FAILED");
+  await until(() => f.sockets.length >= 2);
+  assert.ok(f.sockets.every(value => value.url === remoteUrl));
+  assert.ok(!JSON.stringify(f.connection.state()).includes(remoteToken));
+  assert.equal(f.calls.filter(value => value[0] === "bind").length, 0);
+});
+
+test("Remote Ready must confirm the true Agent, profile and exact credential without leaking authentication state", async t => {
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, authentication: { token: remoteToken } });
+  await f.connection.start(); await until(() => f.sockets.length === 1);
+  const socket = f.sockets[0]; socket.open(); socket.message(f.greeting()); await until(() => socket.sent.length === 1);
+  socket.message({ ...f.ready(),
+    agent: { ...f.ready().agent, token: remoteToken, verifier: "private-verifier" }, externalEnvironmentId: "actual-bitbrowser-env" });
+  await until(() => f.connection.state().connected);
+  assert.deepEqual(f.connection.state().agent, { id: "fixture-agent", profile: "development" });
+  assert.equal(f.connection.state().credentialId, "1".repeat(32));
+  assert.equal(f.connection.state().externalEnvironmentId, "actual-bitbrowser-env");
+  assert.ok(!JSON.stringify(f.connection.state()).includes("authentication"));
+  assert.ok(!JSON.stringify(f.connection.state()).includes(remoteToken));
+  assert.ok(!JSON.stringify(f.connection.state()).includes("private-verifier"));
+});
+
+test("Remote Ready rejects missing Agent identity, wrong profile and another credential before any snapshots", async t => {
+  for (const patch of [{ agent: undefined }, { agent: { id: "other", profile: "production" } },
+    { agent: { id: "another-agent", profile: "development" } }, { credentialId: "2".repeat(32) }, { connectionMode: "local" }]) {
+    const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, authentication: { token: remoteToken } });
+    await f.connection.start(); await until(() => f.sockets.length === 1);
+    const socket = f.sockets[0]; socket.open(); socket.message(f.greeting()); await until(() => socket.sent.length === 1);
+    socket.message({ ...f.ready(), ...patch });
+    await until(() => socket.readyState === 3);
+    assert.equal(f.snapshots(), 0);
+    assert.equal(f.connection.state().connected, false);
+  }
+});
+
+test("Remote discovery scans only its configured port range and rediscovers a restarted Agent on another port", async t => {
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 3, authentication: { token: remoteToken } });
+  await f.connection.start(); await until(() => f.sockets.length === 1);
+  f.sockets[0].close(); // A different process occupies/refuses the first candidate.
+  await until(() => f.sockets.length === 2);
+  const second = f.sockets[1]; second.open(); second.message(f.greeting()); await until(() => second.sent.length === 1);
+  second.message(f.ready()); await until(() => f.connection.state().connected);
+  assert.equal(new URL(f.connection.state().endpoint).port, "29131");
+  second.close(); await until(() => f.sockets.length === 3);
+  assert.equal(new URL(f.sockets[2].url).port, "29131"); // Prefer the last successful port first.
+  f.sockets[2].close(); await until(() => f.sockets.length === 4);
+  assert.equal(new URL(f.sockets[3].url).port, "29130");
+  f.sockets[3].close(); await until(() => f.sockets.length === 5);
+  const moved = f.sockets[4]; moved.open(); moved.message(f.greeting()); await until(() => moved.sent.length === 1);
+  moved.message(f.ready()); await until(() => f.connection.state().connected);
+  assert.equal(new URL(f.connection.state().endpoint).port, "29132");
+  assert.ok(f.sockets.every(value => new URL(value.url).hostname === "203.0.113.7"));
+  assert.deepEqual(f.sockets.map(value => new URL(value.url).port), ["29130", "29131", "29131", "29130", "29132"]);
+});
+
+test("Remote wrong or missing discovery greetings disclose zero authentication frames", async t => {
+  const invalid = [{ type: "ready" }, { agent: { id: "", profile: "development" } },
+    { agent: { id: "wrong-profile", profile: "production" } }, { profile: "production" },
+    { extensionId: "another-extension" }, { extensionVersion: "0.0.0" },
+    { assetRevision: "b".repeat(64) }, { protocolVersion: 2 }];
+  for (const patch of invalid) {
+    const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 1, authentication: { token: remoteToken } });
+    await f.connection.start(); await until(() => f.sockets.length === 1);
+    const socket = f.sockets[0]; socket.open(); socket.message({ ...f.greeting(), ...patch });
+    await until(() => socket.readyState === 3);
+    assert.equal(socket.sent.length, 0);
+  }
+});
+
+test("Remote owner conflicts and stale discovery callbacks cannot send a Browser token", async t => {
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 1, authentication: { token: remoteToken },
+    onRemoteAgent: async () => { throw Object.assign(Error("private owner fact"), { code: "PROFILE_CONFLICT" }); } });
+  await f.connection.start(); await until(() => f.sockets.length === 1);
+  const rejected = f.sockets[0]; rejected.open(); rejected.message(f.greeting()); await until(() => rejected.readyState === 3);
+  assert.equal(rejected.sent.length, 0);
+  const barrier = Promise.withResolvers(); let checking = false;
+  const delayed = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 1, authentication: { token: remoteToken },
+    onRemoteAgent: async () => { checking = true; await barrier.promise; } });
+  await delayed.connection.start(); await until(() => delayed.sockets.length === 1);
+  const socket = delayed.sockets[0]; socket.open(); socket.message(delayed.greeting()); await until(() => checking);
+  socket.close(); barrier.resolve(); await until(() => socket.readyState === 3); await delay(10);
+  assert.equal(socket.sent.length, 0);
+});
+
+test("a duplicate Remote greeting cannot race a pending owner check into disclosing authentication", async t => {
+  const barrier = Promise.withResolvers(); let checks = 0;
+  const f = fixture(t, undefined, { connectionMode: "remote", remoteUrl, portCount: 1, authentication: { token: remoteToken },
+    onRemoteAgent: async () => { checks++; await barrier.promise; } });
+  await f.connection.start(); await until(() => f.sockets.length === 1);
+  const socket = f.sockets[0]; socket.open(); socket.message(f.greeting()); await until(() => checks === 1);
+  socket.message({ ...f.greeting(), agent: { id: "late-agent", profile: "development" } });
+  await until(() => socket.readyState === 3); barrier.resolve(); await delay(10);
+  assert.equal(checks, 1);
+  assert.equal(socket.sent.length, 0);
+});
+
+test("disposing while the Agent owner is being persisted fences its late Ready", async t => {
+  const barrier = Promise.withResolvers();
+  const f = fixture(t, undefined, { onReady: () => barrier.promise });
+  await f.connection.start(); await until(() => f.sockets.length === 1);
+  const socket = f.sockets[0]; socket.open(); socket.message(f.ready());
+  const stopping = f.connection.dispose(); await delay(10); barrier.resolve(); await stopping; await delay(10);
+  assert.equal(f.snapshots(), 0);
+  assert.equal(f.connection.state().connected, false);
+  assert.equal(f.calls.filter(value => value[0] === "bind").length, 0);
+});
+
+test("a second Ready cannot overwrite an in-progress authenticated owner binding", async t => {
+  const barrier = Promise.withResolvers(); let owners = 0;
+  const f = fixture(t, undefined, { onReady: async (_message, isCurrent) => {
+    owners++; await barrier.promise; assert.equal(isCurrent(), false);
+  } });
+  await f.connection.start(); await until(() => f.sockets.length === 1);
+  const socket = f.sockets[0]; socket.open(); socket.message(f.ready());
+  socket.message({ ...f.ready(), agent: { id: "another-agent", profile: "development" } });
+  await until(() => socket.readyState === 3);
+  barrier.resolve(); await delay(10);
+  assert.equal(owners, 1); assert.equal(f.snapshots(), 0);
+  assert.equal(f.calls.filter(value => value[0] === "bind").length, 0);
+});
+
+test("disposing joins a disconnected lease's durable receipt before a new scope may reset its queue", async t => {
+  const f = fixture(t), socket = await online(f);
+  const original = f.chrome.storage.session.set, barrier = Promise.withResolvers(); let writing = false;
+  f.chrome.storage.session.set = async value => {
+    if (value.nexumClosedLeases) { writing = true; await barrier.promise; }
+    await original(value);
+  };
+  socket.close(); await until(() => writing);
+  let disposed = false;
+  const stopping = f.connection.dispose().then(() => { disposed = true; });
+  await delay(10); assert.equal(disposed, false);
+  barrier.resolve(); await stopping;
+  assert.equal(f.values.session.nexumClosedLeases[0].leaseId, "lease");
+  f.values.session.nexumClosedLeases = [];
+  await delay(10);
+  assert.deepEqual(f.values.session.nexumClosedLeases, []);
+});
+
+test("failed lease receipt persistence blocks disposal and an explicit later cleanup can preserve it", async t => {
+  const f = fixture(t), socket = await online(f);
+  const original = f.chrome.storage.session.set; let failWrite = true;
+  f.chrome.storage.session.set = async value => {
+    if (value.nexumClosedLeases && failWrite) throw Error("storage unavailable");
+    await original(value);
+  };
+  socket.close(); await until(() => f.calls.some(value => value[0] === "end"));
+  await assert.rejects(f.connection.dispose(), /storage unavailable/);
+  failWrite = false;
+  await f.connection.dispose();
+  assert.equal(f.values.session.nexumClosedLeases[0].leaseId, "lease");
+});
+
+test("a lease admission yielding across disposal is closed before scope teardown finishes", async t => {
+  const f = fixture(t); await f.connection.start(); await until(() => f.sockets.length === 1);
+  const socket = f.sockets[0]; socket.open(); socket.message(f.ready());
+  await until(() => f.connection.state().connected);
+  const barrier = Promise.withResolvers(); let admitted = false;
+  f.router.openLease = async value => { admitted = true; await barrier.promise; return { leaseId: value.leaseId }; };
+  socket.message(f.lease()); await until(() => admitted);
+  let disposed = false; const stopping = f.connection.dispose().then(() => { disposed = true; });
+  await delay(10); assert.equal(disposed, false);
+  barrier.resolve(); await stopping;
+  assert.equal(socket.sent.filter(value => value.type === "lease_opened").length, 0);
+  assert.equal(f.values.session.nexumClosedLeases[0].leaseId, "lease");
+});
+
+test("the real connection preserves proven pre-input failure and uncertain dispatched writes", async t => {
+  const f = fixture(t);
+  let readonly = true, rejectWrite = false, writes = 0;
+  const tab = { id: 1, active: true, windowId: 10, status: "complete", url: "https://example.test/" };
+  Object.assign(f.chrome, {
+    tabs: { get: async () => tab, query: async () => [tab] },
+    debugger: {
+      onEvent: event(), onDetach: event(),
+      attach: async () => {}, detach: async () => {}, getTargets: async () => [],
+      sendCommand: async (_source, method) => {
+        if (method === "Runtime.evaluate") throw new Error("native response became unavailable");
+        return {};
+      },
+    },
+    scripting: { executeScript: async ({ args }) => {
+      const input = args[0];
+      if (input.command === "writeTarget") return [{ result: readonly
+        ? { ok: false, error: { code: "INVALID_TARGET", message: "Readonly control.", dispatched: false, effect: "none" } }
+        : { ok: true, value: { ref: "exact-ref", documentToken: "document", condition: { kind: "value", value: "typed" } } } }];
+      if (input.command === "fill") {
+        if (rejectWrite)
+          return [{ result: { ok: false, error: { code: "STALE_REF", message: "The original control changed before the setter.", dispatched: false, effect: "none" } } }];
+        writes++;
+        return [{ result: { ok: false, error: { code: "INPUT_UNCONFIRMED", message: "The page rewrote the input.", dispatched: true, effect: "unknown" } } }];
+      }
+      return [{ result: { ok: true, value: null } }];
+    } },
+  });
+  const actual = createBrowserRouter(f.chrome);
+  for (const method of ["start", "bind", "openLease", "endLease", "dispatch", "dispose"])
+    f.router[method] = actual[method].bind(actual);
+  const socket = await online(f);
+  const input = id => ({ ...f.action(id), method: "locator.fill", args: {
+    locator: { target: f.target(), framePath: [], query: { kind: "selector", selector: "#field" } }, value: "typed",
+  } });
+  const result = async id => {
+    await until(() => socket.sent.some(message => message.type === "action_result" && message.actionId === id));
+    return socket.sent.find(message => message.type === "action_result" && message.actionId === id);
+  };
+  socket.message(input("preflight"));
+  const before = await result("preflight");
+  assert.equal(before.code, "INVALID_TARGET");
+  assert.equal(before.dispatched, false);
+  assert.equal(before.effect, "none");
+  assert.equal(writes, 0);
+  readonly = false;
+  rejectWrite = true;
+  socket.message(input("race"));
+  const race = await result("race");
+  assert.equal(race.code, "STALE_REF");
+  assert.equal(race.dispatched, false);
+  assert.equal(race.effect, "none");
+  assert.equal(writes, 0);
+  rejectWrite = false;
+  socket.message(input("mutation"));
+  const after = await result("mutation");
+  assert.equal(after.code, "INPUT_UNCONFIRMED");
+  assert.equal(after.dispatched, true);
+  assert.equal(after.effect, "unknown");
+  assert.equal(writes, 1);
+  socket.message({ ...f.action("raw"), method: "cdp.send", args: { method: "Runtime.evaluate", params: { expression: "1" } } });
+  const raw = await result("raw");
+  assert.equal(raw.dispatched, true);
+  assert.equal(raw.effect, "unknown");
+  assert.equal(writes, 1);
+});
 
 function event() {
   const values = new Set();
@@ -42,6 +290,14 @@ function fixture(
     offlineMs = 60000,
     extensionId = "extension",
     profile = "development",
+    connectionMode = "local",
+    remoteUrl,
+    remoteUrls,
+    lastEndpoint,
+    portCount,
+    authentication,
+    onRemoteAgent,
+    onReady,
   } = {},
 ) {
   const sockets = [],
@@ -153,12 +409,23 @@ function fixture(
     assetRevision,
     pingMs,
     offlineMs,
+    connectionMode,
+    remoteUrl,
+    remoteUrls,
+    lastEndpoint,
+    portCount,
+    authentication,
+    ...(onRemoteAgent ? { onRemoteAgent } : {}),
+    ...(onReady ? { onReady } : {}),
   });
   t.after(() => connection.dispose());
   const ready = () => ({
     v: 1,
     type: "ready",
     profile,
+    agent: { id: "fixture-agent", profile },
+    connectionMode,
+    ...(connectionMode === "remote" ? { credentialId: authentication.token.split(".")[1] } : {}),
     bootId: "boot",
     connectionId: "connection",
     browserId: "browser",
@@ -168,6 +435,8 @@ function fixture(
     assetRevision,
     limits: transportLimits,
   });
+  const greeting = () => ({ v: 1, type: "remote_agent", agent: { id: "fixture-agent", profile },
+    profile, extensionId, extensionVersion: "0.1.0", assetRevision, protocolVersion: 1 });
   const binding = () => ({ v: 1, connectionId: "connection", generation: 1 });
   const target = () => ({
     bootId: "boot",
@@ -205,6 +474,7 @@ function fixture(
     connection,
     router,
     ready,
+    greeting,
     binding,
     target,
     lease,
@@ -512,7 +782,7 @@ test("construction stays cold and the exact profile handshake precedes any atomi
   );
 });
 
-test("packaged plugin CSP permits only the ten ports of its own profile", () => {
+test("packaged plugin CSP retains its ten local ports and permits secure remote WebSockets only", () => {
   const release = JSON.parse(
     readFileSync(new URL("../browser-extension/release-info.json", import.meta.url)),
   );
@@ -530,7 +800,7 @@ test("packaged plugin CSP permits only the ten ports of its own profile", () => 
     );
     assert.equal(
       manifest.content_security_policy.extension_pages,
-      `script-src 'self'; object-src 'self'; connect-src ${Array.from({ length: 10 }, (_, index) => `ws://127.0.0.1:${first + index}`).join(" ")};`,
+      `script-src 'self'; object-src 'self'; connect-src 'self' ${Array.from({ length: 10 }, (_, index) => `ws://127.0.0.1:${first + index}`).join(" ")} ws: wss:;`,
     );
   }
 });
@@ -599,6 +869,7 @@ test("server skips an occupied profile port and rejects an exhausted range", asy
   const first = blocker.address().port;
   const attempted = [];
   const service = new BrowserService({
+    agentId: "fixture-agent",
     profile: "development",
     port: first,
     portEnd: Math.min(first + 9, 65535),
@@ -616,6 +887,7 @@ test("server skips an occupied profile port and rejects an exhausted range", asy
     rmSync(work, { recursive: true, force: true });
   });
   const exhausted = new BrowserService({
+    agentId: "fixture-agent",
     profile: "development",
     port: first,
     work,
@@ -734,6 +1006,7 @@ test("actual service and MV3 heartbeats retain their connection binding and a la
     ),
     extensionId = "a".repeat(32),
     service = new BrowserService({
+      agentId: "fixture-agent",
       work,
       port: 0,
       profile: "development",
@@ -1156,4 +1429,31 @@ test("attachment reception consumes the original action budget and late streams 
   assert.equal(response.code,"TIMEOUT");assert.equal(response.dispatched,false);
   assert.ok(!f.calls.some(v=>v[0]==="dispatch"&&v[1].actionId===late.action.actionId));
   assert.equal(socket.readyState,1);
+});
+
+test('Remote multi-address discovery prefers only an approved last endpoint and never authenticates the wrong pinned Agent', async t => {
+  const urls=['ws://10.0.0.2:29130/nexum-browser/remote/v1','ws://10.0.0.3:29130/nexum-browser/remote/v1'];
+  const preferred='ws://10.0.0.3:29131/nexum-browser/remote/v1';
+  let confirmedEndpoint;
+  const f=fixture(t,undefined,{connectionMode:'remote',remoteUrls:urls,lastEndpoint:preferred,portCount:2,authentication:{token:remoteToken},
+    onRemoteAgent:async message=>{if(message.agent.id!=='fixture-agent')throw new BrowserActionError('PROFILE_CONFLICT','Another Agent');},
+    onReady:async(_message,_current,endpoint)=>{confirmedEndpoint=endpoint;}});
+  await f.connection.start();await until(()=>f.sockets.length===1);
+  assert.equal(f.sockets[0].url,preferred);
+  const wrong=f.sockets[0];wrong.open();wrong.message({...f.greeting(),agent:{id:'wrong-agent',profile:'development'}});
+  await until(()=>f.sockets.length===2);assert.equal(wrong.sent.length,0);
+  f.sockets[1].close();await until(()=>f.sockets.length===3);
+  f.sockets[2].close();await until(()=>f.sockets.length===4);
+  assert.deepEqual(f.sockets.map(socket=>socket.url),[preferred,urls[0],'ws://10.0.0.2:29131/nexum-browser/remote/v1',urls[1]]);
+  const accepted=f.sockets[3];accepted.open();assert.equal(accepted.sent.length,0);
+  accepted.message(f.greeting());await until(()=>accepted.sent.length===1);
+  accepted.message(f.ready());await until(()=>f.connection.state().connected);
+  assert.equal(confirmedEndpoint,urls[1]);assert.equal(f.connection.state().endpoint,urls[1]);
+  assert.ok(f.sockets.every(socket=>!socket.url.includes('127.0.0.1')));
+});
+
+test('a stale last endpoint outside the configured address ranges cannot redirect a fresh Worker',async t=>{
+  const f=fixture(t,undefined,{connectionMode:'remote',remoteUrls:[remoteUrl],lastEndpoint:'ws://unrelated.example:29130/nexum-browser/remote/v1',portCount:1,authentication:{token:remoteToken}});
+  await f.connection.start();await until(()=>f.sockets.length===1);
+  assert.equal(f.sockets[0].url,remoteUrl);
 });

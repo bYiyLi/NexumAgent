@@ -1,6 +1,6 @@
 # Nexum Android
 
-`@nexum-hub/android` 提供 Nexum 自有 Android 设备控制客户端和可选受管扩展，运行于 Node.js 24.22.1。Phase 56 仍在开发中，各项支持状态由当前方法目录、设备 capabilities 和对应验收记录共同确认。
+`@nexum-hub/android` 提供 Nexum 自有 Android 设备控制客户端和可选受管扩展，运行于 Node.js 24.22.1。开发已于 2026-12-03 按用户决定搁置，现有代码保留。当前快照含未完成接线和未通过完整验收的草稿，不作为可发布版本；各项历史验证仍以对应受检提交和设备证据为准。
 
 控制层使用 TypeScript ADB Driver 和自有 Android 应用 **Nexum Link**（Kotlin Companion）。ADB Direct 返回 UIAutomator Tree，Nexum Link 返回自身 AccessibilityService Tree，观察结果通过 `coverage.source` 标明来源。动作执行遵循 Observe → Act → Verify，按新的观察结果核对业务状态。
 

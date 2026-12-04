@@ -105,7 +105,7 @@ export async function inspectInstallation(work: unknown, expectedProfile?: unkno
     requireEvidence(files.every(name => typeof name === "string" &&
       /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) && !name.endsWith(".") &&
       !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) &&
-      name !== "nexum-installation.json"), "unsafe_asset_path");
+      name !== "nexum-installation.json" && name !== "nexum-agent-bootstrap.json"), "unsafe_asset_path");
     requireEvidence(files.includes("manifest.json") && files.includes("profile.js") &&
       files.includes("worker.js"), "asset_missing");
 

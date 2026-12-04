@@ -10,7 +10,7 @@ import type {
   JsonObject,
   ManagedResource,
 } from "@nexum-hub/sdk";
-import { MobileError } from "../core/errors.js";
+import { MobileError, assertActive, callSignal } from "../core/errors.js";
 import type { MobileCallContext, MobileSession } from "../core/types.js";
 import type {
   CompanionEventBatch,
@@ -221,6 +221,39 @@ type Commit =
 export type AndroidEventSourceState =
   "active" | "paused" | "unavailable" | "closed";
 
+/** Internal Android-domain observers. Each observer owns its own current publisher authority. */
+export interface AndroidEventSinkTools {
+  readonly observedThroughSequence: number;
+  confirmLease(): Promise<void>;
+}
+export interface AndroidEventSink {
+  inputCheckpoint(): Promise<number>;
+  observe(event: ExtensionEvent, tools: AndroidEventSinkTools): Promise<void>;
+  gap(
+    throughSequence: number,
+    reason: EventGap["reason"],
+    tools: AndroidEventSinkTools,
+  ): Promise<void>;
+  caughtUp(
+    throughSequence: number,
+    tools: AndroidEventSinkTools,
+  ): Promise<void>;
+  rawClosed?(): Promise<void>;
+}
+export interface AndroidEventSinkReservation {
+  readonly inputSourceId: string;
+  /** Latest actual Native observation, not an atomic device-wide activation time. */
+  readonly observedThroughSequence: number;
+  readonly nativeAckThroughSequence: number;
+  attach(sink: AndroidEventSink): Promise<void>;
+  release(): Promise<void>;
+}
+interface SinkEntry {
+  readonly id: symbol;
+  active: boolean;
+  sink?: AndroidEventSink;
+}
+
 /** A cold, call-owned resource until the existing Core handoff commits. */
 export class AndroidEventPump implements ManagedResource {
   readonly #closure = Promise.withResolvers<void>();
@@ -244,6 +277,9 @@ export class AndroidEventPump implements ManagedResource {
   #report?: (details: JsonObject) => void;
   #state: AndroidEventSourceState = "unavailable";
   #lastErrorCode?: string;
+  readonly #sinks = new Map<symbol, SinkEntry>();
+  #sinkRevision = 0;
+  #ackBoundary: Promise<void> = Promise.resolve();
 
   constructor(
     readonly session: MobileSession & CompanionEventSession,
@@ -279,6 +315,223 @@ export class AndroidEventPump implements ManagedResource {
 
   get sourceId(): string | undefined {
     return this.#publisher?.sourceId;
+  }
+
+  /** Reserve before creating a derived producer so an in-flight ACK cannot cross its activation. */
+  async reserveSink(
+    context?: MobileCallContext,
+  ): Promise<AndroidEventSinkReservation> {
+    return this.#atAckBoundary(() => {
+      this.#controller.signal.throwIfAborted();
+      const inputSourceId = this.sourceId;
+      if (!inputSourceId || !this.#lease)
+        throw new MobileError(
+          "MOBILE_EVENT_SOURCE_UNAVAILABLE",
+          "Start the actual Native event source before reserving a derived producer.",
+        );
+      if (this.#sinks.size >= 8)
+        throw new MobileError(
+          "MOBILE_OUTPUT_LIMIT",
+          "The Native event source supports at most eight derived producers.",
+        );
+      const entry: SinkEntry = {
+        id: Symbol("android-event-sink"),
+        active: true,
+      };
+      this.#sinks.set(entry.id, entry);
+      this.#sinkRevision++;
+      return Object.freeze({
+        inputSourceId,
+        observedThroughSequence: this.#producedThrough,
+        nativeAckThroughSequence: this.#nativeAckThrough,
+        attach: (sink: AndroidEventSink) =>
+          this.#atAckBoundary(() => {
+            this.#controller.signal.throwIfAborted();
+            if (
+              !entry.active ||
+              entry.sink ||
+              !sink ||
+              ["inputCheckpoint", "observe", "gap", "caughtUp"].some(
+                (name) =>
+                  typeof sink[name as keyof AndroidEventSink] !== "function",
+              )
+            )
+              throw new MobileError(
+                "MOBILE_EVENT_SOURCE_UNAVAILABLE",
+                "The derived producer reservation is not available.",
+              );
+            entry.sink = sink;
+            this.#sinkRevision++;
+          }),
+        release: () => this.#releaseSink(entry),
+      });
+    }, context);
+  }
+
+  /** Only the short Native ACK call and reservation mutations share this boundary. */
+  async #atAckBoundary<T>(
+    task: () => T | Promise<T>,
+    context?: MobileCallContext,
+  ): Promise<T> {
+    assertActive(context);
+    const previous = this.#ackBoundary;
+    const turn = Promise.withResolvers<void>();
+    this.#ackBoundary = previous.then(
+      () => turn.promise,
+      () => turn.promise,
+    );
+    const signal = callSignal(context);
+    let onAbort: (() => void) | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        onAbort = () => {
+          try {
+            assertActive({ ...context, signal });
+          } catch (error) {
+            reject(error);
+          }
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        void previous.then(resolve, resolve);
+        if (signal.aborted) onAbort();
+      });
+      assertActive(context);
+      return await task();
+    } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+      turn.resolve();
+    }
+  }
+  #releaseSink(entry: SinkEntry): Promise<void> {
+    return this.#atAckBoundary(() => {
+      if (!entry.active) return;
+      entry.active = false;
+      this.#sinks.delete(entry.id);
+      this.#sinkRevision++;
+    });
+  }
+  #sinkTools(onLeaseFailure: (error: unknown) => void): AndroidEventSinkTools {
+    const pump = this;
+    return Object.freeze({
+      get observedThroughSequence() {
+        return pump.#producedThrough;
+      },
+      confirmLease: async () => {
+        try {
+          await this.#checkpoint();
+        } catch (error) {
+          onLeaseFailure(error);
+          throw error;
+        }
+      },
+    });
+  }
+  #derivationPaused(cause?: unknown): MobileError {
+    return new MobileError(
+      "MOBILE_TRIGGER_DERIVATION_PAUSED",
+      "A derived producer has not durably confirmed the Native prefix.",
+      { effect: "unknown", cause },
+    );
+  }
+  async #withSink<T>(
+    entry: SinkEntry,
+    task: (sink: AndroidEventSink, tools: AndroidEventSinkTools) => Promise<T>,
+  ): Promise<{ value: T } | undefined> {
+    if (!entry.active || !entry.sink) return undefined;
+    // Raw source authority/lease failures keep their own semantics; a derived
+    // observer must not disguise them as its temporary journal backpressure.
+    await this.#checkpoint();
+    const rawFailure: { failed: boolean; error?: unknown } = { failed: false };
+    try {
+      const value = await task(
+        entry.sink,
+        this.#sinkTools((error) => {
+          rawFailure.failed = true;
+          rawFailure.error = error;
+        }),
+      );
+      if (rawFailure.failed) throw rawFailure.error;
+      return entry.active ? { value } : undefined;
+    } catch (error) {
+      if (rawFailure.failed) throw rawFailure.error;
+      if (codeOf(error) === "MOBILE_TRIGGER_SOURCE_RETIRED") {
+        await this.#releaseSink(entry);
+        return undefined;
+      }
+      if (this.#controller.signal.aborted) throw error;
+      throw this.#derivationPaused(error);
+    }
+  }
+  async #sinkCheckpoint(entry: SinkEntry): Promise<number | undefined> {
+    const result = await this.#withSink(entry, (sink) =>
+      sink.inputCheckpoint(),
+    );
+    if (!result) return undefined;
+    if (
+      !Number.isSafeInteger(result.value) ||
+      result.value < 0 ||
+      result.value > this.#producedThrough
+    )
+      throw this.#derivationPaused();
+    return result.value;
+  }
+  async #pollSince(): Promise<number> {
+    let since = this.#acceptedThrough;
+    for (const entry of [...this.#sinks.values()]) {
+      const checkpoint = await this.#sinkCheckpoint(entry);
+      if (checkpoint !== undefined) since = Math.min(since, checkpoint);
+    }
+    return since;
+  }
+  async #reconcileSinks(
+    position: CompanionEventLease | CompanionEventBatch,
+  ): Promise<void> {
+    for (const entry of [...this.#sinks.values()]) {
+      let checkpoint = await this.#sinkCheckpoint(entry);
+      if (checkpoint === undefined) continue;
+      if (checkpoint < position.ackedSequence) {
+        await this.#withSink(entry, (sink, tools) =>
+          sink.gap(position.ackedSequence, "upstream_already_consumed", tools),
+        );
+        checkpoint = await this.#sinkCheckpoint(entry);
+      }
+      if (
+        checkpoint !== undefined &&
+        checkpoint < position.droppedBeforeSequence
+      )
+        await this.#withSink(entry, (sink, tools) =>
+          sink.gap(
+            position.droppedBeforeSequence,
+            position.droppedReason,
+            tools,
+          ),
+        );
+    }
+  }
+  async #observeSinks(event: ExtensionEvent): Promise<void> {
+    for (const entry of [...this.#sinks.values()]) {
+      const checkpoint = await this.#sinkCheckpoint(entry);
+      if (checkpoint !== undefined && event.sequence > checkpoint)
+        await this.#withSink(entry, (sink, tools) =>
+          sink.observe(structuredClone(event), tools),
+        );
+    }
+  }
+  async #sinksReadyForAck(): Promise<number | undefined> {
+    const revision = this.#sinkRevision;
+    for (const entry of [...this.#sinks.values()]) {
+      if (!entry.sink) return undefined;
+      const checkpoint = await this.#sinkCheckpoint(entry);
+      if (checkpoint === undefined) continue;
+      if (checkpoint < this.#acceptedThrough) return undefined;
+      await this.#withSink(entry, (sink, tools) =>
+        sink.caughtUp(this.#producedThrough, tools),
+      );
+      const confirmed = await this.#sinkCheckpoint(entry);
+      if (confirmed !== undefined && confirmed < this.#acceptedThrough)
+        return undefined;
+    }
+    return revision === this.#sinkRevision ? revision : undefined;
   }
   status(): JsonObject {
     return {
@@ -451,40 +704,64 @@ export class AndroidEventPump implements ManagedResource {
       protocolFailure();
     await this.#gap(position.ackedSequence, "upstream_already_consumed");
     await this.#gap(position.droppedBeforeSequence, position.droppedReason);
-    if (position.ackedSequence < this.#acceptedThrough) await this.#ack();
+    if (
+      this.#sinks.size === 0 &&
+      position.ackedSequence < this.#acceptedThrough
+    )
+      await this.#ack();
   }
   async #ack(): Promise<void> {
-    if (this.#nativeAckThrough >= this.#acceptedThrough) return;
-    await this.#checkpoint();
-    if (this.#nativeAckThrough >= this.#acceptedThrough) return;
-    const lease = this.#lease!;
-    const result = await this.session.acknowledgeEventLease(
-      {
-        streamId: this.identity.streamId,
-        leaseId: lease.leaseId,
-        sequence: this.#acceptedThrough,
-      },
-      this.#context(),
-    );
     if (
-      result.streamId !== this.identity.streamId ||
-      result.ackedSequence !== this.#acceptedThrough
+      this.#sinks.size === 0 &&
+      this.#nativeAckThrough >= this.#acceptedThrough
     )
-      protocolFailure();
-    this.#nativeAckThrough = result.ackedSequence;
-    this.#controller.signal.throwIfAborted();
+      return;
+    await this.#checkpoint();
+    const sinkRevision = await this.#sinksReadyForAck();
+    if (
+      sinkRevision === undefined ||
+      this.#nativeAckThrough >= this.#acceptedThrough
+    )
+      return;
+    await this.#atAckBoundary(async () => {
+      if (
+        sinkRevision !== this.#sinkRevision ||
+        [...this.#sinks.values()].some((entry) => !entry.sink)
+      )
+        return;
+      if (this.#nativeAckThrough >= this.#acceptedThrough) return;
+      this.#controller.signal.throwIfAborted();
+      const lease = this.#lease!;
+      const through = this.#acceptedThrough;
+      const result = await this.session.acknowledgeEventLease(
+        {
+          streamId: this.identity.streamId,
+          leaseId: lease.leaseId,
+          sequence: through,
+        },
+        this.#context(),
+      );
+      if (
+        result.streamId !== this.identity.streamId ||
+        result.ackedSequence !== through
+      )
+        protocolFailure();
+      this.#nativeAckThrough = result.ackedSequence;
+      this.#controller.signal.throwIfAborted();
+    }, this.#context());
   }
   async #read(): Promise<void> {
     // Preserve the original operation across an unknown commit; a newer Native floor must not widen its gap retry.
     await this.#retryCommit();
     await this.#renewIfNeeded();
+    const sinceSequence = await this.#pollSince();
     const lease = this.#lease!;
     const started = this.now();
     const batch = await this.session.pollEventLease(
       {
         streamId: this.identity.streamId,
         leaseId: lease.leaseId,
-        sinceSequence: this.#acceptedThrough,
+        sinceSequence,
       },
       this.#context(),
     );
@@ -492,28 +769,26 @@ export class AndroidEventPump implements ManagedResource {
     // Publish the observed upstream high-water mark before importing its backlog.
     await this.#checkpoint();
     await this.#reconcile(batch);
+    await this.#reconcileSinks(batch);
     for (const event of batch.events) {
-      if (event.sequence <= this.#acceptedThrough) continue;
-      if (
-        event.sequence !== this.#acceptedThrough + 1 ||
-        !Object.hasOwn(androidEventTypes, event.type)
-      )
-        protocolFailure();
-      await this.#commit({
-        kind: "event",
-        through: event.sequence,
-        input: {
-          eventId: event.eventId,
-          sequence: event.sequence,
-          type: event.type,
-          occurredAt: event.occurredAt,
-          data: structuredClone(event.payload) as JsonObject,
-        },
-      });
+      if (!Object.hasOwn(androidEventTypes, event.type)) protocolFailure();
+      const input: ExtensionEvent = {
+        eventId: event.eventId,
+        sequence: event.sequence,
+        type: event.type,
+        occurredAt: event.occurredAt,
+        data: structuredClone(event.payload) as JsonObject,
+      };
+      if (event.sequence > this.#acceptedThrough) {
+        if (event.sequence !== this.#acceptedThrough + 1) protocolFailure();
+        await this.#commit({ kind: "event", through: event.sequence, input });
+      }
+      await this.#observeSinks(input);
     }
     if (this.#acceptedThrough !== batch.nextSequence) protocolFailure();
     await this.#checkpoint();
-    if (this.#nativeAckThrough < this.#acceptedThrough) await this.#ack();
+    if (this.#sinks.size > 0 || this.#nativeAckThrough < this.#acceptedThrough)
+      await this.#ack();
   }
   async #run(): Promise<void> {
     let waitMs = 0;
@@ -533,7 +808,9 @@ export class AndroidEventPump implements ManagedResource {
         if (this.#controller.signal.aborted) return;
         const code = codeOf(error);
         const temporary =
-          code === "event_queue_full" || code === "event_source_unavailable";
+          code === "event_queue_full" ||
+          code === "event_source_unavailable" ||
+          code === "MOBILE_TRIGGER_DERIVATION_PAUSED";
         unknownFailures = temporary ? 0 : unknownFailures + 1;
         if (
           permanentEventFailures.has(code) ||
@@ -565,11 +842,23 @@ export class AndroidEventPump implements ManagedResource {
   }
   async #stop(): Promise<void> {
     this.#controller.abort();
+    // Each derived producer remains an independently registered Core resource.
+    // Notify it before joining the current loop so its own cancellation can settle an in-flight hook.
+    const sinks = [...this.#sinks.values()];
+    const sinkClosures = Promise.allSettled(
+      sinks.map(async (entry) => {
+        await entry.sink?.rawClosed?.();
+        await this.#releaseSink(entry);
+      }),
+    );
     const diagnostic = () =>
       this.#lastErrorCode ? { code: this.#lastErrorCode } : undefined;
     this.#setState("unavailable", diagnostic(), true);
     await this.#starting?.catch(() => {});
     await this.#loop?.catch(() => {});
+    await sinkClosures;
+    for (const entry of [...this.#sinks.values()])
+      await this.#releaseSink(entry);
     try {
       if (this.#claimAttempted && !this.session.eventSourceClosed) {
         // Capability cleanup only: it cannot poll or ACK, and never retains a revoked business authorization.

@@ -181,6 +181,13 @@ const screenshot = optionalObject({
   maxEdgePx: { type: "integer", minimum: 1 },
 });
 const axState = optionalObject({ disableDiffing: bool });
+const observationFilters = {
+  interactiveOnly: bool,
+  compact: bool,
+  maxDepth: { type: "integer", minimum: 0, maximum: 64 },
+  maxBytes: { type: "integer", minimum: 1, maximum: 16 * 1024 * 1024 },
+  scope: { type: "string", minLength: 1, maxLength: 8192 },
+};
 const axPoint = { anyOf: [integer, point] };
 const axIndex = { anyOf: [{ type: "null" }, integer] };
 const duration = { type: "number", minimum: 0, maximum: 30 };
@@ -265,6 +272,13 @@ const verifiedClick = optionalObject({
   ...(click.properties as Record<string, Schema>),
   expect: waitCondition,
 });
+const valuePostcondition = object({ kind: { const: "value" }, value: string }, ["kind", "value"]);
+const checkedPostcondition = object({ kind: { const: "checked" }, checked: bool }, ["kind", "checked"]);
+const selectedPostcondition = object({ kind: { const: "selected" }, values: array(string) }, ["kind", "values"]);
+const verifiedWrite = (elementCondition: Schema) => optionalObject({
+  timeoutMs: timeout,
+  expect: { anyOf: [waitCondition, elementCondition] },
+});
 const cdpTarget = {
   anyOf: [
     object({ sessionId: id }, ["sessionId"]),
@@ -316,6 +330,37 @@ route("browsers.list");
 route("browsers.get", { id }, ["id"]);
 route("browsers.getDefault");
 route("browsers.getForUrl", { url: string }, ["url"]);
+const remoteCredentialId = { type: "string", pattern: "^[0-9a-f]{32}$", minLength: 32, maxLength: 32 };
+const remoteIdentifier = { ...id, pattern: "^[^\\u0000\\r\\n]+$" };
+const remotePublicUrl = { type: "string", minLength: 1, maxLength: 2048 };
+const remoteEndpoints = { type: "array", items: { ...remotePublicUrl, pattern: "^[wW][sS][sS]?://" }, minItems: 1, maxItems: 16 };
+route("remote.status");
+routes.push({
+  path: "remote.configure",
+  inputSchema: {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    ...object({ enabled: bool, publicUrl: remotePublicUrl,
+      endpoints: remoteEndpoints,
+      port: { type: "integer", minimum: 1024, maximum: 65535 },
+      portCount: { type: "integer", minimum: 1, maximum: 10 } }, ["enabled"]),
+    if: { properties: { enabled: { const: true } }, required: ["enabled"] },
+    then: { anyOf: [
+      { properties: { publicUrl: remotePublicUrl }, required: ["publicUrl"] },
+      { properties: { endpoints: remoteEndpoints }, required: ["endpoints"] },
+    ] },
+    not: { properties: { publicUrl: remotePublicUrl, endpoints: remoteEndpoints }, required: ["publicUrl", "endpoints"] },
+  },
+});
+route("remote.credentials.register", {
+  id: remoteCredentialId,
+  verifier: { type: "string", pattern: "^[0-9a-f]{64}$", minLength: 64, maxLength: 64 },
+  browserProfileId: remoteIdentifier,
+  label: { type: "string", minLength: 1, maxLength: 128 },
+  externalEnvironmentId: remoteIdentifier,
+}, ["id", "verifier", "browserProfileId"]);
+route("remote.credentials.list");
+route("remote.credentials.revoke", { id: remoteCredentialId }, ["id"]);
+route("remote.installation.reset");
 browser("browsers.nameSession", { name: string }, ["name"]);
 browser("browsers.history", {
   options: optionalObject({
@@ -409,19 +454,19 @@ tab("tab.requestUserTakeover", {
 tab("tab.screenshot", { options: screenshot });
 tab("tab.snapshot", {
   options: optionalObject({
-    maxBytes: { type: "integer", minimum: 1 },
+    ...observationFilters,
     root: id,
     frame: string,
   }),
 });
-tab("tab.click", { ref: id, options: click }, ["ref"]);
-tab("tab.fill", { ref: id, text: string, options: timed }, ["ref", "text"]);
+tab("tab.click", { ref: id, options: verifiedClick }, ["ref"]);
+tab("tab.fill", { ref: id, text: string, options: verifiedWrite(valuePostcondition) }, ["ref", "text"]);
 tab(
   "tab.press",
   { key: string, options: optionalObject({ timeoutMs: timeout, modifiers }) },
   ["key"],
 );
-tab("tab.selectOption", { ref: id, values: selections }, ["ref", "values"]);
+tab("tab.selectOption", { ref: id, values: selections, options: verifiedWrite(selectedPostcondition) }, ["ref", "values"]);
 tab(
   "tab.scroll",
   {
@@ -512,8 +557,8 @@ for (const name of ["get", "write"])
     options: axState,
   });
 tab("ax.snapshot", { options: axState });
-tab("tab.semanticSnapshot", { screenshot: bool });
-tab("tab.writeObservation", { screenshot: bool });
+tab("tab.semanticSnapshot", { ...observationFilters, screenshot: bool, annotate: bool, diff: bool });
+tab("tab.writeObservation", { ...observationFilters, screenshot: bool, annotate: bool, diff: bool });
 tab(
   "ax.paste",
   {
@@ -672,11 +717,11 @@ for (const name of ["snapshot", "click", "fill", "waitFor"]) {
   const required = ["framePath"];
   if (name === "snapshot")
     fields.options = optionalObject({
-      maxBytes: { type: "integer", minimum: 1 },
+      ...observationFilters,
     });
   if (name === "click" || name === "fill") {
     fields.ref = id;
-    fields.options = timed;
+    fields.options = name === "click" ? verifiedClick : verifiedWrite(valuePostcondition);
     required.push("ref");
   }
   if (name === "fill") {
@@ -732,6 +777,8 @@ for (const name of [
     fields.options = timed;
   if (name === "click" || name === "dblclick")
     fields.options = verifiedClick;
+  if (name === "fill") fields.options = verifiedWrite(valuePostcondition);
+  if (name === "check" || name === "uncheck") fields.options = verifiedWrite(checkedPostcondition);
   if (["fill", "press", "pressSequentially", "type"].includes(name)) {
     fields.value = string;
     required.push("value");
@@ -750,12 +797,12 @@ for (const name of [
   }
   if (name === "selectOption") {
     fields.value = selections;
-    fields.options = timed;
+    fields.options = verifiedWrite(selectedPostcondition);
     required.push("value");
   }
   if (name === "setChecked") {
     fields.checked = bool;
-    fields.options = timed;
+    fields.options = verifiedWrite(checkedPostcondition);
     required.push("checked");
   }
   if (name === "waitFor") {
@@ -1035,6 +1082,117 @@ tab("cdp.readEvents", {
     timeoutMs: timeout,
   }),
 });
+
+// Phase 55 diagnostics use explicit typed routes and current-Tab ownership.
+const diagnosticCursor = { type: "string", minLength: 1, maxLength: 2048 };
+const networkText = { type: "string", minLength: 1, maxLength: 2048 };
+const networkHeaders = {
+  type: "object",
+  maxProperties: 100,
+  propertyNames: { type: "string", minLength: 1, maxLength: 256 },
+  additionalProperties: { type: "string", maxLength: 4096 },
+};
+tab("network.requests", {
+  options: optionalObject({
+    cursor: diagnosticCursor,
+    limit: { type: "integer", minimum: 1, maximum: 100 },
+    url: networkText,
+    method: id,
+    resourceType: id,
+  }),
+});
+tab("network.request", {
+  id,
+  options: optionalObject({
+    requestBody: bool,
+    responseBody: bool,
+    maxBytes: { type: "integer", minimum: 1, maximum: 262144 },
+  }),
+}, ["id"]);
+tab("network.route", {
+  matcher: object({ urlPattern: networkText, method: id, resourceType: id }, ["urlPattern"]),
+  action: {
+    anyOf: [
+      object({ type: { const: "abort" }, reason: enumOf("Failed", "Aborted", "TimedOut", "AccessDenied", "BlockedByClient") }, ["type"]),
+      object({
+        type: { const: "fulfill" },
+        status: { type: "integer", minimum: 200, maximum: 599 },
+        headers: networkHeaders,
+        body: { type: "string", maxLength: 262144 },
+      }, ["type", "status"]),
+    ],
+  },
+}, ["matcher", "action"]);
+tab("network.unroute", { id }, ["id"]);
+tab("network.har.start", {
+  options: optionalObject({
+    maxEntries: { type: "integer", minimum: 1, maximum: 1000 },
+    maxBytes: { type: "integer", minimum: 1024, maximum: 4194304 },
+    maxDurationMs: { type: "integer", minimum: 100, maximum: 120000 },
+  }),
+});
+tab("network.har.stop");
+const storageRead = {
+  origin: networkText,
+  cursor: diagnosticCursor,
+  limit: { type: "integer", minimum: 1, maximum: 500 },
+  maxBytes: { type: "integer", minimum: 512, maximum: 262144 },
+};
+for (const operation of ["keys", "entries"])
+  tab(`storage.${operation}`, {
+    area: enumOf("local", "session"),
+    options: optionalObject(storageRead),
+  }, ["area"]);
+tab("storage.get", {
+  area: enumOf("local", "session"),
+  key: { type: "string", maxLength: 4096, pattern: "^[^\\u0000]*$" },
+  options: optionalObject({ origin: networkText, maxBytes: storageRead.maxBytes }),
+}, ["area", "key"]);
+tab("cookies.list", { options: optionalObject(storageRead) });
+const diagnosticRead = {
+  cursor: diagnosticCursor,
+  limit: { type: "integer", minimum: 1, maximum: 200 },
+  includeText: bool,
+};
+tab("diagnostics.console", {
+  options: optionalObject({ ...diagnosticRead, levels: array(enumOf("log", "debug", "info", "warn", "error"), 5) }),
+});
+tab("diagnostics.errors", { options: optionalObject(diagnosticRead) });
+tab("diagnostics.trace.start", {
+  options: optionalObject({
+    maxDurationMs: { type: "integer", minimum: 100, maximum: 30000 },
+    maxEvents: { type: "integer", minimum: 1, maximum: 5000 },
+    maxBytes: { type: "integer", minimum: 1024, maximum: 1048576 },
+  }),
+});
+tab("diagnostics.trace.stop");
+tab("visual.capture", { options: optionalObject({ maxEdgePx: { type: "integer", minimum: 1, maximum: 16384 } }) });
+tab("visual.diff", {
+  id,
+  options: optionalObject({ image: bool, threshold: { type: "integer", minimum: 0, maximum: 255 } }),
+}, ["id"]);
+tab("visual.recording.start", {
+  options: optionalObject({
+    durationMs: { type: "integer", minimum: 100, maximum: 30000 },
+    frameRate: { type: "integer", minimum: 1, maximum: 30 },
+    maxWidth: { type: "integer", minimum: 1, maximum: 1920 },
+    maxHeight: { type: "integer", minimum: 1, maximum: 1080 },
+    maxBytes: { type: "integer", minimum: 1024, maximum: 33554432 },
+  }),
+});
+tab("visual.recording.stop", { id }, ["id"]);
+tab("performance.timing", { options: optionalObject({
+  limit: { type: "integer", minimum: 1, maximum: 500 },
+  maxBytes: { type: "integer", minimum: 4096, maximum: 1048576 },
+}) });
+tab("performance.metrics");
+tab("audit.accessibility", { options: optionalObject({
+  framePath: array({ type: "string", minLength: 1, maxLength: 8192 }, 8),
+  runOnly: { ...array(enumOf("wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "wcag2aaa", "best-practice"), 7), minItems: 1 },
+  maxNodes: { type: "integer", minimum: 1, maximum: 1000 },
+  maxBytes: { type: "integer", minimum: 1024, maximum: 1048576 },
+  timeoutMs: { type: "number", exclusiveMinimum: 0 },
+}) });
 function freeze<T>(value: T): T {
   if (value && typeof value === "object") {
     for (const child of Object.values(value)) freeze(child);

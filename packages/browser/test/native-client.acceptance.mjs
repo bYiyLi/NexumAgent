@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
-import { nativeFixture, select } from "./helpers/native.mjs";
+import { nativeFixture, select, nativeConfig } from "./helpers/native.mjs";
 
 test(
   "native confirm acceptance and prompt dismissal preserve real values and consumed identities",
@@ -83,12 +83,12 @@ test(
       }),
     );
     const child = spawn(
-      process.env.NEXUM_BROWSER_NATIVE_BINARY,
+      nativeConfig.binary,
       [
         `--user-data-dir=${secondProfile}`,
         `--load-extension=${extension}`,
         `--disable-extensions-except=${extension}`,
-        ...(process.env.NEXUM_BROWSER_NATIVE_HEADFUL === "1"
+        ...(nativeConfig.headful
           ? []
           : ["--headless=new"]),
         "--no-first-run",
@@ -176,10 +176,11 @@ test(
       );
       const independent = await f.run(
         target +
-          `await tab.playwright.getByLabel('Keyboard field',{exact:true}).fill('profile two');return {value:await tab.playwright.getByTestId('keyboard-value').innerText()};`,
+          `await tab.playwright.getByLabel('Keyboard field',{exact:true}).fill('profile two');return {tabId:tab.id,value:await tab.playwright.getByTestId('keyboard-value').innerText()};`,
         { browserId: second.peer.id, tabId: secondTab.id },
       );
       assert.equal(independent.result.data.value, "profile two");
+      assert.equal(independent.result.data.tabId, secondTab.id);
       const conflict = await f.run(
         target +
           `let code=null;try{await tab.playwright.getByLabel('Keyboard field',{exact:true}).fill('must not replace');}catch(error){code=error.code;}return {code};`,
@@ -614,12 +615,21 @@ test(
   "native registered Locator state/metadata and held all() refs remain accurate through actual keyboard and DOM mutations",
   { timeout: 120000 },
   async (t) => {
-    const f = await nativeFixture(t, { html });
+    const f = await nativeFixture(t, { html: html.replace("</body>", `<script>
+      const keyboardEvidenceInput=document.querySelector('#keyboard');
+      const nativeKeyboardEvidence=globalThis.__nativeKeyboardEvidence=[];
+      for(const type of ['beforeinput','input','keydown','keyup','selectionchange'])document.addEventListener(type,event=>{
+        if(type==='selectionchange'?document.activeElement!==keyboardEvidenceInput:event.target!==keyboardEvidenceInput)return;
+        const bounded=value=>typeof value==='string'?value.slice(0,32):null;
+        nativeKeyboardEvidence.push({type,trusted:event.isTrusted,key:bounded(event.key),code:bounded(event.code),inputType:bounded(event.inputType),selectionStart:keyboardEvidenceInput.selectionStart,selectionEnd:keyboardEvidenceInput.selectionEnd,value:keyboardEvidenceInput.value.slice(0,64)});
+        if(nativeKeyboardEvidence.length>256)nativeKeyboardEvidence.shift();
+      },true);
+    </script></body>`) });
     const result = await f.run(
       select +
         `
  const pw=tab.playwright,input=pw.getByLabel("Keyboard field",{exact:true});await input.fill("start");await input.press("End");await input.pressSequentially(" words");await input.type(" plus");
- const typed=await pw.getByTestId("keyboard-value").innerText();await input.press("ControlOrMeta+A");await input.press("Backspace");await input.pressSequentially("Native final");const final=await pw.getByTestId("keyboard-value").innerText();
+ const typed=await pw.getByTestId("keyboard-value").innerText();const nativeKeyboardEvidence=await pw.evaluate("() => globalThis.__nativeKeyboardEvidence");await input.press("ControlOrMeta+A");await input.press("Backspace");await input.pressSequentially("Native final");const final=await pw.getByTestId("keyboard-value").innerText();
  const items=pw.locator("#items li"),held=await items.all(),initial=await items.allTextContents();
  const facts={count:await items.count(),first:await items.first().innerText(),last:await items.last().textContent(),middle:await items.nth(1).innerText(),filtered:await items.filter({hasText:/Item Beta/}).count(),and:await items.and(pw.getByText("Item Alpha",{exact:true})).count(),or:await pw.getByTestId("item-alpha").or(items.last()).count(),attribute:await items.first().getAttribute("data-kind"),missing:await items.first().getAttribute("data-absent"),placeholder:await pw.getByPlaceholder("Type native input").getAttribute("placeholder")};
  const checked=async()=>{const snapshot=await tab.snapshot(),nodes=[];const visit=node=>{nodes.push(node);for(const child of node.children??[])visit(child);};visit(snapshot.root);return nodes.find(node=>node.role==="checkbox"&&node.name==="Native checkbox")?.checked;};
@@ -629,11 +639,13 @@ test(
  await pw.getByRole("button",{name:"Reverse items",exact:true}).click();const reordered=await items.allTextContents(),fixed=await Promise.all(held.map(item=>item.innerText()));
  await pw.getByRole("button",{name:"Remove Alpha",exact:true}).click();await pw.getByTestId("item-alpha").waitFor({state:"detached"});let stale;try{await held[0].innerText();}catch(error){stale=error.code;}
  await pw.locator("#hidden").waitFor({state:"hidden"});
- return {typed,final,initial,facts,on,off,again,options,reordered,fixed,stale,disabled:await pw.getByRole("button",{name:"Disabled button"}).isEnabled(),hidden:await pw.locator("#hidden").isVisible(),double:await pw.getByTestId("double-count").innerText()};
+ return {typed,final,initial,facts,on,off,again,options,reordered,fixed,stale,disabled:await pw.getByRole("button",{name:"Disabled button"}).isEnabled(),hidden:await pw.locator("#hidden").isVisible(),double:await pw.getByTestId("double-count").innerText(),nativeKeyboardEvidence};
  `,
       { base: f.base },
     );
-    assert.deepEqual(result.result.data, {
+    const { nativeKeyboardEvidence, ...actual } = result.result.data;
+    t.diagnostic(JSON.stringify({ nativeKeyboardEvidence }));
+    assert.deepEqual(actual, {
       typed: "start words plus",
       final: "Native final",
       initial: ["Item Alpha", "Item Beta", "Item Gamma"],

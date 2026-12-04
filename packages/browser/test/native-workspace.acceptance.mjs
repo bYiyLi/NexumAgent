@@ -3,13 +3,13 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { nativeFixture } from "./helpers/native.mjs";
+import { nativeFixture, nativeConfig } from "./helpers/native.mjs";
 
 const sources = [
   {
     kind: "spreadsheets",
-    url: process.env.NEXUM_BROWSER_PUBLIC_SHEET_URL,
-    expected: process.env.NEXUM_BROWSER_PUBLIC_SHEET_TEXT,
+    url: nativeConfig.publicFixtures?.sheet?.url,
+    expected: nativeConfig.publicFixtures?.sheet?.expected,
     member: "xl/sharedStrings.xml",
     formats: [
       ["xlsx", false],
@@ -20,8 +20,8 @@ const sources = [
   },
   {
     kind: "presentation",
-    url: process.env.NEXUM_BROWSER_PUBLIC_SLIDES_URL,
-    expected: process.env.NEXUM_BROWSER_PUBLIC_SLIDES_TEXT,
+    url: nativeConfig.publicFixtures?.slides?.url,
+    expected: nativeConfig.publicFixtures?.slides?.expected,
     member: null,
     formats: [
       ["pptx", false],

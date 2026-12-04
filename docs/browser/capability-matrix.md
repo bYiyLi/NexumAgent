@@ -1,6 +1,6 @@
 # Nexum browser 逐成员开发与验收清单
 
-22 个来源接口、148 个成员及 102 条额外验收项稳定 ID 保留；B002/B011/B145 的独立文档方法已撤销，改用 browser-control Skill 引用。本文与 [JSON 清单](capability-matrix.json) 只定义稳定 ID、目标和契约映射，不维护一份重复的实现状态。公开入口和路由范围见 [implementation.json](../../packages/browser/implementation.json)，实际环境、源码和通过/失败证据见 [原生验收记录](../development/browser-native-acceptance.md)。完整签名和类型见 [SDK 契约](sdk.md) 与 [类型](sdk-types.md)。局部原生通过不代表当前 247 项公开成员矩阵完成。
+22 个来源接口、148 个来源成员及 X001–X102 共 102 条原始额外验收项保留稳定 ID；B002/B011/B145 的独立文档方法已撤销，改用 browser-control Skill 引用。另有 X103–X104 两项后续语义观察成员。Phase 55 的 X105–X143 保留原 ID，其中 CPU Profile 的 X139–X141 为 NO-GO，诊断等活动新增 36 项；Remote 的 X144–X152 另增 9 项（6 个方法、3 个门面属性），包括安装身份管理门面与重置方法。当前活动公开成员为 145 + 102 + 2 + 45 = 294。本文与 [JSON 清单](capability-matrix.json) 只定义稳定 ID、目标和契约映射，不维护一份重复的实现状态。公开入口和路由范围见 [implementation.json](../../packages/browser/implementation.json)，实际环境、源码和通过/失败证据见 [原生验收记录](../development/browser-native-acceptance.md)。完整签名和类型见 [SDK 契约](sdk.md) 与 [类型](sdk-types.md)。
 
 | ID   | 来源接口/成员                           | Nexum browser 对应                    |
 | ---- | --------------------------------------- | ------------------------------------- |
@@ -155,7 +155,7 @@
 
 ## 计数与完成规则
 
-每个属性、同步组合、异步方法、重载和公开别名都要证明语义；一个底层实现可以覆盖多个别名，但每行必须保留映射与用例。接口数 22、成员数 148、来源成员键与 SHA-256 按参考基线核对；原始参考资料不随公开仓库分发。更改基线须明确记录差异，不能静默删行。额外高级能力同时按 SDK 末节及 acceptance.md 的 X 类验收覆盖。
+每个属性、同步组合、异步方法、重载和公开别名都要证明语义；一个底层实现可以覆盖多个别名，但每行必须保留映射与用例。接口数 22、来源成员数 148、来源成员键与 SHA-256 按参考基线核对；B002/B011/B145 已退出活动公开成员。X001–X102 是 102 项原始额外验收项；X103–X104 是后续新增的 2 项语义观察成员。原始参考资料不随公开仓库分发。
 
 每行在实现阶段补入实际文件/导出、Schema/类型、支持的 OS/浏览器、正常与失败/取消/失效用例、执行命令及精确 revision、结果与限制。浏览器原生拒绝的用例可证明错误路径；包未实现不能标为原生不支持或视作通过。
 
@@ -268,4 +268,67 @@
 | X101 | 对话框元数据 | `PromptDialog.message`                   |
 | X102 | 组织元数据   | `selectedBrowser.management.tabs.get`    |
 
-本次完整审查后，额外项共 102 条，包含公开便捷入口、属性、同语义别名、Frame 成员和实际接线所需的等待器；它们不是新增 Phase 或实现进度。原始 148 个成员计数保持不变，参数/返回适配以 SDK 正文与机器清单 declarations 为准；Avru 类型字段的明确转换见 sourceTypeAdaptations，不能仅按方法名计数宣称完整。
+## 后续语义观察成员
+
+以下两项不计入原始 X001–X102 的 102 项额外验收基线，但计入当前活动公开成员总数。
+
+| ID | 组 | 目标 |
+| --- | --- | --- |
+| X103 | 语义观察 | tab.semanticSnapshot |
+| X104 | 语义观察 | tab.writeObservation |
+
+原始额外项 X001–X102 仍为 102 条；X103–X104 是另外 2 项语义观察成员。当前活动公开成员为 294 项，不改变来源基线 22 个接口/148 个成员的历史计数。参数/返回适配以 SDK 正文与机器清单 declarations 为准；Avru 类型字段的明确转换见 sourceTypeAdaptations，不能仅按方法名计数宣称完整。此前 292 项、288 项及 285 项候选的原始原生证据按其实际身份保留，不改写为本候选结果。
+
+## Phase 55 诊断、视觉与专项审计成员
+
+X105–X143 保留本阶段分配的稳定 ID；下表列诊断等 36 项与 Remote 9 项，共 45 项活动公开方法与门面属性。状态及实际原生证据由 implementation.json 与原生验收记录维护；新增 X151/X152 的声明不代表原生验收通过。
+
+| ID | 组 | 目标 |
+| --- | --- | --- |
+| X105 | 网络 | `tab.network` |
+| X106 | 网络 | `tab.network.requests` |
+| X107 | 网络 | `tab.network.request` |
+| X108 | 网络 | `tab.network.route` |
+| X109 | 网络 | `tab.network.unroute` |
+| X110 | 网络 | `tab.network.har` |
+| X111 | 网络 | `tab.network.har.start` |
+| X112 | 网络 | `tab.network.har.stop` |
+| X113 | 存储 | `tab.storage` |
+| X114 | 存储 | `tab.storage.local` |
+| X115 | 存储 | `tab.storage.local.keys` |
+| X116 | 存储 | `tab.storage.local.entries` |
+| X117 | 存储 | `tab.storage.local.get` |
+| X118 | 存储 | `tab.storage.session` |
+| X119 | 存储 | `tab.storage.session.keys` |
+| X120 | 存储 | `tab.storage.session.entries` |
+| X121 | 存储 | `tab.storage.session.get` |
+| X122 | 存储 | `selectedBrowser.cookies` |
+| X123 | 存储 | `selectedBrowser.cookies.list` |
+| X124 | 诊断 | `tab.diagnostics` |
+| X125 | 诊断 | `tab.diagnostics.console` |
+| X126 | 诊断 | `tab.diagnostics.errors` |
+| X127 | 诊断 | `tab.diagnostics.trace` |
+| X128 | 诊断 | `tab.diagnostics.trace.start` |
+| X129 | 诊断 | `tab.diagnostics.trace.stop` |
+| X130 | 视觉诊断 | `tab.visual` |
+| X131 | 视觉诊断 | `tab.visual.capture` |
+| X132 | 视觉诊断 | `tab.visual.diff` |
+| X133 | 视觉诊断 | `tab.visual.recording` |
+| X134 | 视觉诊断 | `tab.visual.recording.start` |
+| X135 | 视觉诊断 | `tab.visual.recording.stop` |
+| X136 | 性能 | `tab.performance` |
+| X137 | 性能 | `tab.performance.timing` |
+| X138 | 性能 | `tab.performance.metrics` |
+| X142 | 可访问性审计 | `tab.audit` |
+| X143 | 可访问性审计 | `tab.audit.accessibility` |
+| X144 | 远程连接管理 | `client.remote` |
+| X145 | 远程连接管理 | `client.remote.status` |
+| X146 | 远程连接管理 | `client.remote.configure` |
+| X147 | 远程连接管理 | `client.remote.credentials` |
+| X148 | 远程连接管理 | `client.remote.credentials.register` |
+| X149 | 远程连接管理 | `client.remote.credentials.list` |
+| X150 | 远程连接管理 | `client.remote.credentials.revoke` |
+| X151 | 远程连接管理 | `client.remote.installation` |
+| X152 | 远程连接管理 | `client.remote.installation.reset` |
+
+X139（原 CPU Profile 门面）、X140（原启动入口）和 X141（原停止入口）已取消并保留 ID，结论为 NO-GO。Chrome debugger 的[允许协议域](https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains)不包含 Profiler，真实 Chrome 159 扩展调用 `Profiler.enable` 返回 `-32601`。三项撤出尚未发布的活动接口，不作为待实现入口；机器清单的 `cancelledMembers` 保留原因与 primary 来源，X142/X143 不重排。

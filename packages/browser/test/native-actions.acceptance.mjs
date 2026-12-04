@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { on, once } from "node:events";
 import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { nativeFixture, select } from "./helpers/native.mjs";
+import WebSocket from "ws";
+import { extensionId } from "../browser-extension/build.mjs";
+import { nativeConfig, nativeFixture, select } from "./helpers/native.mjs";
 
 test(
   "native Tab focus hover keyboard and scroll aliases produce actual events, coordinates and fixed-ref rejection",
@@ -869,8 +872,10 @@ test("native download started before a new wait keeps its original filename", as
       return true;
     },
   });
-  const view = await f.run(
-    select +
+  let view, bytes, lastReadError = null, attempts = 0;
+  try {
+    view = await f.run(
+      select +
       `
     await tab.playwright.getByRole('link',{name:'Earlier download'}).click();
     const started=await tab.evaluate("async () => { for (let i=0;i<50;i++) { if ((await (await fetch('/status')).text()) === 'started') return true; await new Promise(resolve=>setTimeout(resolve,20)); } return false; }");
@@ -878,22 +883,126 @@ test("native download started before a new wait keeps its original filename", as
     const download=await tab.playwright.waitForDownload({timeoutMs:5000});
     let error;try{await download.path();}catch(cause){error=cause.code;}
     return {error};`,
-    { base: f.base },
-  );
-  assert.equal(view.result.data.error, "CAPABILITY_NOT_ALLOWED");
-  const filename = path.join(f.root, "native-downloads", "prior.bin");
-  let bytes;
-  for (let attempt = 0; attempt < 50; attempt++) {
-    try {
-      bytes = readFileSync(filename);
-      if (bytes.equals(original)) break;
-    } catch {}
-    await delay(100);
+      { base: f.base },
+    );
+    assert.equal(view.result.data.error, "CAPABILITY_NOT_ALLOWED");
+    const filename = path.join(f.root, "native-downloads", "prior.bin");
+    for (let attempt = 0; attempt < 50; attempt++) {
+      attempts++;
+      try {
+        bytes = readFileSync(filename);
+        if (bytes.equals(original)) break;
+      } catch (error) { lastReadError = typeof error.code === "string" && /^[A-Z_]{1,64}$/.test(error.code) ? error.code : "unknown"; }
+      await delay(100);
+    }
+    assert.deepEqual(bytes, original);
+    assert.deepEqual(readdirSync(path.join(f.root, "native-downloads")), [
+      "prior.bin",
+    ]);
+  } finally {
+    // Collect only after the original assertions: no extra page requests,
+    // downloads, retries or time are added to the five-second file observation.
+    if (nativeConfig.coverageDir) {
+      const observationEndedAt = Date.now();
+      const code = error => typeof error?.code === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(error.code) ? error.code : "unknown";
+      const files = relative => {
+        try {
+          const entries = readdirSync(path.join(f.root, relative), { withFileTypes: true }).sort((a, b) => Number(b.name.endsWith(".crdownload")) - Number(a.name.endsWith(".crdownload")));
+          return { status: "observed", count: entries.length, truncated: entries.length > 20, entries: entries.slice(0, 20).map(entry => {
+            const item = { name: entry.name.slice(0, 96), type: entry.isFile() ? "file" : entry.isDirectory() ? "directory" : "other", partial: entry.name.endsWith(".crdownload") };
+            if (entry.isFile()) {
+              try { item.bytes = lstatSync(path.join(f.root, relative, entry.name)).size; }
+              catch (error) { item.error = code(error); }
+            }
+            return item;
+          }) };
+        } catch (error) { return { status: "unknown", code: code(error) }; }
+      };
+      const cleanup = view?.run?.cleanup;
+      const evidence = {
+        kind: "nativeEarlierDownload", fixture: path.basename(f.root), retainedFixture: nativeConfig.keepNative === true,
+        observationEndedAt,
+        read: { attempts, lastError: lastReadError, matched: bytes?.equals(original) ?? false, bytes: bytes?.length ?? "unknown" },
+        run: view ? { id: view.run.runId, status: view.run.status, cleanup: cleanup && Number.isSafeInteger(cleanup.closed) && Array.isArray(cleanup.unconfirmed) ? {
+          closed: cleanup.closed, unconfirmedCount: cleanup.unconfirmed.length,
+          unconfirmed: cleanup.unconfirmed.slice(0, 16).map(item => ({ id: typeof item.id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(item.id) ? item.id : "unknown", status: typeof item.status === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(item.status) ? item.status : "unknown", diagnostic: typeof item.diagnostic === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(item.diagnostic) ? item.diagnostic : "unknown" })),
+        } : "unknown" } : "unknown",
+        files: { downloads: files("native-downloads"), nexum: files(path.join("native-downloads", "Nexum")) },
+        native: { status: "unknown" },
+      };
+      let socket;
+      try {
+        const port = f.stderr().match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1];
+        assert.ok(port);
+        const manifest = JSON.parse(readFileSync(path.join(f.root, ".nexum-browser", "extension", "manifest.json"), "utf8"));
+        const expectedId = extensionId(manifest.key);
+        const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2000) })).json();
+        const worker = targets.find(item => item.type === "service_worker" && item.url === `chrome-extension://${expectedId}/worker.js`);
+        assert.ok(worker);
+        socket = new WebSocket(worker.webSocketDebuggerUrl, { maxPayload: 16384 });
+        socket.on("error", () => {});
+        await once(socket, "open", { signal: AbortSignal.timeout(2000) });
+        const replies = on(socket, "message", { signal: AbortSignal.timeout(2000) });
+        try {
+          const inspect = async (origin, root, windows) => {
+            const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const timestamp = value => value === undefined ? null : typeof value === "string" && value.length <= 40 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value)) ? value : "unknown";
+            const items = await chrome.downloads.search({ urlRegex: "^" + escape(origin) + "/old$", limit: 20, orderBy: ["-startTime"] });
+            const normalize = value => windows ? value.replaceAll("\\", "/").toLowerCase() : value;
+            const ownRoot = normalize(root) + "/";
+            const owned = items.filter(item => {
+              try { const url = new URL(item.url); return url.origin === origin && url.pathname === "/old" && url.search === "" && url.hash === ""; }
+              catch { return false; }
+            });
+            return { status: "observed", count: owned.length, items: owned.map(item => {
+              const ownPath = typeof item.filename === "string" && normalize(item.filename).startsWith(ownRoot);
+              return { id: item.id, filename: ownPath ? item.filename.split(/[\\/]/).at(-1).slice(0, 96) : null,
+                filenameStatus: ownPath ? "owned_basename" : "unknown_or_outside_owned_fixture",
+                state: ["in_progress", "interrupted", "complete"].includes(item.state) ? item.state : "unknown",
+                error: item.error === undefined ? null : /^[A-Z_]{1,64}$/.test(item.error) ? item.error : "unknown",
+                danger: typeof item.danger === "string" && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(item.danger) ? item.danger : "unknown",
+                paused: typeof item.paused === "boolean" ? item.paused : "unknown",
+                canResume: typeof item.canResume === "boolean" ? item.canResume : "unknown",
+                startTime: timestamp(item.startTime), endTime: timestamp(item.endTime),
+                fileSize: Number.isSafeInteger(item.fileSize) && item.fileSize >= -1 ? item.fileSize : "unknown",
+                mime: typeof item.mime === "string" && item.mime.length <= 128 && /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+$/.test(item.mime) ? item.mime : "unknown",
+                bytesReceived: Number.isSafeInteger(item.bytesReceived) ? item.bytesReceived : "unknown",
+                totalBytes: Number.isSafeInteger(item.totalBytes) ? item.totalBytes : "unknown",
+                exists: typeof item.exists === "boolean" ? item.exists : "unknown" };
+            }) };
+          };
+          socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: {
+            expression: `(${inspect.toString()})(${JSON.stringify(new URL(f.base).origin)},${JSON.stringify(f.root)},${process.platform === "win32"})`, awaitPromise: true, returnByValue: true,
+          } }));
+          for await (const [message] of replies) {
+            const reply = JSON.parse(message);
+            if (reply.id !== 1) continue;
+            assert.equal(reply.error, undefined);
+            assert.equal(reply.result?.exceptionDetails, undefined);
+            assert.equal(reply.result?.result?.value?.status, "observed");
+            evidence.native = reply.result.result.value;
+            evidence.native.observedAfterAssertionsMs = Date.now() - observationEndedAt;
+            break;
+          }
+        } finally { await replies.return(); }
+      } catch (error) { evidence.native = { status: "unknown", code: code(error), observedAfterAssertionsMs: Date.now() - observationEndedAt }; }
+      finally { socket?.terminate(); }
+      try {
+        let content = JSON.stringify(evidence, null, 2) + "\n";
+        const arrays = [evidence.files.downloads.entries, evidence.files.nexum.entries, evidence.native.items, evidence.run?.cleanup?.unconfirmed].filter(Array.isArray);
+        while (Buffer.byteLength(content) > 16 * 1024 && arrays.some(items => items.length)) {
+          arrays.sort((a, b) => b.length - a.length)[0].pop();
+          evidence.truncated = true;
+          content = JSON.stringify(evidence, null, 2) + "\n";
+        }
+        assert.ok(Buffer.byteLength(content) <= 16 * 1024);
+        mkdirSync(nativeConfig.coverageDir, { recursive: true });
+        const name = `native-download-prior-${path.basename(f.root)}.json`;
+        writeFileSync(path.join(nativeConfig.coverageDir, name), content, { flag: "wx", mode: 0o600 });
+        t.diagnostic(`Native earlier download evidence: ${name}`);
+      } catch (error) { t.diagnostic(`Native earlier download evidence unavailable: ${code(error)}`); }
+    }
   }
-  assert.deepEqual(bytes, original);
-  assert.deepEqual(readdirSync(path.join(f.root, "native-downloads")), [
-    "prior.bin",
-  ]);
 });
 
 test("native Blob download keeps its identity and becomes an MCP resource", async (t) => {

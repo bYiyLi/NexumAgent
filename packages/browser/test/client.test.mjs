@@ -66,6 +66,28 @@ function fixture(handlers = {}) {
       await (await client.browsers.get(info.id)).tabs.get(target.tabId),
   };
 }
+
+test("observation filters cross the existing typed routes and conflicting options fail before managed I/O", async () => {
+  const f=fixture({"tab.frame":async input=>({target,framePath:[input.selector]})});
+  const tab=await f.tab();
+  const options={interactiveOnly:true,compact:true,maxDepth:3,maxBytes:2048,scope:"main"};
+  await tab.snapshot(options);
+  await (await tab.frame("iframe")).snapshot(options);
+  await tab.semanticSnapshot({...options,screenshot:true,annotate:true,diff:true});
+  await tab.writeObservation({...options,diff:true});
+  assert.deepEqual(f.calls.find(call=>call.path==="tab.snapshot").input.options,options);
+  assert.deepEqual(f.calls.find(call=>call.path==="frame.snapshot").input.options,options);
+  assert.equal(f.calls.find(call=>call.path==="tab.semanticSnapshot").input.annotate,true);
+  const before=f.calls.length;
+  await assert.rejects(tab.snapshot({scope:"main",root:"old-ref"}),{code:"INVALID_ARGUMENT"});
+  await assert.rejects(tab.semanticSnapshot({annotate:true}),{code:"INVALID_ARGUMENT"});
+  assert.equal(f.calls.length,before);
+  const Ajv=createRequire(import.meta.url)("ajv"),ajv=new Ajv({strict:true});
+  const semantic=ajv.compile(browserRoutes.find(route=>route.path==="tab.semanticSnapshot").inputSchema);
+  assert.equal(semantic({target,...options,screenshot:true,annotate:true}),true);
+  for(const invalid of [{maxDepth:-1},{maxDepth:65},{maxBytes:0},{scope:""},{interactiveOnly:"true"}])
+    assert.equal(semantic({target,...invalid}),false,JSON.stringify(invalid));
+});
 async function until(predicate) {
   const end = performance.now() + 2000;
   while (!predicate()) {
@@ -205,6 +227,20 @@ test("locator combinations are bounded immutable AST with native regexp flags an
   assert.deepEqual(input.locator.target, target);
   const frame = tab.playwright.frameLocator("iframe").getByRole("button");
   assert.throws(() => root.and(frame), { code: "INVALID_ARGUMENT" });
+  const nestedRef = tab.playwright
+    .frameLocator("iframe#outer")
+    .frameLocator("iframe#inner")
+    .locator({ kind: "ref", ref: "r_run_epoch_7", pageVersion: 7 });
+  await nestedRef.count();
+  assert.deepEqual(f.calls.at(-1).input.locator.framePath, [
+    "iframe#outer",
+    "iframe#inner",
+  ]);
+  assert.deepEqual(f.calls.at(-1).input.locator.query, {
+    kind: "ref",
+    ref: "r_run_epoch_7",
+    pageVersion: 7,
+  });
   let deep = root;
   assert.throws(
     () => {
@@ -241,6 +277,31 @@ test("locator click declares the expected page outcome without a second public t
   assert.deepEqual(result, evidence);
   assert.equal(f.calls.at(-1).path, "locator.click");
   assert.deepEqual(f.calls.at(-1).input.options.expect, expected);
+});
+
+test("write expectations retain action-specific schemas and existing Tab and Frame result contracts", async () => {
+  const verified = { matched: true, snapshot: { root: {} } };
+  const f = fixture({ "locator.fill": async () => verified });
+  const tab = await f.tab();
+  const locator = tab.playwright.locator("#field");
+  assert.deepEqual(await locator.fill("typed", { expect: { kind: "value", value: "typed" } }), verified);
+  assert.deepEqual(f.calls.at(-1).input.options.expect, { kind: "value", value: "typed" });
+  await locator.check({ expect: { kind: "checked", checked: true } });
+  await locator.selectOption("a", { expect: { kind: "selected", values: ["a"] } });
+  await tab.click("ref", { expect: { kind: "text", value: "Saved" } });
+  assert.deepEqual(f.calls.at(-1).input.options.expect, { kind: "text", value: "Saved" });
+  await tab.fill("ref", "typed", { expect: { kind: "value", value: "typed" } });
+  await tab.selectOption("ref", "a", { expect: { kind: "selected", values: ["a"] } });
+  const Ajv = createRequire(import.meta.url)("ajv"), ajv = new Ajv({ strict: true });
+  for (const [path, input] of [
+    ["locator.fill", { locator: f.calls.find(call => call.path === "locator.fill").input.locator, value: "typed", options: { expect: { kind: "checked", checked: true } } }],
+    ["locator.check", { locator: f.calls.find(call => call.path === "locator.check").input.locator, options: { expect: { kind: "value", value: "typed" } } }],
+    ["tab.click", { target, ref: "ref", options: { expect: { kind: "selected", values: ["a"] } } }],
+  ]) {
+    const validate = ajv.compile(browserRoutes.find(route => route.path === path).inputSchema);
+    assert.equal(validate(f.calls.find(call => call.path === path).input), true, path);
+    assert.equal(validate(input), false, path);
+  }
 });
 
 test("one AI-oriented observation returns current URL, title and full/diff accessibility text", async () => {
@@ -605,7 +666,7 @@ test("ordinary Node import and construction never load extension services, call 
   const script = `import assert from "node:assert/strict";import {registerHooks} from "node:module";
 const prefix=${JSON.stringify(new URL("../dist/client/", import.meta.url).href)};
 const hooks=registerHooks({resolve(specifier,context,next){const found=next(specifier,context);assert.ok(found.url==="node:util"||found.url.startsWith(prefix),"Ordinary client import must not load extension/Core services or other runtime dependencies.");return found;}});
-try{const {createBrowserClient}=await import(${JSON.stringify(entry)});const client=createBrowserClient({});assert.equal(Object.isFrozen(client),true);assert.deepEqual(Object.keys(client),["browsers"]);}finally{hooks.deregister();}`;
+try{const {createBrowserClient}=await import(${JSON.stringify(entry)});const client=createBrowserClient({});assert.equal(Object.isFrozen(client),true);assert.deepEqual(Object.keys(client),["browsers","remote"]);}finally{hooks.deregister();}`;
   const result = spawnSync(
     process.execPath,
     ["--input-type=module", "--eval", script],

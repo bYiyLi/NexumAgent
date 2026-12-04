@@ -1,4 +1,8 @@
 import path from "node:path";
+import {
+  AndroidAppCards,
+  type AppCardProviderOptions,
+} from "../knowledge/app-cards.js";
 import type {
   ExtensionHost,
   Invocation,
@@ -516,13 +520,15 @@ export function configuredMobileOptions(
   adbPath: string;
   allowedDeviceRoots: string[];
   dataDirectory?: string;
+  appCards?: AppCardProviderOptions;
 } {
   if (
     Object.keys(config).some(
       (key) =>
         key !== "adbPath" &&
         key !== "allowedDeviceRoots" &&
-        key !== "dataDirectory",
+        key !== "dataDirectory" &&
+        key !== "appCards",
     )
   )
     throw new MobileError(
@@ -530,6 +536,23 @@ export function configuredMobileOptions(
       "The Android extension configuration has unsupported fields.",
     );
   const dataDirectory = config.dataDirectory;
+  const appCards = config.appCards;
+  if (
+    appCards !== undefined &&
+    (!appCards ||
+      typeof appCards !== "object" ||
+      Array.isArray(appCards) ||
+      Object.keys(appCards).some(
+        (key) => !["remoteCards", "includeBundled"].includes(key),
+      ))
+  )
+    throw new MobileError(
+      "MOBILE_CONFIGURATION_REQUIRED",
+      "appCards accepts only remoteCards and includeBundled.",
+    );
+  // Validate the cold configuration without contacting a device, URL or filesystem.
+  if (appCards !== undefined)
+    new AndroidAppCards(appCards as AppCardProviderOptions);
   if (
     dataDirectory !== undefined &&
     (typeof dataDirectory !== "string" ||
@@ -571,5 +594,6 @@ export function configuredMobileOptions(
     adbPath,
     allowedDeviceRoots,
     dataDirectory: dataDirectory as string | undefined,
+    appCards: appCards as AppCardProviderOptions | undefined,
   };
 }

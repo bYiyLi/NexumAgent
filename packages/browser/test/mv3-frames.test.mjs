@@ -37,7 +37,8 @@ function fixture(t) {
   const backendNodes = new Map();
   const paintCallbacks = new Map();
   let holdPaint = false,
-    paintSequence = 0;
+    paintSequence = 0,
+    emulateBackgroundVisibility = false;
   const paint = (id) => {
     const callback = paintCallbacks.get(id);
     if (!callback) return;
@@ -201,7 +202,7 @@ function fixture(t) {
   };
   replaceChild();
   const chrome = {
-    runtime: { id: "abcdefghijklmnopabcdefghijklmnop" },
+    runtime: { id: "abcdefghijklmnopabcdefghijklmnop", async getPlatformInfo() { return { os: "mac" }; } },
     tabs: {
       async query() {
         return [{ id: 1 }];
@@ -226,6 +227,13 @@ function fixture(t) {
       },
       async sendCommand(source, method, params) {
         calls.push({ source, method, params });
+        if (emulateBackgroundVisibility && method === "Emulation.setFocusEmulationEnabled") {
+          // Chromium can expose visible document state for the scoped focus
+          // override while its physically inactive document still has no rAF.
+          for (const world of worlds.values())
+            world.document.visibilityState = params.enabled ? "visible" : "hidden";
+          holdPaint = params.enabled;
+        }
         if (
           method === "Input.dispatchMouseEvent" &&
           params.type === "mouseReleased"
@@ -468,6 +476,11 @@ function fixture(t) {
       for (const world of worlds.values())
         world.document.visibilityState = "hidden";
     },
+    emulateBackgroundVisibility: () => {
+      emulateBackgroundVisibility = true;
+      for (const world of worlds.values())
+        world.document.visibilityState = "hidden";
+    },
     emitNative: (...args) => onEvent.emit(...args),
     scrollPosition: () => ({
       x: parentDoc.scrollX ?? 0,
@@ -678,6 +691,40 @@ test("inactive frame documents retain native input without waiting for animation
   );
   assert.equal(pressed.params.x, 214);
   assert.equal(pressed.params.y, 111);
+  assert.equal(f.pendingPaint(), 0);
+  assert.equal(f.objects.size, 0);
+});
+
+test("background frame revalidation uses physical input visibility after scoped focus emulation changes document visibility", async t => {
+  const f = fixture(t);
+  f.scrollAncestors();
+  f.emulateBackgroundVisibility();
+  await f.call("locator.click", {
+    locator: {
+      target: f.target,
+      framePath: ["iframe", "#nested"],
+      query: { kind: "selector", selector: "button" },
+    },
+  });
+  const pointer = f.calls.filter(({ method }) => method === "Input.dispatchMouseEvent");
+  assert.equal(pointer.filter(({ params }) => params.type === "mousePressed").length, 1);
+  assert.equal(pointer.filter(({ params }) => params.type === "mouseReleased").length, 1);
+  assert.deepEqual(
+    pointer.filter(({ params }) => params.type === "mousePressed").map(({ params }) => ({ x: params.x, y: params.y })),
+    [{ x: 214, y: 111 }],
+  );
+  assert.equal(f.pendingPaint(), 0);
+  assert.equal(f.objects.size, 0);
+  f.blockParent();
+  await assert.rejects(f.call("locator.click", {
+    locator: {
+      target: f.target,
+      framePath: ["iframe", "#nested"],
+      query: { kind: "selector", selector: "button" },
+    },
+  }), { code: "TIMEOUT" });
+  assert.equal(f.calls.filter(({ method, params }) =>
+    method === "Input.dispatchMouseEvent" && params.type === "mousePressed").length, 1);
   assert.equal(f.pendingPaint(), 0);
   assert.equal(f.objects.size, 0);
 });

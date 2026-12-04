@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nexum Browser 连接设置</title>
+  <link rel="stylesheet" href="connection-ui.css">
+</head>
+<body class="options-page">
+  <main class="options-shell">
+    <header class="brand page-heading"><img src="icon-48.png" width="40" height="40" alt=""><div><h1>Nexum Browser 设置</h1><p>选择这个浏览器环境使用的 Agent。</p></div></header>
+    <section class="card connection-card" aria-label="当前连接">
+      <div class="connection-heading"><h2>连接状态</h2><p id="connection-status" class="status" data-state="connecting" role="status" aria-live="polite">正在读取状态</p></div>
+      <dl class="connection-facts">
+        <div><dt>当前 Agent</dt><dd><span id="connection-agent">等待连接</span><span id="connection-profile" class="profile-label"></span></dd></div>
+        <div><dt>连接模式</dt><dd id="connection-mode">—</dd></div>
+        <div id="endpoint-row" hidden><dt>实际连接地址</dt><dd id="connection-endpoint"></dd></div>
+        <div id="environment-row" hidden><dt>浏览器环境</dt><dd id="connection-environment"></dd></div>
+      </dl>
+      <p id="full-agent-row" class="helper" hidden>Agent ID：<span id="connection-agent-full"></span></p>
+      <p id="connection-detail" class="helper"></p>
+    </section>
+    <form id="connection-form" class="card settings-card" novalidate>
+      <fieldset class="mode-fieldset">
+        <legend>连接模式</legend>
+        <label class="mode-choice"><input id="mode-local" type="radio" name="mode" value="local" checked><span><strong>Local Agent</strong><span class="helper">自动发现本机 Agent，沿用当前环境的本地连接。</span></span></label>
+        <label class="mode-choice"><input id="mode-remote" type="radio" name="mode" value="remote"><span><strong>Remote Agent</strong><span class="helper">连接指定的 Agent Browser Service。断线时不会连接本机 Agent。</span></span></label>
+      </fieldset>
+      <fieldset id="remote-fields" class="remote-fields" hidden disabled>
+        <legend class="section-title">远程连接</legend>
+        <div class="field">
+          <label for="remote-url">Agent Browser 地址</label>
+          <textarea id="remote-url" class="remote-addresses" rows="3" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.0.2.10:29140&#10;192.0.2.11:29140" aria-describedby="remote-url-hint remote-url-error"></textarea>
+          <p id="remote-url-hint" class="helper">每行输入一个 IP:起始端口或 WS／WSS 地址，最多 16 个，按填写顺序尝试。多个地址应指向同一 Agent；空路径会补齐 Browser Service 路径。这里不是 Nexum Cloud 网站地址。</p>
+          <p id="remote-url-error" class="field-error" aria-live="polite"></p>
+        </div>
+        <div class="field port-count-field">
+          <label for="remote-port-count">端口数量</label>
+          <input id="remote-port-count" type="number" inputmode="numeric" min="1" max="10" step="1" value="10" aria-describedby="remote-port-count-hint remote-range-summary remote-port-count-error">
+          <p id="remote-port-count-hint" class="helper">从每个地址的起始端口依次尝试，数量为 1–10。每个范围的末端都不能超过端口 65535。</p>
+          <p id="remote-range-summary" class="helper"></p>
+          <p id="remote-port-count-error" class="field-error" aria-live="polite"></p>
+        </div>
+        <div class="credential-actions"><button id="restore-agent-defaults" class="button secondary" type="button" hidden disabled>恢复 Agent 默认地址和端口</button></div>
+        <p class="helper transport-note">WS 为明文连接，仅用于受控网络；需要传输加密时使用 WSS。</p>
+        <p id="saved-token-status" class="helper credential-status"></p>
+        <details id="advanced-credentials" class="advanced-credentials">
+          <summary>高级设置：手动连接凭据</summary>
+        <div class="field">
+          <label for="remote-token">Browser Access Token</label>
+          <input id="remote-token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="remote-token-hint remote-token-error">
+          <p id="remote-token-hint" class="helper">自动连接无需填写。需要手动配对时，可粘贴专用 Browser 凭据或在下面生成，不能使用 Agent Token。</p>
+          <p id="remote-token-error" class="field-error" aria-live="polite"></p>
+        </div>
+        <div class="credential-actions">
+          <button id="generate-credential" class="button secondary" type="button">生成连接凭据</button>
+          <button id="copy-registration" class="button secondary" type="button" disabled>复制注册信息</button>
+          <button id="clear-credential" class="button text-button" type="button" disabled>清除保存的凭据</button>
+        </div>
+        <p class="helper">手动生成会替换当前保存的连接凭据并结束旧连接，随后需要把注册信息登记到目标 Agent。修改地址、端口数量或粘贴新凭据后，请先保存再复制注册信息。</p>
+        <p class="helper">生成或清除只改变本浏览器保存的凭据；如需撤销旧凭据，请在目标 Agent 操作。</p>
+        <section id="registration-panel" class="registration-panel" aria-labelledby="registration-heading" hidden>
+          <h3 id="registration-heading">Agent 注册信息</h3>
+          <p id="registration-hint" class="helper">仅包含凭据 ID、验证摘要和当前浏览器 Profile ID，不包含 Browser Access Token。</p>
+          <textarea id="registration-material" rows="7" readonly spellcheck="false" aria-label="可复制的 Agent 注册信息" aria-describedby="registration-hint"></textarea>
+        </section>
+        </details>
+      </fieldset>
+      <div class="save-actions"><button id="save-settings" class="button primary" type="submit" disabled>保存并连接</button></div>
+      <p id="options-feedback" class="feedback helper" role="status" aria-live="polite"></p>
+    </form>
+    <footer><a href="https://nexum.y2l.top/" target="_blank" rel="noopener noreferrer">Nexum 欢迎页</a></footer>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

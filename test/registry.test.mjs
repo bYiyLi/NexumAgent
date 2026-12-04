@@ -1359,7 +1359,26 @@ test("an invalid isolated method contract is rejected before publication and its
       }},dispose(){writeFileSync(${JSON.stringify(marker)},"disposed")}};
     }
   `);
-  await assert.rejects(f.registry.prepare(source,isolatedExtensionFactory(pathToFileURL(entry).href)),
-    {code:"extension_initialization_failed"});
-  assert.equal(readFileSync(marker,"utf8"),"disposed");
+  const isolatedFactory=isolatedExtensionFactory(pathToFileURL(entry).href);
+  const disposed=Promise.withResolvers();
+  void disposed.promise.catch(()=>{});
+  let cleanup;
+  const factory=async host=>{
+    const instance=await isolatedFactory(host);
+    return {...instance,dispose(){
+      cleanup??=Promise.resolve().then(()=>instance.dispose());
+      void cleanup.then(disposed.resolve,disposed.reject);
+      return cleanup;
+    }};
+  };
+  try {
+    await assert.rejects(f.registry.prepare(source,factory),
+      {code:"extension_initialization_failed"});
+    // Preparation may reject while its bounded cleanup is still stopping.
+    // Wait for Registry's actual disposal request to finish in the Worker.
+    await disposed.promise;
+    assert.equal(readFileSync(marker,"utf8"),"disposed");
+  } finally {
+    if(cleanup)await cleanup.catch(()=>{});
+  }
 });

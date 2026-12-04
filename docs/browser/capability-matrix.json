@@ -2302,6 +2302,411 @@
     }
   ],
   "extraMemberCount": 102,
+  "semanticObservationMembers": [
+    {
+      "id": "X103",
+      "group": "语义观察",
+      "target": "tab.semanticSnapshot",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X104",
+      "group": "语义观察",
+      "target": "tab.writeObservation",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    }
+  ],
+  "semanticObservationMemberCount": 2,
+  "phase55Members": [
+    {
+      "id": "X105",
+      "group": "网络",
+      "target": "tab.network",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X106",
+      "group": "网络",
+      "target": "tab.network.requests",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X107",
+      "group": "网络",
+      "target": "tab.network.request",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X108",
+      "group": "网络",
+      "target": "tab.network.route",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X109",
+      "group": "网络",
+      "target": "tab.network.unroute",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X110",
+      "group": "网络",
+      "target": "tab.network.har",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X111",
+      "group": "网络",
+      "target": "tab.network.har.start",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X112",
+      "group": "网络",
+      "target": "tab.network.har.stop",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X113",
+      "group": "存储",
+      "target": "tab.storage",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X114",
+      "group": "存储",
+      "target": "tab.storage.local",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X115",
+      "group": "存储",
+      "target": "tab.storage.local.keys",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X116",
+      "group": "存储",
+      "target": "tab.storage.local.entries",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X117",
+      "group": "存储",
+      "target": "tab.storage.local.get",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X118",
+      "group": "存储",
+      "target": "tab.storage.session",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X119",
+      "group": "存储",
+      "target": "tab.storage.session.keys",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X120",
+      "group": "存储",
+      "target": "tab.storage.session.entries",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X121",
+      "group": "存储",
+      "target": "tab.storage.session.get",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X122",
+      "group": "存储",
+      "target": "selectedBrowser.cookies",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X123",
+      "group": "存储",
+      "target": "selectedBrowser.cookies.list",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X124",
+      "group": "诊断",
+      "target": "tab.diagnostics",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X125",
+      "group": "诊断",
+      "target": "tab.diagnostics.console",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X126",
+      "group": "诊断",
+      "target": "tab.diagnostics.errors",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X127",
+      "group": "诊断",
+      "target": "tab.diagnostics.trace",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X128",
+      "group": "诊断",
+      "target": "tab.diagnostics.trace.start",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X129",
+      "group": "诊断",
+      "target": "tab.diagnostics.trace.stop",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X130",
+      "group": "视觉诊断",
+      "target": "tab.visual",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X131",
+      "group": "视觉诊断",
+      "target": "tab.visual.capture",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X132",
+      "group": "视觉诊断",
+      "target": "tab.visual.diff",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X133",
+      "group": "视觉诊断",
+      "target": "tab.visual.recording",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X134",
+      "group": "视觉诊断",
+      "target": "tab.visual.recording.start",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X135",
+      "group": "视觉诊断",
+      "target": "tab.visual.recording.stop",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X136",
+      "group": "性能",
+      "target": "tab.performance",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X137",
+      "group": "性能",
+      "target": "tab.performance.timing",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X138",
+      "group": "性能",
+      "target": "tab.performance.metrics",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X142",
+      "group": "可访问性审计",
+      "target": "tab.audit",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X143",
+      "group": "可访问性审计",
+      "target": "tab.audit.accessibility",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X144",
+      "group": "远程连接管理",
+      "target": "client.remote",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X145",
+      "group": "远程连接管理",
+      "target": "client.remote.status",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X146",
+      "group": "远程连接管理",
+      "target": "client.remote.configure",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X147",
+      "group": "远程连接管理",
+      "target": "client.remote.credentials",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X148",
+      "group": "远程连接管理",
+      "target": "client.remote.credentials.register",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X149",
+      "group": "远程连接管理",
+      "target": "client.remote.credentials.list",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X150",
+      "group": "远程连接管理",
+      "target": "client.remote.credentials.revoke",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X151",
+      "group": "远程连接管理",
+      "target": "client.remote.installation",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    },
+    {
+      "id": "X152",
+      "group": "远程连接管理",
+      "target": "client.remote.installation.reset",
+      "contract": "sdk.md",
+      "types": "sdk-types.md",
+      "acceptance": "acceptance.md"
+    }
+  ],
+  "phase55MemberCount": 45,
+  "cancelledMembers": [
+    {
+      "id": "X139",
+      "target": "tab.performance.profile",
+      "decision": "NO-GO",
+      "reason": "Chrome debugger 允许协议域不含 Profiler，真实 Chrome 159 扩展调用 Profiler.enable 返回 -32601；CPU Profile 门面已取消，ID 保留不复用。",
+      "primarySource": "https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains"
+    },
+    {
+      "id": "X140",
+      "target": "tab.performance.profile.start",
+      "decision": "NO-GO",
+      "reason": "Chrome debugger 允许协议域不含 Profiler，真实 Chrome 159 扩展调用 Profiler.enable 返回 -32601；CPU Profile 启动入口已取消，ID 保留不复用。",
+      "primarySource": "https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains"
+    },
+    {
+      "id": "X141",
+      "target": "tab.performance.profile.stop",
+      "decision": "NO-GO",
+      "reason": "Chrome debugger 允许协议域不含 Profiler，真实 Chrome 159 扩展调用 Profiler.enable 返回 -32601；CPU Profile 停止入口已取消，ID 保留不复用。",
+      "primarySource": "https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains"
+    }
+  ],
   "sourceTypeAdaptations": [
     {
       "source": "BrowserTab.claimed",

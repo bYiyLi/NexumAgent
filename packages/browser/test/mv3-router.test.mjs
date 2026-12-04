@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import vm from "node:vm";
+import Ajv from "ajv";
+import { browserResultContract } from "../dist/extension/result-contracts.js";
 import { pageCommand } from "../browser-extension/page.js";
 import {
   createBrowserRouter,
@@ -251,6 +253,14 @@ function fixture(t, config = {}) {
         if (input.func?.name === "manageLocalDownloadClick")
           return [{ frameId: 0, result: true }];
         const payload = input.args?.[0];
+        if (payload?.command === "focus")
+          return [{ frameId: 0, result: { ok: true, value: { ref: "focused-ref", documentToken: "fixture-document" } } }];
+        if (payload?.command === "assertFocus")
+          return [{ frameId: 0, result: { ok: true, value: true } }];
+        if (payload?.command === "pointerEnvironment")
+          return [{ frameId: 0, result: { ok: true, value: {
+            visibility: tabs.get(input.target.tabId)?.active ? "visible" : "hidden", focused: true,
+          } } }];
         if (
           config.expectationMatched !== undefined ||
           config.expectedNavigationUrl
@@ -566,7 +576,7 @@ test("native visual hooks receive the current run/target, precede pointer input 
   assert.equal(pointer.target.tabId, "1");
   assert.equal(pointer.target.pageVersion, 1);
   assert.deepEqual(pointer.point, { x: 10, y: 20 });
-  assert.equal(pointerSteps[0][1].wait, true);
+  assert.equal(pointerSteps[0][1].wait, false);
   assert.equal(pointerSteps[0][1].visualPrepared, true);
   assert.ok(
     events.findIndex((entry) => entry[0] === "beforePointer") <
@@ -831,6 +841,54 @@ test("management audit captures original metadata, exact changed IDs and failed 
       url.startsWith("https:") ? "https://example.com/bookmark" : undefined,
     );
   }
+});
+
+test("management audit redacted tab snapshots satisfy their result schema without weakening raw tab results", async (t) => {
+  const f = fixture(t);
+  f.router.start();
+  f.router.bind(binding);
+  f.open("lease", null);
+  const ajv = new Ajv({ strict: true });
+  const auditValid = ajv.compile(browserResultContract("management.getAuditTrail").outputSchema);
+  const tabValid = ajv.compile(browserResultContract("management.tabs.get").outputSchema);
+  const listValid = ajv.compile(browserResultContract("tabs.list").outputSchema);
+  const rawTab = await f.chrome.tabs.get(1);
+  let snapshotUrl;
+  f.chrome.windows.get = async () => ({ id: 10, width: 800, height: 600, tabs: [{ ...rawTab, url: snapshotUrl }] });
+  f.chrome.windows.update = async (id, options) => ({ id, ...options });
+  for (const url of [
+    "https://user:pass@example.com/path?secret=1#part",
+    "data:text/html,private-body",
+    "blob:https://example.com/private-id",
+    "file:///private/local-file",
+    undefined,
+    "",
+    "not a URL",
+  ]) {
+    snapshotUrl = url;
+    await f.call("management.windows.update", { id: "10", options: { width: 840 } }, { id: null });
+    const audit = await f.call("management.getAuditTrail", { options: { limit: 1 } }, { id: null });
+    assert.ok(auditValid(audit), JSON.stringify(auditValid.errors));
+    const tab = audit.changes[0].before.tabs[0];
+    assert.equal(Object.hasOwn(tab, "url"), url?.startsWith("https:") === true);
+    if (Object.hasOwn(tab, "url")) assert.equal(tab.url, "https://example.com/path");
+    for (const secret of ["user:pass", "secret=1", "#part", "private-body", "private-id", "local-file"])
+      assert.equal(JSON.stringify(audit).includes(secret), false);
+    const missingIdentity = structuredClone(audit);
+    delete missingIdentity.changes[0].before.tabs[0].tabId;
+    assert.equal(auditValid(missingIdentity), false);
+    const invalidUrl = structuredClone(audit);
+    invalidUrl.changes[0].before.tabs[0].url = 42;
+    assert.equal(auditValid(invalidUrl), false);
+    const undeclaredField = structuredClone(audit);
+    undeclaredField.changes[0].before.tabs[0].rawUrl = "private";
+    assert.equal(auditValid(undeclaredField), false);
+  }
+  const tab = await f.call("management.tabs.get", { id: "1" }, { id: null });
+  assert.ok(tabValid(tab));
+  delete tab.url;
+  assert.equal(tabValid(tab), false);
+  assert.equal(listValid([{ id: "1" }]), false);
 });
 
 test("pending management effects stay unknown until their native result arrives, while cancellation during observation cannot dispatch a late mutation", async (t) => {
@@ -1876,6 +1934,84 @@ test("open-shadow locator preflight uses the outer and inner real hit and preser
   host.inert=false;host.shadowRoot=null;shadow.mode="closed";
   assert.deepEqual(await read(),{ok:true,value:{pendingReason:"element_not_found"}});
   const stale=await execute({...args,ref:found.value.ref});assert.equal(stale.error.code,"STALE_REF");
+});
+
+test("semantic reference batches bind only connected accessible native elements to the current page and Run lease", async () => {
+  const document = {};
+  const make = (ownerDocument = document, connected = true, root = document) => ({
+    nodeType: 1,
+    ownerDocument,
+    isConnected: connected,
+    parentElement: null,
+    closest: () => null,
+    getRootNode: () => root,
+    getBoundingClientRect: () => ({ x: 12, y: 18, width: 80, height: 24 }),
+  });
+  const button = make();
+  const detached = make(document, false);
+  const foreign = make({});
+  const closedRoot = { mode: "closed", host: {} };
+  const closed = make(document, true, closedRoot);
+  const owned = make();
+  owned.closest = () => ({ getAttribute: () => "v1" });
+  const scope = vm.createContext({
+    document,
+    crypto: globalThis.crypto,
+    TextEncoder,
+    Uint8Array,
+    getComputedStyle: () => ({ display: "block", visibility: "visible" }),
+  });
+  const execute = vm.runInContext("(" + pageCommand.toString() + ")", scope);
+  const first = await execute(
+    { command: "captureRefs", pageVersion: 7, leaseId: "run-a:epoch" },
+    button,
+    detached,
+    foreign,
+    closed,
+    owned,
+  );
+  assert.equal(first.ok, true);
+  assert.equal(first.value.length, 5);
+  assert.match(first.value[0].ref, /^r_run-a:epoch_7_/);
+  for (const unavailable of first.value.slice(1))
+    assert.equal(unavailable.reason, "node_unavailable");
+  const repeated = await execute(
+    { command: "captureRefs", pageVersion: 7, leaseId: "run-a:epoch" },
+    button,
+  );
+  assert.equal(repeated.value[0].ref, first.value[0].ref);
+  const nextLease = await execute(
+    { command: "captureRefs", pageVersion: 7, leaseId: "run-b:epoch" },
+    button,
+  );
+  assert.notEqual(nextLease.value[0].ref, first.value[0].ref);
+  const staleLease = await execute({
+    command: "nativeNodes",
+    pageVersion: 7,
+    leaseId: "run-b:epoch",
+    ref: first.value[0].ref,
+  });
+  assert.equal(staleLease.error.code, "STALE_REF");
+  const nextDocument = await execute({
+    command: "nativeNodes",
+    pageVersion: 8,
+    leaseId: "run-a:epoch",
+    ref: first.value[0].ref,
+  });
+  assert.equal(nextDocument.error.code, "STALE_REF");
+  const state = vm.runInContext(
+    "globalThis[Symbol.for('nexum.browser.document.v1')]",
+    scope,
+  );
+  for (let i = state.refs.size; i < 10000; i++)
+    state.refs.set("occupied-" + i, button);
+  const exhausted = await execute(
+    { command: "captureRefs", pageVersion: 8, leaseId: "run-a:epoch" },
+    make(),
+    make(),
+  );
+  assert.equal(exhausted.value[0].reason, "reference_budget_exhausted");
+  assert.equal(exhausted.value[1].reason, "reference_budget_exhausted");
 });
 
 test("label queries inspect only label-bearing candidates and fixed refs do not enumerate a document", async () => {
@@ -3827,6 +3963,7 @@ test("native AX indices retain the exact backend node and document and never reb
       .map((value) => value[1].args[0].command),
     [
       "readyState",
+      "pointerEnvironment",
       "inputReceipt",
       "inputReceipt",
       "inputReceipt",
@@ -4161,6 +4298,112 @@ test("WebMCP discovery binds exact native registration IDs and cancellation targ
     f.call("webmcp.listTools", {}, { leaseId: "unavailable", id: "2" }),
     { code: "CAPABILITY_NOT_ALLOWED" },
   );
+});
+
+test("WebMCP committed navigation settles the original invocation as unknown across native acknowledgement and response races", async (t) => {
+  for (const phase of ["pending", "before-ack", "completed-event-race"]) await t.test(phase, async t => {
+    const f = fixture(t);
+    f.router.start(); f.router.bind(binding); f.open("lease");
+    const entered = Promise.withResolvers(), acknowledgement = Promise.withResolvers();
+    const native = f.chrome.debugger.sendCommand;
+    let invokes = 0;
+    f.chrome.debugger.sendCommand = async (source, method, params) => {
+      const result = await native(source, method, params);
+      if (method === "WebMCP.enable") f.chrome.debugger.onEvent.emit(source, "WebMCP.toolsAdded", { tools: [
+        { toolId: "owned-registration", frameId: "main-frame", name: "owned", description: "Owned test tool", inputSchema: { type: "object" } },
+      ] });
+      if (method === "WebMCP.invokeTool") {
+        const invocationId = `owned-invocation-${++invokes}`;
+        entered.resolve();
+        if (invokes === 1 && phase === "before-ack") await acknowledgement.promise;
+        if (invokes === 2) queueMicrotask(() => f.chrome.debugger.onEvent.emit(source, "WebMCP.toolResponded", {
+          invocationId, status: "Completed", output: "fresh-document-result",
+        }));
+        return { invocationId };
+      }
+      return result;
+    };
+    const tool = (await f.call("webmcp.fetchTools")).tools[0];
+    const original = f.call("webmcp.invokeTool", { name: "owned", args: {}, tool });
+    const rejected = assert.rejects(original, { code: "UNKNOWN_RESULT", dispatched: true, effect: "unknown" });
+    await entered.promise;
+    if (phase !== "before-ack") await delay(0);
+    if (phase === "completed-event-race") f.chrome.debugger.onEvent.emit({ tabId: 1 }, "WebMCP.toolResponded", {
+      invocationId: "owned-invocation-1", status: "Completed", output: "must-not-return-after-commit",
+    });
+    f.chrome.webNavigation.onCommitted.emit({ tabId: 1, frameId: 0, documentId: "replacement-document", url: "https://example.com/replacement" });
+    acknowledgement.resolve();
+    await rejected;
+    f.chrome.debugger.onEvent.emit({ tabId: 1 }, "WebMCP.toolResponded", {
+      invocationId: "owned-invocation-1", status: "Completed", output: "late-old-result",
+    });
+    await assert.rejects(f.call("webmcp.invokeTool", { name: "owned", args: {}, tool }), { code: "STALE_REGISTRATION" });
+    assert.equal(invokes, 1, "Navigation and stale bindings must not replay the tool.");
+    const current = (await f.call("webmcp.fetchTools")).tools[0];
+    assert.equal(await f.call("webmcp.invokeTool", { name: "owned", args: {}, tool: current }), "fresh-document-result");
+    assert.equal(invokes, 2, "Only the explicitly requested new-document invocation may run.");
+    assert.equal((await f.router.endLease("lease")).closed, true);
+  });
+});
+
+test("WebMCP same-document and unrelated subframe navigation keep the accepted invocation active", async t => {
+  const f = fixture(t);
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  const entered = Promise.withResolvers(), native = f.chrome.debugger.sendCommand;
+  f.chrome.debugger.sendCommand = async (source, method, params) => {
+    const result = await native(source, method, params);
+    if (method === "WebMCP.enable") f.chrome.debugger.onEvent.emit(source, "WebMCP.toolsAdded", { tools: [
+      { toolId: "stable-registration", frameId: "main-frame", name: "owned", description: "Owned test tool", inputSchema: { type: "object" } },
+    ] });
+    if (method === "WebMCP.invokeTool") { entered.resolve(); return { invocationId: "stable-invocation" }; }
+    return result;
+  };
+  const tool = (await f.call("webmcp.fetchTools")).tools[0];
+  const pending = f.call("webmcp.invokeTool", { name: "owned", args: {}, tool });
+  await entered.promise; await delay(0);
+  f.chrome.webNavigation.onHistoryStateUpdated.emit({ tabId: 1, frameId: 0, url: "https://example.com/path#same-document" });
+  f.chrome.webNavigation.onCommitted.emit({ tabId: 1, frameId: 1, documentId: "unrelated-child", url: "https://example.com/child" });
+  f.chrome.debugger.onEvent.emit({ tabId: 1 }, "WebMCP.toolResponded", { invocationId: "stable-invocation", status: "Completed", output: "same-document-result" });
+  assert.equal(await pending, "same-document-result");
+  assert.equal((await f.call("webmcp.fetchTools")).tools[0].documentRevision, tool.documentRevision);
+});
+
+test("WebMCP handoff and resume cannot revive an old control epoch or its late response", async t => {
+  const f = fixture(t);
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  const old = (await f.call("tabs.get", { id: "1" })).target;
+  const invoke = (target, method, args = {}) => f.router.dispatch({
+    ...binding, actionId: crypto.randomUUID(), operationId: crypto.randomUUID(), leaseId: "lease", runId: "lease",
+    target, method, args: { target, ...args }, budgetMs: 1000,
+  });
+  const entered = Promise.withResolvers(), native = f.chrome.debugger.sendCommand;
+  let invokes = 0;
+  f.chrome.debugger.sendCommand = async (source, method, params) => {
+    const result = await native(source, method, params);
+    if (method === "WebMCP.enable") f.chrome.debugger.onEvent.emit(source, "WebMCP.toolsAdded", { tools: [
+      { toolId: "epoch-registration", frameId: "main-frame", name: "owned", description: "Owned test tool", inputSchema: { type: "object" } },
+    ] });
+    if (method === "WebMCP.invokeTool") {
+      const invocationId = `epoch-invocation-${++invokes}`;
+      entered.resolve();
+      if (invokes === 2) queueMicrotask(() => f.chrome.debugger.onEvent.emit(source, "WebMCP.toolResponded", { invocationId, status: "Completed", output: "new-epoch-result" }));
+      return { invocationId };
+    }
+    return result;
+  };
+  const tool = (await invoke(old, "webmcp.fetchTools")).tools[0];
+  const original = invoke(old, "webmcp.invokeTool", { name: "owned", args: {}, tool });
+  const rejected = assert.rejects(original, { code: "UNKNOWN_RESULT", effect: "unknown" });
+  await entered.promise; await delay(0);
+  await invoke(old, "tab.markHandoff"); await rejected;
+  f.chrome.webNavigation.getAllFrames = async ({ tabId }) => [{ frameId: 0, documentId: "same-native-document", url: (await f.chrome.tabs.get(tabId)).url }];
+  const resumed = await invoke(old, "tab.resumeUserControl");
+  assert.notEqual(resumed.target.controlEpoch, old.controlEpoch);
+  await assert.rejects(invoke(old, "webmcp.invokeTool", { name: "owned", args: {}, tool }), { code: "STALE_REF" });
+  const current = (await invoke(resumed.target, "webmcp.fetchTools")).tools[0];
+  f.chrome.debugger.onEvent.emit({ tabId: 1 }, "WebMCP.toolResponded", { invocationId: "epoch-invocation-1", status: "Completed", output: "late-old-epoch" });
+  assert.equal(await invoke(resumed.target, "webmcp.invokeTool", { name: "owned", args: {}, tool: current }), "new-epoch-result");
+  assert.equal(invokes, 2);
 });
 
 test("file batches are fully validated before one exact native input mutation and chooser observations cannot target replacements", async (t) => {
@@ -4871,6 +5114,59 @@ test("a native modal after mouse release is observed without waiting for blocked
   assert.ok(!f.calls.some(v=>v[0]==="scripting.executeScript" && v[1].args?.[0]?.command==="inputReceipt" && v[1].args[0].action==="peek"));
 });
 
+test("a background click returns its synchronous prompt before clearing the scoped focus override", async t => {
+  const snapshots = [], release = Promise.withResolvers(), focus = Promise.withResolvers();
+  const pausedVisualWork = [];
+  let dialogOpen = false, releases = 0;
+  const f = fixture(t, { persistOwned: async records => snapshots.push(structuredClone(records)), visual: {
+    beforeAction: async () => { if (dialogOpen) pausedVisualWork.push("beforeAction"); return {}; },
+    beforePointer: async () => ({}), feedback: async () => ({}),
+    trackTab: async () => { if (dialogOpen) pausedVisualWork.push("trackTab"); return {}; },
+    afterAction: async () => { if (dialogOpen) pausedVisualWork.push("afterAction"); return {}; },
+    releaseTab: async () => ({}),
+  } });
+  const native = f.chrome.debugger.sendCommand;
+  f.chrome.debugger.sendCommand = async (source, method, params) => {
+    if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") {
+      releases++;
+      dialogOpen = true;
+      f.chrome.debugger.onEvent.emit(source, "Page.javascriptDialogOpening", { type: "prompt", message: "Background prompt" });
+      return release.promise;
+    }
+    if (method === "Emulation.setFocusEmulationEnabled" && params.enabled === false && dialogOpen)
+      return focus.promise;
+    if (method === "Page.handleJavaScriptDialog") {
+      dialogOpen = false;
+      f.chrome.debugger.onEvent.emit(source, "Page.javascriptDialogClosed", {});
+      release.resolve({}); focus.resolve({});
+    }
+    return native(source, method, params);
+  };
+  f.router.start(); f.router.bind(binding); f.open("lease", "2");
+  try {
+    await Promise.race([
+      f.call("cua.click", { options: { x: 40, y: 70 } }, { id: "2", budgetMs: 3000 }),
+      delay(400).then(() => { throw Error("The prompt click waited for focus cleanup before the caller could accept it."); }),
+    ]);
+    assert.equal(dialogOpen, true);
+    assert.ok(snapshots.at(-1).some(record => record.tabId === 2 && record.focusEmulation === true));
+    const dialog = await f.call("tab.getJsDialog", {}, { id: "2" });
+    await f.call("dialogs.accept", { dialogId: dialog.dialogId, pageVersion: dialog.pageVersion, text: "中文" }, { id: "2" });
+    assert.equal(dialogOpen, false);
+    assert.equal(snapshots.at(-1).some(record => record.focusEmulation), false);
+    await f.call("cua.click", { options: { x: 40, y: 70 } }, { id: "2", budgetMs: 3000 });
+    assert.equal(dialogOpen, true);
+    await f.router.endLease("lease");
+    assert.equal(dialogOpen, false);
+    assert.ok(f.calls.some(call => call[0] === "debugger.sendCommand" && call[2] === "Page.handleJavaScriptDialog" && call[3].accept === false));
+    assert.equal(releases, 2);
+    assert.deepEqual(pausedVisualWork, []);
+    assert.equal(snapshots.at(-1).some(record => record.buttons?.length), false);
+  } finally {
+    dialogOpen = false; release.resolve({}); focus.resolve({});
+  }
+});
+
 test("click receipt observation returns promptly when a dialog opens after native release acknowledgement", async (t) => {
   const f = fixture(t, { missingClickReceipt:true });
   f.router.start(); f.router.bind(binding); f.open("lease");
@@ -5028,4 +5324,201 @@ test("expiry while persisting native attachment intent removes the unissued inte
   assert.equal(f.calls.some(call => call[0] === "debugger.attach"), false);
   assert.deepEqual(snapshots.at(-1), []);
   assert.deepEqual([...f.attached], []);
+});
+
+
+test("background actions keep the selected user tab and send only the destination move", async (t) => {
+  const f = fixture(t);
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  assert.equal(await f.call("visibility.get", {}, { id: null }), false);
+  await f.call("cua.click", { options: { x: 620, y: 420 } }, { id: "2" });
+  const moves = f.calls.filter(item => item[0] === "debugger.sendCommand" &&
+    item[1].tabId === 2 && item[2] === "Input.dispatchMouseEvent" && item[3].type === "mouseMoved");
+  assert.equal(moves.length, 1);
+  assert.deepEqual({ x: moves[0][3].x, y: moves[0][3].y }, { x: 620, y: 420 });
+  assert.equal(f.calls.some(item => item[0] === "tabs.update" && item[2].active === true), false);
+  const receipt = f.emitted.find(item => item.event === "interaction_receipt");
+  assert.equal(receipt.outcome, "confirmed");
+  assert.equal(receipt.nativeEvents, 3);
+  assert.ok(receipt.timeline.some(item => item.stage === "click-confirmed"));
+});
+
+test("new tabs are background by default and explicit activation remains available", async (t) => {
+  const f = fixture(t);
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  await f.call("tabs.new", { url: "https://example.com/new" }, { id: null });
+  await f.call("tabs.new", { url: "https://example.com/shown", options: { active: true } }, { id: null });
+  const created = f.calls.filter(item => item[0] === "tabs.create");
+  assert.equal(created[0][1].active, false);
+  assert.equal(created[1][1].active, true);
+});
+
+test("keyboard target feedback moves only the visual pointer before existing fill", async (t) => {
+  const events = [];
+  const f = fixture(t, { visual: {
+    beforeAction: async () => ({}),
+    beforePointer: async value => events.push(value),
+    feedback: async () => ({}),
+    releaseTab: async () => ({}),
+  } });
+  const native = f.chrome.scripting.executeScript;
+  f.chrome.scripting.executeScript = async input => {
+    if (input.args?.[0].command === "writeTarget")
+      return [{ result: { ok: true, value: { ref: "input-ref", documentToken: "input-document",
+        condition: { kind: "value", value: "typed value" } } } }];
+    if (input.args?.[0].command === "postcondition")
+      return [{ result: { ok: true, value: true } }];
+    if (["keyboardTarget", "resolve"].includes(input.args?.[0].command))
+      return [{ result: { ok: true, value: { point: { x: 150, y: 110 }, rect: {x:140,y:100,width:20,height:20}, ref: "input-ref" } } }];
+    return native(input);
+  };
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  await f.call("tab.fill", { ref: "input-ref", text: "typed value" });
+  assert.deepEqual(events.at(-1).point, { x: 150, y: 110 });
+  assert.equal(events.at(-1).phase, "typing");
+  assert.equal(events.at(-1).wait, false);
+  assert.equal(f.calls.some(item => item[0] === "debugger.sendCommand" && item[2] === "Input.dispatchMouseEvent"), false);
+});
+
+
+test("background input focus emulation is journaled before enabling and restored after the actual click", async (t) => {
+  const snapshots = [];
+  const f = fixture(t, { persistOwned: async records => snapshots.push(structuredClone(records)) });
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  const native = f.chrome.debugger.sendCommand;
+  f.chrome.debugger.sendCommand = async (source, method, params) => {
+    if (method === "Emulation.setFocusEmulationEnabled" && params.enabled)
+      assert.ok(snapshots.at(-1).some(record => record.tabId === 2 && record.focusEmulation === true));
+    return native(source, method, params);
+  };
+  await f.call("cua.click", { options: { x: 510, y: 360 } }, { id: "2" });
+  const commands = f.calls.filter(call => call[0] === "debugger.sendCommand");
+  const enabled = commands.findIndex(call => call[2] === "Emulation.setFocusEmulationEnabled" && call[3].enabled);
+  const input = commands.findIndex(call => call[2] === "Input.dispatchMouseEvent");
+  const disabled = commands.findIndex(call => call[2] === "Emulation.setFocusEmulationEnabled" && call[3].enabled === false);
+  assert.ok(enabled >= 0 && enabled < input && disabled > input);
+  assert.equal(commands.filter(call => call[2] === "Input.dispatchMouseEvent" && call[3].type === "mouseMoved").length, 1);
+  assert.equal(f.calls.some(call => call[0] === "tabs.update" && call[2].active), false);
+  assert.equal(snapshots.at(-1).some(record => record.focusEmulation), false);
+});
+
+test("cancelled background input restores focus emulation without waiting on the expired action signal", async (t) => {
+  const f = fixture(t);
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const native = f.chrome.debugger.sendCommand;
+  f.chrome.debugger.sendCommand = async (source, method, params) => {
+    if (method === "Input.dispatchMouseEvent" && params.type === "mouseMoved") {
+      entered.resolve(); await release.promise;
+    }
+    return native(source, method, params);
+  };
+  const stop = new AbortController();
+  const action = f.call("cua.move", { options: { x: 500, y: 300 } }, { id: "2", signal: stop.signal });
+  const rejected = assert.rejects(action, /cancel background input/);
+  await entered.promise; stop.abort(new Error("cancel background input")); await rejected;
+  assert.ok(f.calls.some(call => call[0] === "debugger.sendCommand" &&
+    call[2] === "Emulation.setFocusEmulationEnabled" && call[3].enabled === false));
+  release.resolve();
+});
+
+test("failed focus restoration retains the journal intent and Worker recovery clears only that owned override", async (t) => {
+  const snapshots = [];
+  const f = fixture(t, { persistOwned: async records => snapshots.push(structuredClone(records)) });
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  const native = f.chrome.debugger.sendCommand;
+  let rejectRestore = true;
+  f.chrome.debugger.sendCommand = async (source, method, params) => {
+    if (rejectRestore && method === "Emulation.setFocusEmulationEnabled" && params.enabled === false)
+      throw new Error("restoration rejected");
+    return native(source, method, params);
+  };
+  await assert.rejects(f.call("cua.move", { options: { x: 400, y: 300 } }, { id: "2" }), { code: "CDP_DISCONNECTED" });
+  const saved = snapshots.at(-1);
+  assert.ok(saved.some(record => record.tabId === 2 && record.focusEmulation === true));
+  rejectRestore = false;
+  f.attached.add(9);
+  const recovered = createBrowserRouter(f.chrome);
+  recovered.start();
+  const before = f.calls.length;
+  const receipts = await recovered.recoverOwnedControls(saved);
+  assert.equal(receipts[0].receipt.closed, true);
+  const restored = f.calls.slice(before).filter(call => call[0] === "debugger.sendCommand" &&
+    call[2] === "Emulation.setFocusEmulationEnabled");
+  assert.deepEqual(restored.map(call => [call[1].tabId, call[3].enabled]), [[2, false]]);
+  assert.equal(f.attached.has(9), true);
+  await recovered.dispose();
+});
+
+test("managed input leaves a successful same-lease raw focus override under its caller's control", async (t) => {
+  const f = fixture(t);
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  await f.call("cdp.send", { method: "Emulation.setFocusEmulationEnabled", params: { enabled: true } }, { id: "2" });
+  await f.call("cua.move", { options: { x: 420, y: 240 } }, { id: "2" });
+  const overrides = f.calls.filter(call => call[0] === "debugger.sendCommand" &&
+    call[2] === "Emulation.setFocusEmulationEnabled");
+  assert.deepEqual(overrides.map(call => call[3].enabled), [true]);
+  await f.call("cdp.send", { method: "Emulation.setFocusEmulationEnabled", params: { enabled: false } }, { id: "2" });
+});
+
+
+test("Worker recovery releases held input before clearing background focus and keeps failed cleanup durable", async (t) => {
+  for (const failKeyRelease of [false, true]) await t.test(failKeyRelease ? "failed native release" : "confirmed native release", async (t) => {
+    const snapshots = [];
+    const f = fixture(t, { persistOwned: async records => snapshots.push(structuredClone(records)) });
+    f.router.start(); f.router.bind(binding); f.open("lease", "2");
+    await f.call("cdp.send", { method: "Runtime.enable" }, { id: "2" });
+    const saved = structuredClone(snapshots.at(-1));
+    Object.assign(saved[0], {
+      focusEmulation: true,
+      buttons: [{ source: { tabId: 2 }, params: { x: 80, y: 60, button: "left" } }],
+      keys: [{ source: { tabId: 2 }, params: { key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16 } }],
+    });
+    let durable = structuredClone(saved);
+    const recovered = createBrowserRouter(f.chrome, { persistOwned: async records => { durable = structuredClone(records); } });
+    recovered.start();
+    const cleanup = [];
+    const native = f.chrome.debugger.sendCommand;
+    let rejectKey = failKeyRelease;
+    f.chrome.debugger.sendCommand = async (source, method, params) => {
+      if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") cleanup.push("mouseReleased");
+      if (method === "Input.dispatchKeyEvent" && params.type === "keyUp") {
+        cleanup.push("keyUp");
+        if (rejectKey) throw new Error("native key release rejected");
+      }
+      if (method === "Emulation.setFocusEmulationEnabled" && params.enabled === false) cleanup.push("focusRestored");
+      return native(source, method, params);
+    };
+    if (failKeyRelease) {
+      await assert.rejects(recovered.recoverOwnedControls(saved), { code: "CDP_DISCONNECTED" });
+      assert.deepEqual(cleanup, ["mouseReleased", "keyUp"]);
+      assert.equal(durable[0].focusEmulation, true);
+      assert.equal(durable[0].keys.length, 1);
+      assert.equal(durable[0].buttons.length, 1);
+      assert.equal(f.attached.has(2), true);
+      rejectKey = false;
+      cleanup.length = 0;
+      const receipt = await recovered.endLease("lease");
+      assert.equal(receipt.closed, true);
+    } else {
+      const receipts = await recovered.recoverOwnedControls(saved);
+      assert.equal(receipts[0].receipt.closed, true);
+    }
+    assert.deepEqual(cleanup, ["mouseReleased", "keyUp", "focusRestored"]);
+    assert.deepEqual(durable, []);
+    await recovered.dispose();
+  });
+});
+
+
+test("background keyboard focus is prepared before the exact target is focused and verified", async (t) => {
+  const f = fixture(t);
+  f.router.start(); f.router.bind(binding); f.open("lease");
+  await f.call("locator.press", { locator: { query: { kind: "selector", selector: "#field" } }, value: "x" }, { id: "2" });
+  const enabled = f.calls.findIndex(item => item[0] === "debugger.sendCommand" && item[2] === "Emulation.setFocusEmulationEnabled" && item[3].enabled);
+  const focused = f.calls.findIndex(item => item[0] === "scripting.executeScript" && item[1].args[0].command === "focus");
+  const verified = f.calls.findIndex(item => item[0] === "scripting.executeScript" && item[1].args[0].command === "assertFocus");
+  const input = f.calls.findIndex(item => item[0] === "debugger.sendCommand" && item[2] === "Input.dispatchKeyEvent");
+  assert.ok(enabled >= 0 && enabled < focused && focused < verified && verified < input);
 });

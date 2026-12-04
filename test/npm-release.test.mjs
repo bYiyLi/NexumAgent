@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   assertNoSourceMaps,
@@ -32,6 +36,48 @@ test("stable latest releases publish only the SDK while next keeps the optional 
   assert.deepEqual(packagesForTag("latest").map((item) => item.key), ["sdk"]);
   assert.deepEqual(packagesForTag("next").map((item) => item.key), ["sdk", "browser"]);
   assert.throws(() => packagesForTag("beta"), /Unsupported npm dist-tag/);
+});
+
+test("Agent Desktop next selection excludes SDK and Browser publication", () => {
+  assert.deepEqual(packagesForTag("next", true).map(item => item.key), ["desktop"]);
+  assert.throws(() => packagesForTag("latest", true), /next dist-tag/);
+  assert.deepEqual(releasePlan({
+    eventName: "workflow_dispatch", ref: "refs/heads/codex/phase57-desktop", runNumber: "44",
+    desktopOnly: true, desktopVersion: "0.0.1", tags: ["v1.1.3"],
+  }), { mode: "preview", tag: "next", version: "0.0.1-next.44" });
+  assert.throws(() => releasePlan({
+    eventName: "workflow_dispatch", ref: "refs/heads/another-branch", runNumber: "44", desktopOnly: true,
+  }), /main or codex\/phase57-desktop/);
+});
+
+test("Desktop preview preparation preserves the published SDK peer range and other package manifests", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "nexum-desktop-release-test-"));
+  try {
+    await mkdir(path.join(root, "scripts"));
+    await mkdir(path.join(root, "packages/agent-desktop"), { recursive: true });
+    await mkdir(path.join(root, "packages/extension-api"), { recursive: true });
+    await mkdir(path.join(root, "packages/browser"), { recursive: true });
+    await copyFile(new URL("../scripts/npm-release.mjs", import.meta.url), path.join(root, "scripts/npm-release.mjs"));
+    await writeFile(path.join(root, "package.json"), '{"type":"module"}');
+    const manifest = { name: "@nexum-hub/agent-desktop", version: "0.0.1", publishConfig: { tag: "next" },
+      peerDependencies: { "@nexum-hub/sdk": ">=1.1.3 <2" } };
+    await writeFile(path.join(root, "packages/agent-desktop/package.json"), JSON.stringify(manifest));
+    for (const pkg of ["extension-api", "browser"]) {
+      await writeFile(path.join(root, "packages", pkg, "package.json"), "preserved package manifest");
+    }
+    execFileSync(process.execPath, [path.join(root, "scripts/npm-release.mjs"), "prepare"], {
+      env: { ...process.env, NEXUM_RELEASE_AGENT_DESKTOP: "true", GITHUB_EVENT_NAME: "workflow_dispatch",
+        GITHUB_REF: "refs/heads/codex/phase57-desktop", GITHUB_RUN_NUMBER: "47", GITHUB_ENV: "" },
+    });
+    const actual = JSON.parse(await readFile(path.join(root, "packages/agent-desktop/package.json"), "utf8"));
+    assert.equal(actual.version, "0.0.1-next.47");
+    assert.equal(actual.peerDependencies["@nexum-hub/sdk"], ">=1.1.3 <2");
+    for (const pkg of ["extension-api", "browser"]) {
+      assert.equal(await readFile(path.join(root, "packages", pkg, "package.json"), "utf8"), "preserved package manifest");
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("manual release without tags starts from 0.0.1 and uses a unique preview", () => {

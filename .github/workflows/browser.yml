@@ -77,20 +77,12 @@ jobs:
         env:
           NEXUM_BROWSER_NATIVE_HEADFUL: "1"
         run: xvfb-run -a -s '-screen 0 1280x800x24' bash scripts/native-user-stop-linux.sh
-      - name: Exercise native Edge profile isolation and visual cleanup on macOS
-        if: runner.os == 'macOS'
-        timeout-minutes: 6
-        env:
-          NEXUM_BROWSER_NATIVE_BINARY: /Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge
-        run: |
-          test -x "$NEXUM_BROWSER_NATIVE_BINARY"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' '/Applications/Microsoft Edge.app/Contents/Info.plist'
-          shasum -a 256 "$NEXUM_BROWSER_NATIVE_BINARY"
-          node --experimental-vm-modules --test --test-timeout=120000 --test-concurrency=1 --test-name-pattern='native independent browser profiles|native visual feedback preserves user groups' packages/browser/test/native-client.acceptance.mjs packages/browser/test/native-visual.acceptance.mjs
+      - name: Exercise Phase 55 observation, verification and diagnostic artifacts in Chrome
+        run: node --experimental-vm-modules --test --test-concurrency=1 packages/browser/test/native-action-verification.acceptance.mjs packages/browser/test/native-network.acceptance.mjs packages/browser/test/native-storage-diagnostics.acceptance.mjs packages/browser/test/native-visual-debugging.acceptance.mjs packages/browser/test/native-performance-audit.acceptance.mjs
       - name: Exercise real opt-in WebMCP registrations and stale-registration rejection
         env:
           NEXUM_BROWSER_WEBMCP_TESTING: "1"
-        run: node --experimental-vm-modules --test --test-name-pattern="native WebMCP" packages/browser/test/native-capabilities.acceptance.mjs
+        run: node --experimental-vm-modules --test --test-concurrency=1 --test-name-pattern="native WebMCP" packages/browser/test/native-capabilities.acceptance.mjs packages/browser/test/native-webmcp.acceptance.mjs
       - name: Exercise anonymous public Google Docs export through the actual browser
         # Keep real, assertion-based site checks; run them on explicit demand.
         # Public providers may redirect GitHub runners to anti-bot challenges.

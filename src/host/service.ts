@@ -770,6 +770,14 @@ export class HostService {
     return { status: this.#extensions.runStatus(value.runId) };
   }
 
+  async shutdown(value: unknown): Promise<{ closed: true }> {
+    requireCondition(isPlainRecord(value) && Object.keys(value).length === 1 &&
+      value.instanceId === this.#instanceId,
+    "invalid_host_shutdown", "Host shutdown requires this exact instance.");
+    await this.close();
+    return { closed: true };
+  }
+
   close(): Promise<void> {
     if (this.#closeTask) return this.#closeTask;
     this.#closed = true;
@@ -777,12 +785,18 @@ export class HostService {
       const outcomes = await Promise.allSettled([
         Promise.resolve().then(() => this.#runner?.close()),
         Promise.resolve().then(() => this.#packages?.close()),
-        Promise.resolve().then(() => this.#extensions?.close()),
+        Promise.resolve().then(() => this.#extensions?.close(this.#lifetime.aborted)),
         this.#packageChange?.begin,
       ]);
       const failure = outcomes.find((result) => result.status === "rejected");
       if (failure?.status === "rejected") throw failure.reason;
     })();
-    return this.#closeTask;
+    const attempt = this.#closeTask;
+    void attempt.catch(() => {
+      // Keep admission closed, but allow a later shutdown request to observe
+      // actual resource settlement and retry previously unconfirmed cleanup.
+      if (this.#closeTask === attempt) this.#closeTask = undefined;
+    });
+    return attempt;
   }
 }

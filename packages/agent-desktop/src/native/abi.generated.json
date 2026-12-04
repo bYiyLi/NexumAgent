@@ -1,0 +1,2612 @@
+{
+  "opaque": [
+    "AdAdapter",
+    "AdAppList",
+    "AdDisplayList",
+    "AdExactSurfaceList",
+    "AdExactWindowList",
+    "AdImageBuffer",
+    "AdNotificationList"
+  ],
+  "structs": {
+    "AdNativeHandle": [
+      {
+        "name": "ptr",
+        "type": "void *"
+      }
+    ],
+    "AdScrollParams": [
+      {
+        "name": "direction",
+        "type": "int32_t"
+      },
+      {
+        "name": "amount",
+        "type": "uint32_t"
+      }
+    ],
+    "AdKeyCombo": [
+      {
+        "name": "key",
+        "type": "char *"
+      },
+      {
+        "name": "modifiers",
+        "type": "int32_t *"
+      },
+      {
+        "name": "modifier_count",
+        "type": "uint32_t"
+      }
+    ],
+    "AdPoint": [
+      {
+        "name": "x",
+        "type": "double"
+      },
+      {
+        "name": "y",
+        "type": "double"
+      }
+    ],
+    "AdDragParams": [
+      {
+        "name": "from",
+        "type": "AdPoint"
+      },
+      {
+        "name": "to",
+        "type": "AdPoint"
+      },
+      {
+        "name": "duration_ms",
+        "type": "uint64_t"
+      },
+      {
+        "name": "drop_delay_ms",
+        "type": "uint64_t"
+      }
+    ],
+    "AdAction": [
+      {
+        "name": "kind",
+        "type": "int32_t"
+      },
+      {
+        "name": "text",
+        "type": "char *"
+      },
+      {
+        "name": "scroll",
+        "type": "AdScrollParams"
+      },
+      {
+        "name": "key",
+        "type": "AdKeyCombo"
+      },
+      {
+        "name": "drag",
+        "type": "AdDragParams"
+      }
+    ],
+    "AdElementState": [
+      {
+        "name": "role",
+        "type": "char *"
+      },
+      {
+        "name": "states",
+        "type": "char **"
+      },
+      {
+        "name": "state_count",
+        "type": "uint32_t"
+      },
+      {
+        "name": "value",
+        "type": "char *"
+      }
+    ],
+    "AdActionStep": [
+      {
+        "name": "label",
+        "type": "char *"
+      },
+      {
+        "name": "outcome",
+        "type": "char *"
+      },
+      {
+        "name": "mechanism",
+        "type": "int32_t"
+      },
+      {
+        "name": "has_mechanism",
+        "type": "bool"
+      },
+      {
+        "name": "verified",
+        "type": "bool"
+      },
+      {
+        "name": "has_verified",
+        "type": "bool"
+      },
+      {
+        "name": "_reserved",
+        "type": "uint64_t"
+      }
+    ],
+    "AdDeliverySemantics": [
+      {
+        "name": "delivery",
+        "type": "int32_t"
+      },
+      {
+        "name": "retry",
+        "type": "int32_t"
+      }
+    ],
+    "AdActionResult": [
+      {
+        "name": "action",
+        "type": "char *"
+      },
+      {
+        "name": "ref_id",
+        "type": "char *"
+      },
+      {
+        "name": "post_state",
+        "type": "AdElementState *"
+      },
+      {
+        "name": "steps",
+        "type": "AdActionStep *"
+      },
+      {
+        "name": "step_count",
+        "type": "uint32_t"
+      },
+      {
+        "name": "details_json",
+        "type": "char *"
+      },
+      {
+        "name": "disposition",
+        "type": "AdDeliverySemantics"
+      }
+    ],
+    "AdRefProcess": [
+      {
+        "name": "pid",
+        "type": "uint32_t"
+      }
+    ],
+    "AdRefIdentity": [
+      {
+        "name": "role",
+        "type": "char *"
+      },
+      {
+        "name": "name",
+        "type": "char *"
+      },
+      {
+        "name": "value",
+        "type": "char *"
+      },
+      {
+        "name": "description",
+        "type": "char *"
+      },
+      {
+        "name": "native_id",
+        "type": "char *"
+      }
+    ],
+    "AdRect": [
+      {
+        "name": "x",
+        "type": "double"
+      },
+      {
+        "name": "y",
+        "type": "double"
+      },
+      {
+        "name": "width",
+        "type": "double"
+      },
+      {
+        "name": "height",
+        "type": "double"
+      }
+    ],
+    "AdRefGeometry": [
+      {
+        "name": "bounds",
+        "type": "AdRect"
+      },
+      {
+        "name": "bounds_hash",
+        "type": "uint64_t"
+      },
+      {
+        "name": "has_bounds",
+        "type": "bool"
+      },
+      {
+        "name": "has_bounds_hash",
+        "type": "bool"
+      },
+      {
+        "name": "bounds_space",
+        "type": "int32_t"
+      }
+    ],
+    "AdStringSlice": [
+      {
+        "name": "items",
+        "type": "char *const *"
+      },
+      {
+        "name": "count",
+        "type": "size_t"
+      }
+    ],
+    "AdRefCapabilities": [
+      {
+        "name": "states",
+        "type": "AdStringSlice"
+      },
+      {
+        "name": "available_actions",
+        "type": "AdStringSlice"
+      }
+    ],
+    "AdRefSource": [
+      {
+        "name": "app",
+        "type": "char *"
+      },
+      {
+        "name": "window_id",
+        "type": "char *"
+      },
+      {
+        "name": "window_title",
+        "type": "char *"
+      },
+      {
+        "name": "window_bounds_hash",
+        "type": "uint64_t"
+      },
+      {
+        "name": "surface",
+        "type": "int32_t"
+      },
+      {
+        "name": "has_window_bounds_hash",
+        "type": "bool"
+      }
+    ],
+    "AdRefScope": [
+      {
+        "name": "root_ref",
+        "type": "char *"
+      },
+      {
+        "name": "path",
+        "type": "uint32_t *"
+      },
+      {
+        "name": "path_count",
+        "type": "size_t"
+      },
+      {
+        "name": "path_is_absolute",
+        "type": "bool"
+      }
+    ],
+    "AdRefEntry": [
+      {
+        "name": "process",
+        "type": "AdRefProcess"
+      },
+      {
+        "name": "identity",
+        "type": "AdRefIdentity"
+      },
+      {
+        "name": "geometry",
+        "type": "AdRefGeometry"
+      },
+      {
+        "name": "capabilities",
+        "type": "AdRefCapabilities"
+      },
+      {
+        "name": "source",
+        "type": "AdRefSource"
+      },
+      {
+        "name": "scope",
+        "type": "AdRefScope"
+      }
+    ],
+    "AdExactRefEntry": [
+      {
+        "name": "version",
+        "type": "uint32_t"
+      },
+      {
+        "name": "size",
+        "type": "uint32_t"
+      },
+      {
+        "name": "entry",
+        "type": "AdRefEntry"
+      },
+      {
+        "name": "process_instance",
+        "type": "char *"
+      },
+      {
+        "name": "identifier_kind",
+        "type": "int32_t"
+      }
+    ],
+    "AdWindowInfo": [
+      {
+        "name": "id",
+        "type": "char *"
+      },
+      {
+        "name": "title",
+        "type": "char *"
+      },
+      {
+        "name": "app_name",
+        "type": "char *"
+      },
+      {
+        "name": "pid",
+        "type": "uint32_t"
+      },
+      {
+        "name": "bounds",
+        "type": "AdRect"
+      },
+      {
+        "name": "has_bounds",
+        "type": "bool"
+      },
+      {
+        "name": "is_focused",
+        "type": "bool"
+      }
+    ],
+    "AdExactWindowInfo": [
+      {
+        "name": "version",
+        "type": "uint32_t"
+      },
+      {
+        "name": "size",
+        "type": "uint32_t"
+      },
+      {
+        "name": "window",
+        "type": "AdWindowInfo"
+      },
+      {
+        "name": "process_instance",
+        "type": "char *"
+      },
+      {
+        "name": "accessible",
+        "type": "bool"
+      }
+    ],
+    "AdAppInfo": [
+      {
+        "name": "name",
+        "type": "char *"
+      },
+      {
+        "name": "pid",
+        "type": "uint32_t"
+      },
+      {
+        "name": "bundle_id",
+        "type": "char *"
+      }
+    ],
+    "AdOptionalU64": [
+      {
+        "name": "value",
+        "type": "uint64_t"
+      },
+      {
+        "name": "present",
+        "type": "bool"
+      }
+    ],
+    "AdWaitSurfaceModes": [
+      {
+        "name": "menu",
+        "type": "bool"
+      },
+      {
+        "name": "menu_closed",
+        "type": "bool"
+      },
+      {
+        "name": "notification",
+        "type": "bool"
+      }
+    ],
+    "AdWaitMode": [
+      {
+        "name": "pause",
+        "type": "AdOptionalU64"
+      },
+      {
+        "name": "element",
+        "type": "char *"
+      },
+      {
+        "name": "window",
+        "type": "char *"
+      },
+      {
+        "name": "text",
+        "type": "char *"
+      },
+      {
+        "name": "surfaces",
+        "type": "AdWaitSurfaceModes"
+      }
+    ],
+    "AdOptionalUsize": [
+      {
+        "name": "value",
+        "type": "size_t"
+      },
+      {
+        "name": "present",
+        "type": "bool"
+      }
+    ],
+    "AdWaitPredicate": [
+      {
+        "name": "predicate",
+        "type": "char *"
+      },
+      {
+        "name": "value",
+        "type": "char *"
+      },
+      {
+        "name": "action",
+        "type": "char *"
+      },
+      {
+        "name": "count",
+        "type": "AdOptionalUsize"
+      }
+    ],
+    "AdWaitScope": [
+      {
+        "name": "timeout_ms",
+        "type": "uint64_t"
+      },
+      {
+        "name": "app",
+        "type": "char *"
+      }
+    ],
+    "AdWaitArgs": [
+      {
+        "name": "mode",
+        "type": "AdWaitMode"
+      },
+      {
+        "name": "predicate",
+        "type": "AdWaitPredicate"
+      },
+      {
+        "name": "scope",
+        "type": "AdWaitScope"
+      }
+    ],
+    "AdDisplayInfo": [
+      {
+        "name": "version",
+        "type": "uint32_t"
+      },
+      {
+        "name": "size",
+        "type": "uint32_t"
+      },
+      {
+        "name": "id",
+        "type": "char *"
+      },
+      {
+        "name": "bounds",
+        "type": "AdRect"
+      },
+      {
+        "name": "is_primary",
+        "type": "bool"
+      },
+      {
+        "name": "scale",
+        "type": "double"
+      }
+    ],
+    "AdMouseEvent": [
+      {
+        "name": "kind",
+        "type": "int32_t"
+      },
+      {
+        "name": "point",
+        "type": "AdPoint"
+      },
+      {
+        "name": "button",
+        "type": "int32_t"
+      },
+      {
+        "name": "click_count",
+        "type": "uint32_t"
+      }
+    ],
+    "AdNotificationIdentity": [
+      {
+        "name": "app",
+        "type": "char *"
+      },
+      {
+        "name": "title",
+        "type": "char *"
+      }
+    ],
+    "AdNotificationActionRequest": [
+      {
+        "name": "index",
+        "type": "uint32_t"
+      },
+      {
+        "name": "policy",
+        "type": "int32_t"
+      },
+      {
+        "name": "action_name",
+        "type": "char *"
+      },
+      {
+        "name": "identity",
+        "type": "AdNotificationIdentity"
+      }
+    ],
+    "AdNotificationFilter": [
+      {
+        "name": "app",
+        "type": "char *"
+      },
+      {
+        "name": "text",
+        "type": "char *"
+      },
+      {
+        "name": "limit",
+        "type": "uint32_t"
+      },
+      {
+        "name": "has_limit",
+        "type": "bool"
+      }
+    ],
+    "AdNotificationInfo": [
+      {
+        "name": "index",
+        "type": "uint32_t"
+      },
+      {
+        "name": "app_name",
+        "type": "char *"
+      },
+      {
+        "name": "title",
+        "type": "char *"
+      },
+      {
+        "name": "body",
+        "type": "char *"
+      },
+      {
+        "name": "actions",
+        "type": "char **"
+      },
+      {
+        "name": "action_count",
+        "type": "uint32_t"
+      }
+    ],
+    "AdFindSelection": [
+      {
+        "name": "kind",
+        "type": "int32_t"
+      },
+      {
+        "name": "nth",
+        "type": "uint32_t"
+      }
+    ],
+    "AdFindControl": [
+      {
+        "name": "version",
+        "type": "uint32_t"
+      },
+      {
+        "name": "selection",
+        "type": "AdFindSelection"
+      },
+      {
+        "name": "timeout_ms",
+        "type": "uint64_t"
+      }
+    ],
+    "AdFindIdentity": [
+      {
+        "name": "role",
+        "type": "char *"
+      },
+      {
+        "name": "name",
+        "type": "char *"
+      },
+      {
+        "name": "description",
+        "type": "char *"
+      },
+      {
+        "name": "native_id",
+        "type": "char *"
+      },
+      {
+        "name": "value",
+        "type": "char *"
+      }
+    ],
+    "AdFindStatePredicate": [
+      {
+        "name": "token",
+        "type": "char *"
+      },
+      {
+        "name": "expected",
+        "type": "int32_t"
+      }
+    ],
+    "AdFindStateSlice": [
+      {
+        "name": "items",
+        "type": "AdFindStatePredicate *"
+      },
+      {
+        "name": "count",
+        "type": "size_t"
+      }
+    ],
+    "AdFindFilter": [
+      {
+        "name": "identity",
+        "type": "AdFindIdentity"
+      },
+      {
+        "name": "has_text",
+        "type": "char *"
+      },
+      {
+        "name": "states",
+        "type": "AdFindStateSlice"
+      },
+      {
+        "name": "has",
+        "type": "AdFindQuery *"
+      },
+      {
+        "name": "has_not",
+        "type": "AdFindQuery *"
+      },
+      {
+        "name": "exact",
+        "type": "bool"
+      }
+    ],
+    "AdFindQuery": [
+      {
+        "name": "control",
+        "type": "AdFindControl"
+      },
+      {
+        "name": "filter",
+        "type": "AdFindFilter"
+      }
+    ],
+    "AdScreenshotTarget": [
+      {
+        "name": "kind",
+        "type": "int32_t"
+      },
+      {
+        "name": "screen_index",
+        "type": "uint64_t"
+      }
+    ],
+    "AdSurfaceInfo": [
+      {
+        "name": "kind",
+        "type": "char *"
+      },
+      {
+        "name": "title",
+        "type": "char *"
+      },
+      {
+        "name": "item_count",
+        "type": "int64_t"
+      }
+    ],
+    "AdExactSurfaceInfo": [
+      {
+        "name": "version",
+        "type": "uint32_t"
+      },
+      {
+        "name": "size",
+        "type": "uint32_t"
+      },
+      {
+        "name": "id",
+        "type": "char *"
+      },
+      {
+        "name": "surface",
+        "type": "AdSurfaceInfo"
+      },
+      {
+        "name": "unclassified",
+        "type": "char *"
+      }
+    ],
+    "AdNodeContent": [
+      {
+        "name": "ref_id",
+        "type": "char *"
+      },
+      {
+        "name": "role",
+        "type": "char *"
+      },
+      {
+        "name": "name",
+        "type": "char *"
+      },
+      {
+        "name": "value",
+        "type": "char *"
+      },
+      {
+        "name": "description",
+        "type": "char *"
+      },
+      {
+        "name": "hint",
+        "type": "char *"
+      }
+    ],
+    "AdNodePresentation": [
+      {
+        "name": "states",
+        "type": "char **"
+      },
+      {
+        "name": "bounds",
+        "type": "AdRect"
+      },
+      {
+        "name": "state_count",
+        "type": "uint32_t"
+      },
+      {
+        "name": "has_bounds",
+        "type": "bool"
+      }
+    ],
+    "AdNodeRelation": [
+      {
+        "name": "parent_index",
+        "type": "int32_t"
+      },
+      {
+        "name": "child_start",
+        "type": "uint32_t"
+      },
+      {
+        "name": "child_count",
+        "type": "uint32_t"
+      }
+    ],
+    "AdNode": [
+      {
+        "name": "content",
+        "type": "AdNodeContent"
+      },
+      {
+        "name": "presentation",
+        "type": "AdNodePresentation"
+      },
+      {
+        "name": "relation",
+        "type": "AdNodeRelation"
+      }
+    ],
+    "AdNodeTree": [
+      {
+        "name": "nodes",
+        "type": "AdNode *"
+      },
+      {
+        "name": "count",
+        "type": "uint32_t"
+      }
+    ],
+    "AdTreeOptions": [
+      {
+        "name": "max_depth",
+        "type": "uint8_t"
+      },
+      {
+        "name": "include_bounds",
+        "type": "bool"
+      },
+      {
+        "name": "interactive_only",
+        "type": "bool"
+      },
+      {
+        "name": "compact",
+        "type": "bool"
+      },
+      {
+        "name": "surface",
+        "type": "int32_t"
+      }
+    ],
+    "AdWindowOp": [
+      {
+        "name": "kind",
+        "type": "int32_t"
+      },
+      {
+        "name": "width",
+        "type": "double"
+      },
+      {
+        "name": "height",
+        "type": "double"
+      },
+      {
+        "name": "x",
+        "type": "double"
+      },
+      {
+        "name": "y",
+        "type": "double"
+      }
+    ],
+    "AdCommandOutput": [
+      {
+        "name": "version",
+        "type": "uint32_t"
+      },
+      {
+        "name": "size",
+        "type": "uint32_t"
+      },
+      {
+        "name": "kind",
+        "type": "int32_t"
+      },
+      {
+        "name": "json",
+        "type": "char *"
+      },
+      {
+        "name": "stdout_data",
+        "type": "uint8_t *"
+      },
+      {
+        "name": "stdout_len",
+        "type": "uint64_t"
+      },
+      {
+        "name": "exit_code",
+        "type": "int32_t"
+      }
+    ]
+  },
+  "enums": {
+    "AdResult": {
+      "storage": "int32_t",
+      "values": {
+        "AD_RESULT_OK": 0,
+        "AD_RESULT_ERR_PERM_DENIED": -1,
+        "AD_RESULT_ERR_ELEMENT_NOT_FOUND": -2,
+        "AD_RESULT_ERR_APP_NOT_FOUND": -3,
+        "AD_RESULT_ERR_ACTION_FAILED": -4,
+        "AD_RESULT_ERR_ACTION_NOT_SUPPORTED": -5,
+        "AD_RESULT_ERR_STALE_REF": -6,
+        "AD_RESULT_ERR_WINDOW_NOT_FOUND": -7,
+        "AD_RESULT_ERR_PLATFORM_NOT_SUPPORTED": -8,
+        "AD_RESULT_ERR_TIMEOUT": -9,
+        "AD_RESULT_ERR_INVALID_ARGS": -10,
+        "AD_RESULT_ERR_NOTIFICATION_NOT_FOUND": -11,
+        "AD_RESULT_ERR_INTERNAL": -12,
+        "AD_RESULT_ERR_SNAPSHOT_NOT_FOUND": -13,
+        "AD_RESULT_ERR_POLICY_DENIED": -14,
+        "AD_RESULT_ERR_AMBIGUOUS_TARGET": -15,
+        "AD_RESULT_ERR_APP_UNRESPONSIVE": -16,
+        "AD_RESULT_ERR_SANDBOX_NOT_FOUND": -17
+      }
+    },
+    "AdImageFormat": {
+      "storage": "int32_t",
+      "values": {
+        "AD_IMAGE_FORMAT_PNG": 0,
+        "AD_IMAGE_FORMAT_JPG": 1
+      }
+    },
+    "AdActionKind": {
+      "storage": "int32_t",
+      "values": {
+        "AD_ACTION_KIND_CLICK": 0,
+        "AD_ACTION_KIND_DOUBLE_CLICK": 1,
+        "AD_ACTION_KIND_RIGHT_CLICK": 2,
+        "AD_ACTION_KIND_TRIPLE_CLICK": 3,
+        "AD_ACTION_KIND_SET_VALUE": 4,
+        "AD_ACTION_KIND_SET_FOCUS": 5,
+        "AD_ACTION_KIND_EXPAND": 6,
+        "AD_ACTION_KIND_COLLAPSE": 7,
+        "AD_ACTION_KIND_SELECT": 8,
+        "AD_ACTION_KIND_TOGGLE": 9,
+        "AD_ACTION_KIND_CHECK": 10,
+        "AD_ACTION_KIND_UNCHECK": 11,
+        "AD_ACTION_KIND_SCROLL": 12,
+        "AD_ACTION_KIND_SCROLL_TO": 13,
+        "AD_ACTION_KIND_PRESS_KEY": 14,
+        "AD_ACTION_KIND_KEY_DOWN": 15,
+        "AD_ACTION_KIND_KEY_UP": 16,
+        "AD_ACTION_KIND_TYPE_TEXT": 17,
+        "AD_ACTION_KIND_CLEAR": 18,
+        "AD_ACTION_KIND_HOVER": 19,
+        "AD_ACTION_KIND_DRAG": 20
+      }
+    },
+    "AdDirection": {
+      "storage": "int32_t",
+      "values": {
+        "AD_DIRECTION_UP": 0,
+        "AD_DIRECTION_DOWN": 1,
+        "AD_DIRECTION_LEFT": 2,
+        "AD_DIRECTION_RIGHT": 3
+      }
+    },
+    "AdDeliveryDisposition": {
+      "storage": "int32_t",
+      "values": {
+        "AD_DELIVERY_DISPOSITION_UNKNOWN": 0,
+        "AD_DELIVERY_DISPOSITION_NOT_DELIVERED": 1,
+        "AD_DELIVERY_DISPOSITION_DELIVERY_UNCERTAIN": 2,
+        "AD_DELIVERY_DISPOSITION_DELIVERED_UNVERIFIED": 3,
+        "AD_DELIVERY_DISPOSITION_DELIVERED_VERIFIED": 4
+      }
+    },
+    "AdFindSelectionKind": {
+      "storage": "int32_t",
+      "values": {
+        "AD_FIND_SELECTION_KIND_STRICT": 0,
+        "AD_FIND_SELECTION_KIND_FIRST": 1,
+        "AD_FIND_SELECTION_KIND_LAST": 2,
+        "AD_FIND_SELECTION_KIND_NTH": 3
+      }
+    },
+    "AdIdentifierKind": {
+      "storage": "int32_t",
+      "values": {
+        "AD_IDENTIFIER_KIND_AX_IDENTIFIER": 0,
+        "AD_IDENTIFIER_KIND_AX_DOM_IDENTIFIER": 1,
+        "AD_IDENTIFIER_KIND_AUTOMATION_ID": 2,
+        "AD_IDENTIFIER_KIND_RUNTIME_ID": 3,
+        "AD_IDENTIFIER_KIND_ATSPI_OBJECT_PATH": 4,
+        "AD_IDENTIFIER_KIND_GRID_CELL": 5
+      }
+    },
+    "AdModifier": {
+      "storage": "int32_t",
+      "values": {
+        "AD_MODIFIER_META": 0,
+        "AD_MODIFIER_CTRL": 1,
+        "AD_MODIFIER_ALT": 2,
+        "AD_MODIFIER_SHIFT": 3
+      }
+    },
+    "AdMouseButton": {
+      "storage": "int32_t",
+      "values": {
+        "AD_MOUSE_BUTTON_LEFT": 0,
+        "AD_MOUSE_BUTTON_RIGHT": 1,
+        "AD_MOUSE_BUTTON_MIDDLE": 2
+      }
+    },
+    "AdMouseEventKind": {
+      "storage": "int32_t",
+      "values": {
+        "AD_MOUSE_EVENT_KIND_MOVE": 0,
+        "AD_MOUSE_EVENT_KIND_DOWN": 1,
+        "AD_MOUSE_EVENT_KIND_UP": 2,
+        "AD_MOUSE_EVENT_KIND_CLICK": 3
+      }
+    },
+    "AdPolicyKind": {
+      "storage": "int32_t",
+      "values": {
+        "AD_POLICY_KIND_HEADLESS": 0,
+        "AD_POLICY_KIND_FOCUS_FALLBACK": 1,
+        "AD_POLICY_KIND_HEADED": 2
+      }
+    },
+    "AdRetryDisposition": {
+      "storage": "int32_t",
+      "values": {
+        "AD_RETRY_DISPOSITION_UNKNOWN": 0,
+        "AD_RETRY_DISPOSITION_SAFE": 1,
+        "AD_RETRY_DISPOSITION_UNSAFE": 2
+      }
+    },
+    "AdScreenshotKind": {
+      "storage": "int32_t",
+      "values": {
+        "AD_SCREENSHOT_KIND_SCREEN": 0,
+        "AD_SCREENSHOT_KIND_FULL_SCREEN": 2
+      }
+    },
+    "AdSnapshotSurface": {
+      "storage": "int32_t",
+      "values": {
+        "AD_SNAPSHOT_SURFACE_WINDOW": 0,
+        "AD_SNAPSHOT_SURFACE_FOCUSED": 1,
+        "AD_SNAPSHOT_SURFACE_MENU": 2,
+        "AD_SNAPSHOT_SURFACE_MENUBAR": 3,
+        "AD_SNAPSHOT_SURFACE_SHEET": 4,
+        "AD_SNAPSHOT_SURFACE_POPOVER": 5,
+        "AD_SNAPSHOT_SURFACE_ALERT": 6,
+        "AD_SNAPSHOT_SURFACE_DESKTOP": 7,
+        "AD_SNAPSHOT_SURFACE_TASKBAR": 8,
+        "AD_SNAPSHOT_SURFACE_SYSTEM_TRAY": 9,
+        "AD_SNAPSHOT_SURFACE_QUICK_SETTINGS": 10,
+        "AD_SNAPSHOT_SURFACE_NOTIFICATION_CENTER": 11,
+        "AD_SNAPSHOT_SURFACE_TOOLBAR": 12,
+        "AD_SNAPSHOT_SURFACE_DOCK": 13,
+        "AD_SNAPSHOT_SURFACE_SPOTLIGHT": 14,
+        "AD_SNAPSHOT_SURFACE_MENU_BAR_EXTRAS": 15,
+        "AD_SNAPSHOT_SURFACE_SYSTEM_TRAY_OVERFLOW": 16,
+        "AD_SNAPSHOT_SURFACE_START_MENU": 17,
+        "AD_SNAPSHOT_SURFACE_ACTION_CENTER": 18
+      }
+    },
+    "AdStepMechanism": {
+      "storage": "int32_t",
+      "values": {
+        "AD_STEP_MECHANISM_SEMANTIC_API": 1,
+        "AD_STEP_MECHANISM_PHYSICAL_SYNTHETIC": 2
+      }
+    },
+    "AdWindowOpKind": {
+      "storage": "int32_t",
+      "values": {
+        "AD_WINDOW_OP_KIND_RESIZE": 0,
+        "AD_WINDOW_OP_KIND_MOVE": 1,
+        "AD_WINDOW_OP_KIND_MINIMIZE": 2,
+        "AD_WINDOW_OP_KIND_MAXIMIZE": 3,
+        "AD_WINDOW_OP_KIND_RESTORE": 4
+      }
+    },
+    "AdCommandOutputKind": {
+      "storage": "int32_t",
+      "values": {
+        "AD_COMMAND_OUTPUT_JSON_ENVELOPE": 0,
+        "AD_COMMAND_OUTPUT_PASSTHROUGH": 1
+      }
+    }
+  },
+  "functions": {
+    "ad_abi_version": {
+      "result": "uint32_t",
+      "params": []
+    },
+    "ad_init": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "expected_major",
+          "type": "uint32_t"
+        }
+      ]
+    },
+    "ad_execute_action": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "handle",
+          "type": "AdNativeHandle *"
+        },
+        {
+          "name": "action",
+          "type": "AdAction *"
+        },
+        {
+          "name": "out",
+          "type": "AdActionResult *"
+        }
+      ]
+    },
+    "ad_execute_action_with_policy": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "handle",
+          "type": "AdNativeHandle *"
+        },
+        {
+          "name": "action",
+          "type": "AdAction *"
+        },
+        {
+          "name": "policy",
+          "type": "int32_t"
+        },
+        {
+          "name": "out",
+          "type": "AdActionResult *"
+        }
+      ]
+    },
+    "ad_execute_ref_action_exact_with_policy": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "entry",
+          "type": "AdExactRefEntry *"
+        },
+        {
+          "name": "action",
+          "type": "AdAction *"
+        },
+        {
+          "name": "policy",
+          "type": "int32_t"
+        },
+        {
+          "name": "out",
+          "type": "AdActionResult *"
+        }
+      ]
+    },
+    "ad_free_handle": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "handle",
+          "type": "AdNativeHandle *"
+        }
+      ]
+    },
+    "ad_resolve_element_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "entry",
+          "type": "AdExactRefEntry *"
+        },
+        {
+          "name": "out",
+          "type": "AdNativeHandle *"
+        }
+      ]
+    },
+    "ad_free_action_result": {
+      "result": "void",
+      "params": [
+        {
+          "name": "result",
+          "type": "AdActionResult *"
+        }
+      ]
+    },
+    "ad_adapter_create": {
+      "result": "AdAdapter *",
+      "params": []
+    },
+    "ad_adapter_create_with_session": {
+      "result": "AdAdapter *",
+      "params": [
+        {
+          "name": "session",
+          "type": "char *"
+        }
+      ]
+    },
+    "ad_adapter_destroy": {
+      "result": "void",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        }
+      ]
+    },
+    "ad_check_permissions": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        }
+      ]
+    },
+    "ad_close_app": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "id",
+          "type": "char *"
+        },
+        {
+          "name": "force",
+          "type": "bool"
+        }
+      ]
+    },
+    "ad_launch_app_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "id",
+          "type": "char *"
+        },
+        {
+          "name": "timeout_ms",
+          "type": "uint64_t"
+        },
+        {
+          "name": "out",
+          "type": "AdExactWindowInfo *"
+        }
+      ]
+    },
+    "ad_list_apps": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "out",
+          "type": "AdAppList **"
+        }
+      ]
+    },
+    "ad_app_list_count": {
+      "result": "uint32_t",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdAppList *"
+        }
+      ]
+    },
+    "ad_app_list_get": {
+      "result": "AdAppInfo *",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdAppList *"
+        },
+        {
+          "name": "index",
+          "type": "uint32_t"
+        }
+      ]
+    },
+    "ad_app_list_free": {
+      "result": "void",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdAppList *"
+        }
+      ]
+    },
+    "ad_execute_by_ref": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "ref_id",
+          "type": "char *"
+        },
+        {
+          "name": "action",
+          "type": "AdAction *"
+        },
+        {
+          "name": "policy",
+          "type": "int32_t"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_execute_by_ref_timeout": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "ref_id",
+          "type": "char *"
+        },
+        {
+          "name": "action",
+          "type": "AdAction *"
+        },
+        {
+          "name": "policy",
+          "type": "int32_t"
+        },
+        {
+          "name": "timeout_ms",
+          "type": "int64_t"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_snapshot": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "app",
+          "type": "char *"
+        },
+        {
+          "name": "surface",
+          "type": "int32_t"
+        },
+        {
+          "name": "max_depth",
+          "type": "uint8_t"
+        },
+        {
+          "name": "interactive_only",
+          "type": "bool"
+        },
+        {
+          "name": "compact",
+          "type": "bool"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_status": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_trace_export": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "limit",
+          "type": "int32_t"
+        },
+        {
+          "name": "out_path",
+          "type": "char *"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_trace_show": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "limit",
+          "type": "int32_t"
+        },
+        {
+          "name": "event_prefix",
+          "type": "char *"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_version": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_wait": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "args",
+          "type": "AdWaitArgs *"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_list_displays": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "out",
+          "type": "AdDisplayList **"
+        }
+      ]
+    },
+    "ad_display_list_count": {
+      "result": "uint32_t",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdDisplayList *"
+        }
+      ]
+    },
+    "ad_display_list_get": {
+      "result": "AdDisplayInfo *",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdDisplayList *"
+        },
+        {
+          "name": "index",
+          "type": "uint32_t"
+        }
+      ]
+    },
+    "ad_display_list_free": {
+      "result": "void",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdDisplayList *"
+        }
+      ]
+    },
+    "ad_last_error_code": {
+      "result": "AdResult",
+      "params": []
+    },
+    "ad_last_error_message": {
+      "result": "char *",
+      "params": []
+    },
+    "ad_last_error_suggestion": {
+      "result": "char *",
+      "params": []
+    },
+    "ad_last_error_platform_detail": {
+      "result": "char *",
+      "params": []
+    },
+    "ad_last_error_details": {
+      "result": "char *",
+      "params": []
+    },
+    "ad_last_error_delivery_semantics": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "out",
+          "type": "AdDeliverySemantics *"
+        }
+      ]
+    },
+    "ad_get_clipboard": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_set_clipboard": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "text",
+          "type": "char *"
+        }
+      ]
+    },
+    "ad_clear_clipboard": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        }
+      ]
+    },
+    "ad_free_string": {
+      "result": "void",
+      "params": [
+        {
+          "name": "s",
+          "type": "char *"
+        }
+      ]
+    },
+    "ad_drag": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "params",
+          "type": "AdDragParams *"
+        }
+      ]
+    },
+    "ad_mouse_event": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "event",
+          "type": "AdMouseEvent *"
+        }
+      ]
+    },
+    "ad_mouse_event_with_modifiers": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "event",
+          "type": "AdMouseEvent *"
+        },
+        {
+          "name": "modifiers",
+          "type": "int32_t *"
+        },
+        {
+          "name": "modifier_count",
+          "type": "uint32_t"
+        }
+      ]
+    },
+    "ad_mouse_wheel": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "point",
+          "type": "AdPoint"
+        },
+        {
+          "name": "delta_x",
+          "type": "double"
+        },
+        {
+          "name": "delta_y",
+          "type": "double"
+        },
+        {
+          "name": "modifier_mask",
+          "type": "uint32_t"
+        }
+      ]
+    },
+    "ad_set_log_callback": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "callback",
+          "type": "AdLogCallback *"
+        }
+      ]
+    },
+    "ad_notification_action": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "request",
+          "type": "AdNotificationActionRequest *"
+        },
+        {
+          "name": "out",
+          "type": "AdActionResult *"
+        }
+      ]
+    },
+    "ad_dismiss_notification": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "index",
+          "type": "uint32_t"
+        },
+        {
+          "name": "app_filter",
+          "type": "char *"
+        },
+        {
+          "name": "expected_app",
+          "type": "char *"
+        },
+        {
+          "name": "expected_title",
+          "type": "char *"
+        }
+      ]
+    },
+    "ad_dismiss_all_notifications": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "app_filter",
+          "type": "char *"
+        },
+        {
+          "name": "dismissed_out",
+          "type": "AdNotificationList **"
+        },
+        {
+          "name": "failed_out",
+          "type": "AdNotificationList **"
+        }
+      ]
+    },
+    "ad_dismiss_all_notifications_free": {
+      "result": "void",
+      "params": [
+        {
+          "name": "dismissed",
+          "type": "AdNotificationList *"
+        },
+        {
+          "name": "failed",
+          "type": "AdNotificationList *"
+        }
+      ]
+    },
+    "ad_list_notifications": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "filter",
+          "type": "AdNotificationFilter *"
+        },
+        {
+          "name": "out",
+          "type": "AdNotificationList **"
+        }
+      ]
+    },
+    "ad_notification_list_count": {
+      "result": "uint32_t",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdNotificationList *"
+        }
+      ]
+    },
+    "ad_notification_list_get": {
+      "result": "AdNotificationInfo *",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdNotificationList *"
+        },
+        {
+          "name": "index",
+          "type": "uint32_t"
+        }
+      ]
+    },
+    "ad_notification_list_free": {
+      "result": "void",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdNotificationList *"
+        }
+      ]
+    },
+    "ad_find_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "win",
+          "type": "AdExactWindowInfo *"
+        },
+        {
+          "name": "query",
+          "type": "AdFindQuery *"
+        },
+        {
+          "name": "out_handle",
+          "type": "AdNativeHandle *"
+        }
+      ]
+    },
+    "ad_get": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "handle",
+          "type": "AdNativeHandle *"
+        },
+        {
+          "name": "property",
+          "type": "char *"
+        },
+        {
+          "name": "out",
+          "type": "char **"
+        }
+      ]
+    },
+    "ad_is_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "win",
+          "type": "AdExactWindowInfo *"
+        },
+        {
+          "name": "query",
+          "type": "AdFindQuery *"
+        },
+        {
+          "name": "property",
+          "type": "char *"
+        },
+        {
+          "name": "out",
+          "type": "bool *"
+        }
+      ]
+    },
+    "ad_image_buffer_data": {
+      "result": "uint8_t *",
+      "params": [
+        {
+          "name": "buf",
+          "type": "AdImageBuffer *"
+        }
+      ]
+    },
+    "ad_image_buffer_size": {
+      "result": "uint64_t",
+      "params": [
+        {
+          "name": "buf",
+          "type": "AdImageBuffer *"
+        }
+      ]
+    },
+    "ad_image_buffer_width": {
+      "result": "uint32_t",
+      "params": [
+        {
+          "name": "buf",
+          "type": "AdImageBuffer *"
+        }
+      ]
+    },
+    "ad_image_buffer_height": {
+      "result": "uint32_t",
+      "params": [
+        {
+          "name": "buf",
+          "type": "AdImageBuffer *"
+        }
+      ]
+    },
+    "ad_image_buffer_format": {
+      "result": "AdImageFormat",
+      "params": [
+        {
+          "name": "buf",
+          "type": "AdImageBuffer *"
+        }
+      ]
+    },
+    "ad_image_buffer_scale_factor": {
+      "result": "double",
+      "params": [
+        {
+          "name": "buf",
+          "type": "AdImageBuffer *"
+        }
+      ]
+    },
+    "ad_screenshot": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "target",
+          "type": "AdScreenshotTarget *"
+        },
+        {
+          "name": "out",
+          "type": "AdImageBuffer **"
+        }
+      ]
+    },
+    "ad_screenshot_window_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "window",
+          "type": "AdExactWindowInfo *"
+        },
+        {
+          "name": "out",
+          "type": "AdImageBuffer **"
+        }
+      ]
+    },
+    "ad_image_buffer_free": {
+      "result": "void",
+      "params": [
+        {
+          "name": "buf",
+          "type": "AdImageBuffer *"
+        }
+      ]
+    },
+    "ad_list_surfaces_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "pid",
+          "type": "uint32_t"
+        },
+        {
+          "name": "out",
+          "type": "AdExactSurfaceList **"
+        }
+      ]
+    },
+    "ad_exact_surface_list_count": {
+      "result": "uint32_t",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdExactSurfaceList *"
+        }
+      ]
+    },
+    "ad_exact_surface_list_get": {
+      "result": "AdExactSurfaceInfo *",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdExactSurfaceList *"
+        },
+        {
+          "name": "index",
+          "type": "uint32_t"
+        }
+      ]
+    },
+    "ad_exact_surface_list_free": {
+      "result": "void",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdExactSurfaceList *"
+        }
+      ]
+    },
+    "ad_free_tree": {
+      "result": "void",
+      "params": [
+        {
+          "name": "tree",
+          "type": "AdNodeTree *"
+        }
+      ]
+    },
+    "ad_get_tree_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "win",
+          "type": "AdExactWindowInfo *"
+        },
+        {
+          "name": "opts",
+          "type": "AdTreeOptions *"
+        },
+        {
+          "name": "out",
+          "type": "AdNodeTree *"
+        }
+      ]
+    },
+    "ad_action_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_action_result_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_action_step_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_display_info_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_drag_params_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_element_state_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_exact_ref_entry_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_exact_surface_info_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_exact_window_info_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_ref_entry_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_wait_args_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_focus_window_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "win",
+          "type": "AdExactWindowInfo *"
+        }
+      ]
+    },
+    "ad_release_exact_window_fields": {
+      "result": "void",
+      "params": [
+        {
+          "name": "win",
+          "type": "AdExactWindowInfo *"
+        }
+      ]
+    },
+    "ad_list_windows_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "app_filter",
+          "type": "char *"
+        },
+        {
+          "name": "focused_only",
+          "type": "bool"
+        },
+        {
+          "name": "out",
+          "type": "AdExactWindowList **"
+        }
+      ]
+    },
+    "ad_exact_window_list_count": {
+      "result": "uint32_t",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdExactWindowList *"
+        }
+      ]
+    },
+    "ad_exact_window_list_get": {
+      "result": "AdExactWindowInfo *",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdExactWindowList *"
+        },
+        {
+          "name": "index",
+          "type": "uint32_t"
+        }
+      ]
+    },
+    "ad_exact_window_list_free": {
+      "result": "void",
+      "params": [
+        {
+          "name": "list",
+          "type": "AdExactWindowList *"
+        }
+      ]
+    },
+    "ad_window_op_exact": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "win",
+          "type": "AdExactWindowInfo *"
+        },
+        {
+          "name": "op",
+          "type": "AdWindowOp"
+        }
+      ]
+    },
+    "ad_set_helper_directory": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "absolute_path",
+          "type": "char *"
+        }
+      ]
+    },
+    "ad_adapter_create_with_context": {
+      "result": "AdAdapter *",
+      "params": [
+        {
+          "name": "session_id",
+          "type": "char *"
+        },
+        {
+          "name": "agent_id",
+          "type": "char *"
+        }
+      ]
+    },
+    "ad_command_execute": {
+      "result": "AdResult",
+      "params": [
+        {
+          "name": "adapter",
+          "type": "AdAdapter *"
+        },
+        {
+          "name": "request_json",
+          "type": "char *"
+        },
+        {
+          "name": "out",
+          "type": "AdCommandOutput *"
+        }
+      ]
+    },
+    "ad_command_output_size": {
+      "result": "size_t",
+      "params": []
+    },
+    "ad_command_output_free": {
+      "result": "void",
+      "params": [
+        {
+          "name": "out",
+          "type": "AdCommandOutput *"
+        }
+      ]
+    }
+  },
+  "sizes": {
+    "AdDragParams": 48,
+    "AdAction": 96,
+    "AdElementState": 32,
+    "AdActionStep": 32,
+    "AdActionResult": 56,
+    "AdDeliverySemantics": 8,
+    "AdRefEntry": 200,
+    "AdExactRefEntry": 224,
+    "AdExactWindowInfo": 96,
+    "AdExactSurfaceInfo": 48,
+    "AdDisplayInfo": 64,
+    "AdRefProcess": 4,
+    "AdRefIdentity": 40,
+    "AdStringSlice": 16,
+    "AdRefCapabilities": 32,
+    "AdRefGeometry": 48,
+    "AdRefSource": 40,
+    "AdRefScope": 32,
+    "AdOptionalU64": 16,
+    "AdOptionalUsize": 16,
+    "AdWaitSurfaceModes": 3,
+    "AdWaitMode": 48,
+    "AdWaitPredicate": 40,
+    "AdWaitScope": 16,
+    "AdNode": 112,
+    "AdNodeContent": 48,
+    "AdNodePresentation": 48,
+    "AdNodeRelation": 12,
+    "AdNotificationIdentity": 16,
+    "AdNotificationActionRequest": 32,
+    "AdFindQuery": 112,
+    "AdFindControl": 24,
+    "AdFindSelection": 8,
+    "AdFindIdentity": 40,
+    "AdFindStatePredicate": 16,
+    "AdFindStateSlice": 16,
+    "AdFindFilter": 88
+  },
+  "offsets": [
+    {
+      "name": "AdActionStep",
+      "field": "label",
+      "offset": 0
+    },
+    {
+      "name": "AdActionStep",
+      "field": "outcome",
+      "offset": 8
+    },
+    {
+      "name": "AdActionStep",
+      "field": "mechanism",
+      "offset": 16
+    },
+    {
+      "name": "AdActionStep",
+      "field": "has_mechanism",
+      "offset": 20
+    },
+    {
+      "name": "AdActionStep",
+      "field": "verified",
+      "offset": 21
+    },
+    {
+      "name": "AdActionStep",
+      "field": "has_verified",
+      "offset": 22
+    },
+    {
+      "name": "AdActionResult",
+      "field": "action",
+      "offset": 0
+    },
+    {
+      "name": "AdActionResult",
+      "field": "ref_id",
+      "offset": 8
+    },
+    {
+      "name": "AdActionResult",
+      "field": "post_state",
+      "offset": 16
+    },
+    {
+      "name": "AdActionResult",
+      "field": "steps",
+      "offset": 24
+    },
+    {
+      "name": "AdActionResult",
+      "field": "step_count",
+      "offset": 32
+    },
+    {
+      "name": "AdActionResult",
+      "field": "details_json",
+      "offset": 40
+    },
+    {
+      "name": "AdActionResult",
+      "field": "disposition",
+      "offset": 48
+    },
+    {
+      "name": "AdDeliverySemantics",
+      "field": "retry",
+      "offset": 4
+    },
+    {
+      "name": "AdRefEntry",
+      "field": "process",
+      "offset": 0
+    },
+    {
+      "name": "AdRefEntry",
+      "field": "identity",
+      "offset": 8
+    },
+    {
+      "name": "AdRefEntry",
+      "field": "geometry",
+      "offset": 48
+    },
+    {
+      "name": "AdRefEntry",
+      "field": "capabilities",
+      "offset": 96
+    },
+    {
+      "name": "AdRefEntry",
+      "field": "source",
+      "offset": 128
+    },
+    {
+      "name": "AdRefEntry",
+      "field": "scope",
+      "offset": 168
+    },
+    {
+      "name": "AdExactRefEntry",
+      "field": "version",
+      "offset": 0
+    },
+    {
+      "name": "AdExactRefEntry",
+      "field": "size",
+      "offset": 4
+    },
+    {
+      "name": "AdExactRefEntry",
+      "field": "entry",
+      "offset": 8
+    },
+    {
+      "name": "AdExactRefEntry",
+      "field": "process_instance",
+      "offset": 208
+    },
+    {
+      "name": "AdExactRefEntry",
+      "field": "identifier_kind",
+      "offset": 216
+    },
+    {
+      "name": "AdExactWindowInfo",
+      "field": "version",
+      "offset": 0
+    },
+    {
+      "name": "AdExactWindowInfo",
+      "field": "size",
+      "offset": 4
+    },
+    {
+      "name": "AdExactWindowInfo",
+      "field": "window",
+      "offset": 8
+    },
+    {
+      "name": "AdExactWindowInfo",
+      "field": "process_instance",
+      "offset": 80
+    },
+    {
+      "name": "AdExactWindowInfo",
+      "field": "accessible",
+      "offset": 88
+    },
+    {
+      "name": "AdExactSurfaceInfo",
+      "field": "version",
+      "offset": 0
+    },
+    {
+      "name": "AdExactSurfaceInfo",
+      "field": "size",
+      "offset": 4
+    },
+    {
+      "name": "AdExactSurfaceInfo",
+      "field": "id",
+      "offset": 8
+    },
+    {
+      "name": "AdExactSurfaceInfo",
+      "field": "surface",
+      "offset": 16
+    },
+    {
+      "name": "AdDisplayInfo",
+      "field": "version",
+      "offset": 0
+    },
+    {
+      "name": "AdDisplayInfo",
+      "field": "size",
+      "offset": 4
+    },
+    {
+      "name": "AdDisplayInfo",
+      "field": "id",
+      "offset": 8
+    },
+    {
+      "name": "AdDisplayInfo",
+      "field": "bounds",
+      "offset": 16
+    },
+    {
+      "name": "AdDisplayInfo",
+      "field": "is_primary",
+      "offset": 48
+    },
+    {
+      "name": "AdDisplayInfo",
+      "field": "scale",
+      "offset": 56
+    },
+    {
+      "name": "AdRefIdentity",
+      "field": "native_id",
+      "offset": 32
+    },
+    {
+      "name": "AdRefGeometry",
+      "field": "bounds_hash",
+      "offset": 32
+    },
+    {
+      "name": "AdRefGeometry",
+      "field": "bounds_space",
+      "offset": 44
+    },
+    {
+      "name": "AdRefSource",
+      "field": "window_bounds_hash",
+      "offset": 24
+    },
+    {
+      "name": "AdRefScope",
+      "field": "path",
+      "offset": 8
+    },
+    {
+      "name": "AdWaitArgs",
+      "field": "mode",
+      "offset": 0
+    },
+    {
+      "name": "AdWaitArgs",
+      "field": "predicate",
+      "offset": 48
+    },
+    {
+      "name": "AdWaitArgs",
+      "field": "scope",
+      "offset": 88
+    },
+    {
+      "name": "AdNode",
+      "field": "content",
+      "offset": 0
+    },
+    {
+      "name": "AdNode",
+      "field": "presentation",
+      "offset": 48
+    },
+    {
+      "name": "AdNode",
+      "field": "relation",
+      "offset": 96
+    },
+    {
+      "name": "AdNotificationActionRequest",
+      "field": "identity",
+      "offset": 16
+    },
+    {
+      "name": "AdFindQuery",
+      "field": "filter",
+      "offset": 24
+    },
+    {
+      "name": "AdFindControl",
+      "field": "timeout_ms",
+      "offset": 16
+    },
+    {
+      "name": "AdFindFilter",
+      "field": "exact",
+      "offset": 80
+    }
+  ]
+}

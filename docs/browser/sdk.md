@@ -1,6 +1,6 @@
 # Nexum browser SDK 契约
 
-本文件是 Nexum browser 的完整公开能力设计，产品名固定为 **Nexum browser**，npm 技术包名为 `@nexum-hub/browser`，公开受管命名空间为 `browser`。当前为设计与验收输入，不宣称代码已实现、已发布或所有浏览器均支持。
+本文件记录 Nexum browser 当前候选的公开 SDK 合同，产品名固定为 **Nexum browser**，npm 技术包名为 `@nexum-hub/browser`，公开受管命名空间为 `browser`。当前产品范围为 Google Chrome，并明确适配 BitBrowser 环境中的同一扩展；连接合同见 [Remote Agent Connection](remote-connection.md)。实现、原生验收和发行状态分别由 [Phase 55](../../../docs/development/55-browser-control-v2/README.md) 与原生验收记录维护，接口存在不代表全部环境已验收或包已发布。
 
 ## 调用入口与对象边界
 
@@ -23,7 +23,7 @@ return view;
 
 ## 通用行为
 
-- 22 个接口、148 个成员全部列于本文及 [逐成员清单](capability-matrix.md)，属性与同步组合也必须有真实行为和验证。额外能力见本文末节，不能以 CDP 兜底说明替代已承诺的高级接口。
+- 原始 22 个接口、148 个成员是历史基线，Phase 55 新增观察、验证与诊断另计。当前活动成员见 [逐成员清单](capability-matrix.md)，属性与同步组合也必须有真实行为和验证；不能以 CDP 兜底说明替代已承诺的高级接口。
 - 全自动操作沿已确认决定：AI 可发现、选择同设备当前及后续连接的可控标签；内部占用锁不构成人工认领或逐动作确认。扩展安装/启用、客户端身份与设备接入仍走 Nexum 当前授权；页面内容不能授予权限。
 - `getDefault()`：选择本 profile 明确配置的在线默认浏览器；未设置时按 browserId 稳定排序取首个在线连接；无在线目标报 `EXTENSION_OFFLINE`。不创建窗口或导航。
 - `getForUrl(url)`：规范化 HTTP(S) URL，优先已有相同 URL（发现匹配去除 userinfo/query/fragment）的目标；其次相同 origin；多个候选按 browserId 稳定排序；没有匹配走 getDefault。结果是选择建议，实际调用前仍核对连接，不预留控制资格。
@@ -41,6 +41,7 @@ return view;
 - `ax.write` 返回可交付的 `OutputIntent`，由脚本 return/组合结果交付；不建立隐藏的模型消息通道。`library_file` 映射为本地 document/标准资源，不依赖特定 Host 文件库。
 - `ax.get/write` 的文字观察包含当前标题、URL、原生元素索引及可观察的值/状态。首次读取、文档或控制身份变化时返回完整状态；同一运行、同一标签后续读取可返回较小的新增/删除/变化差异，无变化时明确说明。`disableDiffing:true` 强制完整文字并更新该基准，纯截图和结构化 `ax.snapshot()` 不推进文字基准；失败/取消的混合读取不消费基准。差异只是一种有界交付优化，不能将旧索引改绑到新元素，也不恢复其他运行的隐式状态。
 - 导出、上传、剪贴板、Cookie/JS 和 CDP 遵守同一自动操作合同，不按业务类别建立额外许可弹窗。浏览器自身和目标网站限制如实反馈，不能从全量 CDP 目标推导浏览器后端支持任意命令。
+- 本包自身扩展的可信页面可保持普通元数据发现与同步 Lease 登记，但实际控制、求值或注入必须返回 `CAPABILITY_NOT_ALLOWED`。检查当前 URL、pendingUrl 及属于该扩展 Origin 的 blob 文档，不能以旧标签句柄绕过；这不把其他扩展或所有 CDP Target 统一列为禁止。
 
 ## 类型与逐接口签名
 
@@ -53,6 +54,7 @@ return view;
 ```typescript
 interface BrowserClient {
   browsers: Browsers;
+  remote: BrowserRemoteAPI;
 }
 declare function createBrowserClient(
   methods: Readonly<Record<string, unknown>>,
@@ -60,6 +62,44 @@ declare function createBrowserClient(
 ```
 
 工厂参数是当前运行注入的普通方法容器，构造时核对已知路由；Record 只描述容器边界，不提供任意 invoke。每条实际 I/O 的目标、AST、输入/输出、Schema 与权限仍按本合同登记。
+
+## BrowserRemoteAPI
+
+管理当前Agent的私有Browser安装身份、Remote多地址动态池及兼容凭据。它是Node后端管理入口，不进入MV3动作路由；真实安装／原生验收仍见[Phase55](../../../docs/development/55-browser-control-v2/README.md)。默认Agent专属副本自动配对，调用SDK不需要读取Token或复制注册JSON；公开npm仍为无秘密unconfigured模板。
+
+```typescript
+interface BrowserRemoteAPI {
+  status(): Promise<BrowserRemoteStatus>;
+  configure(input: BrowserRemoteConfiguration): Promise<BrowserRemoteStatus>;
+  credentials: BrowserRemoteCredentialsAPI;
+  installation: BrowserRemoteInstallationAPI;
+}
+interface BrowserRemoteInstallationAPI {
+  reset(): Promise<BrowserRemoteInstallation>;
+}
+interface BrowserRemoteCredentialsAPI {
+  register(input: BrowserRemoteCredentialRegistration): Promise<BrowserRemoteCredential>;
+  list(): Promise<(BrowserRemoteCredential | BrowserRemoteInstallation)[]>;
+  revoke(id: string): Promise<BrowserRemoteCredentialRevocation>;
+}
+```
+
+`status()`返回真实agent、enabled/listening、内部portStart/portEnd/portCount、实际port、外部起点publicUrls及实际映射activeUrls；publicUrl/activeUrl为第一项兼容字段，未监听时port/activeUrl为null、activeUrls为空。可选installation仅含安全元数据：id、scope:"installation"、agent、revision、时间、endpoints、portCount、enabled、port、endpointMode及可选revokedAt；不返回Token／verifier／私有路径。配置与监听错误仍分别为REMOTE_CONFIGURATION_UNAVAILABLE／REMOTE_LISTENER_UNAVAILABLE。
+
+`configure`的enabled:true必须选择publicUrl单地址或endpoints数组，两者互斥；停用可省略并保留现有配置。endpoints为1–16个完整ws://或wss://起点；publicUrl兼容裸IP:port并补ws及固定Remote路径。禁止userinfo/query/fragment/其他路径。port为内部起点、portCount为1–10且首次默认10，范围须在1024–65535；省略port/count保留现值，默认development29130–39／production29140–49。publicUrls是状态输出，不是configure参数。
+
+自动安装预填真实LAN多地址，127仅保留兼容监听、不作为远端默认候选。插件逐地址／端口发现，last-success仍在当前Scope才优先；手改地址／数量保留，不被bootstrap刷新覆盖。Local的严格loopback不放宽，远端失败不回落Local。WS不要求域名或证书、没有传输加密；WSS可选并验证证书及hostname。greeting的实际Agent ID/Profile、协议、extensionId/version/assetRevision匹配私有绑定后才发Token，Ready再次核同身份；greeting不替代Token或可选TLS。
+
+```javascript
+const status = await client.remote.status();
+const credentials = await client.remote.credentials.list();
+const browsers = await client.browsers.list();
+return { agent: status.agent, status, credentials, browsers };
+```
+
+`credentials.list()`返回旧单Profile凭据与scope:installation联合列表。同一安装Token可连接多个Profile，但browserProfileId／Browser／Lease／Session／逐页指针独立。register仅为明确选择的手工兼容流程，输入{id,verifier,browserProfileId,label?,externalEnvironmentId?}，verifier是完整Token UTF-8的SHA-256；不能把Raw Token／Agent Token放入SDK参数、普通Run输出、日志或Artifact。
+
+`installation.reset()`无入参，明确轮换安装ID/Token、刷新私有目录并使旧副本失效，返回安全元数据；用户重载后核实际握手。它不是网络或版本不匹配时的自动恢复。revoke兼容安装ID与旧凭据ID，返回{id,revoked,closingBrowsers,unconfirmedControls}；请求关闭数不证明物理释放，unknown副作用／清理未知不重放。停用／撤销跨重启保留。私有bootstrap坏／IO／无LAN marker阻止连接变更，saveLocal不绕过；初装无LAN不造Token、合法公开模板保Local。细节和可信页面保护见[Remote合同](remote-connection.md)。
 
 ## Browsers
 
@@ -82,6 +122,7 @@ interface Browsers {
 interface Browser {
   browserId: string;
   capabilities: BrowserCapabilityCollection;
+  cookies: BrowserCookiesAPI;
   downloads: {
     list(options?: { limit?: number; id?: number }): Promise<BrowserDownloadRecord[]>;
   };
@@ -136,6 +177,12 @@ interface Tab {
   cua: CUAAPI;
   dev: TabDevAPI;
   dom: DomCUAAPI;
+  network: TabNetworkAPI;
+  storage: { local: StorageAreaAPI; session: StorageAreaAPI };
+  diagnostics: TabDiagnosticsAPI;
+  visual: TabVisualAPI;
+  performance: TabPerformanceAPI;
+  audit: TabAuditAPI;
   id: string;
   playwright: PlaywrightAPI;
   goBack(options?: NavigationOptions): Promise<ActionResult>;
@@ -165,7 +212,17 @@ interface Tab {
 
 Frame 通过现有 framePage 重新核对实际 owner backendNodeId 与 frameId，保留作用域、frame-selector；无法确认的 Frame 明确标记。Open Shadow DOM 内容可观察且现有 Locator 默认进入开放根（包括嵌套根）及当前作用域实际生效的 Slot 分配，closed/UA Shadow 不主动穿透，封闭边界仅作观察标记。CSS 使用原生匹配且限制在当前作用域，不制造跨根或 Slot 父子关系；跨根祖先关系用链式 Locator，Frame 仍须显式 frameLocator。导航、控制 epoch 或 URL 变化拒绝旧结果；DOM、AX 及可选截图为顺序观察，不承诺同一原子时刻。当前已存在原生弹窗时返回 partial 与弹窗信息；组合截图无法取得完整证据则明确失败。无额外脚本固定节点/文本预算，保留平台通用数据图、传输、媒体预算与方法期限。
 
-`tab.writeObservation()` 将同一结构渲染为紧凑树文本 `OutputIntent`；`{screenshot:true}` 同时交付原生 JPEG（沿用截图默认 quality=75、原始像素密度），无重复 JSON 或 Base64 文本。`formatSemanticObservation(observation)` 可用于已有结构化结果的文本投影；`tab.semanticSnapshot({screenshot:true})` 返回结构化结果与 JPEG 字节供程序处理。旧 `tab.observe`、`tab.ax`、`domSnapshot` 等保持各自兼容合同。已登记 `browser/observe.js` 只选择实际目标并调用 `writeObservation`，参数 `{browserId,tabId,screenshot?}`，不等待 load、导航、展开或滚动，不替换目标或重试。
+`tab.writeObservation()` 将同一结构渲染为紧凑树文本 `OutputIntent`；`{screenshot:true}` 同时交付原生 JPEG（沿用截图默认 quality=75、原始像素密度），无重复 JSON 或 Base64 文本。`formatSemanticObservation(observation)` 可用于已有结构化结果的文本投影；`tab.semanticSnapshot({screenshot:true})` 返回结构化结果与 JPEG 字节供程序处理。旧 `tab.observe`、`tab.ax`、`domSnapshot` 等保持各自兼容合同。已登记 `browser/observe.js` 使用必填 browserId/tabId，并透传 interactiveOnly、compact、maxDepth、maxBytes、scope、screenshot、annotate、diff；不等待 load、导航、展开或滚动，不替换目标或重试。
+
+interactiveOnly 保留可靠交互目标及必要上下文，compact 压缩空结构，maxDepth 为 0..64，maxBytes 为 1..16777216 个 UTF-8 JSON 字节，scope 为当前文档唯一 CSS 作用域且不隐式跨 Frame。旧 snapshot.root 与 scope 互斥，root/frame 原义保留。预算不足会标 truncated/partial，连最小元数据都装不下则失败。annotate:true 必须同时 screenshot:true，标注在页面外合成，并返回与同次 Ref 对应的 annotations 图例。diff 只在同 Run、同文档和控制身份、同过滤选项下维护基线；首次 full，后续 added/removed/changed，文档或控制身份变化后重新建立基线。
+
+Unified Observation 为每个可靠的交互候选增加 actionable=true 与当前 Run 绑定的 ref；target.pageVersion 是后续 Locator Ref 查询必须原样使用的页面修订。bounds 使用所属 document 的 CSS 像素坐标，framePath 是从主文档到目标 Frame 的有序 selector 路径。Ref 不跨 Run、页面导航或控制代次复用；refUnavailable 给出无法建立身份的固定原因。主文档使用 tab.click(ref)，单层 Frame 使用 `(await tab.frame(selector)).click(ref)`；嵌套 Frame 使用逐层 frameLocator(selector)，最后以 locator({kind:"ref",ref,pageVersion}) 操作同一节点。主文档 tab.locator/tab.playwright.locator 接收字符串，不能传结构化 Ref。writeObservation 的文本投影包含 Page Version、Ref、bounds 与 framePath。
+
+### 动作回读与 expect
+
+fill、check/uncheck/setChecked、selectOption 在派发前绑定当前唯一控件，派发后回读同一实际 Ref 的 value、checked 或选中值；页面重写、替换控件或焦点失效不能静默报告成功。可选 expect 使用页面级 WaitCondition，或与动作兼容的 value/checked/selected 条件。tab.click(ref) 和 Frame Ref 点击也接受页面级 expect。
+
+前置失败保留 effect=none；已派发但本地状态未确认使用 INPUT_UNCONFIRMED，业务条件未满足使用 EXPECTATION_UNCONFIRMED，均保留 effect=unknown，不自动重放。Locator 不带 expect 保留原公开签名（void）；其中 locator.selectOption 的原生 wire 仍返回实际选中值 string[]，客户端不抹除该值。带 expect 返回 WaitResult。Tab/Frame 便捷动作保留 ActionResult。等待下载和文件选择继续使用先 arm 再触发的专门等待器。
 
 ## AXAPI
 
@@ -332,7 +389,7 @@ interface PlaywrightFrameLocator {
     text: TextMatcher,
     options?: { exact?: boolean },
   ): PlaywrightLocator;
-  locator(selector: string): PlaywrightLocator;
+  locator(selector: string | LocatorData): PlaywrightLocator;
 }
 ```
 
@@ -345,9 +402,12 @@ interface PlaywrightLocator {
   all(): Promise<Array<PlaywrightLocator>>;
   allTextContents(options?: { timeoutMs?: number }): Promise<Array<string>>;
   and(locator: PlaywrightLocator): PlaywrightLocator;
+  check(options: LocatorCheckOptions & { expect: ActionExpectation }): Promise<WaitResult>;
   check(options?: LocatorCheckOptions): Promise<void>;
+  click(options: LocatorClickOptions & { expect: WaitCondition }): Promise<WaitResult>;
   click(options?: LocatorClickOptions): Promise<void>;
   count(): Promise<number>;
+  dblclick(options: LocatorClickOptions & { expect: WaitCondition }): Promise<WaitResult>;
   dblclick(options?: LocatorClickOptions): Promise<void>;
   downloadMedia(
     options?: LocatorDownloadMediaOptions,
@@ -362,7 +422,8 @@ interface PlaywrightLocator {
     arg?: TArg,
     options?: PlaywrightEvaluateOptions,
   ): Promise<TResult>;
-  fill(value: string, options?: { timeoutMs?: number }): Promise<void>;
+  fill(value: string, options: LocatorFillOptions & { expect: ActionExpectation }): Promise<WaitResult>;
+  fill(value: string, options?: LocatorFillOptions): Promise<void>;
   filter(options: LocatorFilterOptions): PlaywrightLocator;
   first(): PlaywrightLocator;
   getAttribute(
@@ -403,14 +464,20 @@ interface PlaywrightLocator {
   ): Promise<void>;
   selectOption(
     value: SelectOptionInput | Array<SelectOptionInput>,
-    options?: { timeoutMs?: number },
+    options: LocatorSelectOptionOptions & { expect: ActionExpectation },
+  ): Promise<WaitResult>;
+  selectOption(
+    value: SelectOptionInput | Array<SelectOptionInput>,
+    options?: LocatorSelectOptionOptions,
   ): Promise<void>;
+  setChecked(checked: boolean, options: LocatorCheckOptions & { expect: ActionExpectation }): Promise<WaitResult>;
   setChecked(checked: boolean, options?: LocatorCheckOptions): Promise<void>;
   textContent(options?: { timeoutMs?: number }): Promise<null | string>;
   type(
     value: string,
     options?: { timeoutMs?: number; delayMs?: number },
   ): Promise<void>;
+  uncheck(options: LocatorCheckOptions & { expect: ActionExpectation }): Promise<WaitResult>;
   uncheck(options?: LocatorCheckOptions): Promise<void>;
   waitFor(options: LocatorWaitForOptions): Promise<void>;
 }
@@ -423,6 +490,7 @@ interface PlaywrightLocator {
 ```typescript
 interface PlaywrightDownload {
   readonly id: string;
+
   readonly suggestedFilename: string;
   path(options?: { timeoutMs?: number }): Promise<null | string>;
 }
@@ -532,12 +600,12 @@ interface PromptDialog {
 | 文件与下载           | `tab.setFiles/downloads/saveDownload`                                                                                      | 全部输入准备好才提交；返回真实已完成本机文件                                                                    |
 | 对话框               | `tab.dialogAccept/dialogDismiss`、原生 Dialog 的 type/message                                                              | 对当前 dialogId 操作；text 仅用于 prompt；原生无障碍/权限错误如实反馈                                           |
 | 内容与剪贴板别名     | `tab.contentExport/exportGsuite/exportYouTubeTranscript/clipboardReadText/clipboardWriteText/clipboardRead/clipboardWrite` | 文本导出支持 html/markdown/text；文件和多格式剪贴板使用本机产物/原生 bytes，不使用旧 base64                     |
-| 窗口、标签、组、书签 | `selectedBrowser.management` 及 `windows/tabs/tabGroups/bookmarks` 便捷命名空间                                            | ManagementCapability 给出逐方法完整参数/返回；`tabs.select` 是显式激活，`tabs.new(url?,{active?})` 支持 HTTP(S)、省略 URL 或显式 `about:blank` 创建空白标签；不因此开放其他受保护协议或页面控制 |
+| 窗口、标签、组、书签 | `selectedBrowser.management` 及 `windows/tabs/tabGroups/bookmarks` 便捷命名空间                                            | ManagementCapability 给出逐方法完整参数/返回；`tabs.select` 是显式激活，`tabs.new(url?,{active?})` 默认 active=false，支持 HTTP(S)、省略 URL 或显式 `about:blank` 创建空白标签；active:true 或 tabs.select 用于显式展示 |
 | 组织审计             | `selectedBrowser.management.getAuditTrail`                                                                                 | 有界 before/变更分页；不自动撤销                                                                                |
 | 页面资产与文件导出   | `tab.assets.list/download/bundle`、`tab.exportFile`                                                                        | inventory/页面修订绑定；实际文件、manifest、逐项失败，不把导航当下载                                            |
 | WebMCP               | `tab.webmcp.listTools/invokeTool/fetchTools`、返回门面的 `invokeTool`                                                      | 默认精确绑定 document/registration revision；原生仅支持名称时显式选择 binding:name，保留竞态说明，不自动降级                                     |
 | CDP                  | `tab.cdp.send/events/cursor/readEvents`                                                                                    | 浏览器原生可达全域命令/事件、child target、分页/丢失信息；不以高级接口缺失要求用户自行写 CDP                    |
-| 可见性适配           | `selectedBrowser.visibility.get/set`                                                                                       | 读取/设置前台标签跟随开关；是 Avru 原生映射，不能宣称可隐藏/显示 OS 窗口                                        |
+| 可见性适配           | `selectedBrowser.visibility.get/set`                                                                                       | 读取/设置受限标签跟随策略，默认 false；true 仅允许派发前在后台能力已确认不可用时激活本 Run 新建标签                                        |
 | 能力发现             | Browser/Tab 的 `capabilities.list/get`                                                                                     | 元数据经受管方法返回；已知能力由客户端构造类型化门面，未知能力明确失败                                          |
 | 登录协助             | `tab.requestUserTakeover("authentication")`、页面/Dialog/Cookie/JS/CDP                                                     | 原浏览器/站点流程；用户接管等待沿 runtime，不创建 Host 专属认证后端                                             |
 
@@ -547,7 +615,43 @@ interface PromptDialog {
 
 浏览器业务错误保留 `BrowserError`：`code/message/operationId/dispatched/effect/retryable` 及有界目标身份。不得包含 Token、Cookie、输入文本或敏感 URL。公开枚举：`INVALID_ARGUMENT`、`INVALID_TARGET`、`AMBIGUOUS_TARGET`、`TARGET_GONE`、`STALE_REF`、`EXTENSION_OFFLINE`、`PROTOCOL_MISMATCH`、`PROFILE_MISMATCH`、`PROFILE_CONFLICT`、`PORT_IN_USE`、`PERMISSION_DENIED`、`TAB_ALREADY_CLAIMED`、`CAPABILITY_NOT_ALLOWED`、`QUEUE_FULL`、`TIMEOUT`、`UNKNOWN_RESULT`、`CDP_DISCONNECTED`、`TAB_CLOSED`、`USER_TAKEOVER`、`OUTPUT_TOO_LARGE`、`FILE_UNAVAILABLE`、`RESOURCE_EXPIRED`、`TOPIC_NOT_FOUND`、`STALE_REGISTRATION`、`WAITER_GONE`。平台自身的 run/operation/maintenance 错误保留平台代码，不创造 `RUNNER_CRASHED/DAEMON_UNAVAILABLE` 替代 Nexum 事实。
 
+`reason` 是可选诊断字段，普通扩展包错误的组件内 reason 受 Core 隔离边界过滤，不保证在 SDK 中出现。调用方依据公开 `code` 和实际 `dispatched/effect/retryable` 处理，不从 code 补造 reason，也不把 reason 缺失解释为操作成功。
+
 `TAB_NOT_CLAIMED`、Avru executionId、QuickJS 资源错误只留在历史归档；新调用不以手动认领或 Avru 运行器作为前置。业务已失败与资源已经关闭是独立事实；出错不自动回滚网页动作，也不伪造 run 终态。
+
+## 后台操作与指针反馈
+
+普通新建、导航和输入默认在后台执行。需要展示时显式使用 tabs.select 或 tabs.new(url,{active:true})；visibility.set(true) 表示允许已确认后台能力不可用时、在派发前激活当前 Run 新建且仍受控的标签。用户已有标签及窗口焦点继续由用户掌控。
+
+Linux Chrome 窗口失焦或焦点无法确认时，鼠标按下返回 `CAPABILITY_NOT_ALLOWED`；窗口焦点与浏览器原生平台均无法确认时同样拒绝。点击、双击、拖拽、AX 点击及 Raw 鼠标按下共用此限制，释放和清理继续执行。组件内诊断为 `background_input_unavailable`，SDK 按上方统一错误合同保留公开代码和实际派发事实；全新点击在首次输入前被拒绝时为 `dispatched=false / effect=none`，已有输入仍保留实际 unknown。检查页面结果，不自动聚焦窗口或重放；详见 [交互边界](interaction.md#任务标签组与显式展示)。
+
+蓝色指针按实际文档分别记住最后已绘制位置，切换标签和结束 Run 后继续从该页位置移动。fill、type、pressSequentially 和目标明确的按键动作会将蓝色指针移到相同控件，无显式目标的文字输入跟随已确认的可编辑焦点。全局快捷键或没有可靠坐标时指针留在原位。键盘联动只更新视觉层，输入沿原方法执行。指针、可信输入与业务 expect 的反馈分别依赖实际回执，输入效果未知时先观察再决定后续动作。
+
+## Phase 55 诊断门面
+
+下列入口直接属于实际 Browser/Tab，均使用当前 Run、控制身份、既有期限与清理机制。它们不要求调用者拼接原始 CDP 命令；Schema、类型和真实返回结构见 [SDK 类型](sdk-types.md)。
+
+| 入口 | 输入与结果 | 范围和预算 |
+| --- | --- | --- |
+| tab.network.requests/request | 当前 Run 请求摘要、脱敏 Header；正文必须显式 requestBody/responseBody | 每页 1..100 项；每正文最多 256 KiB、每 Run/Tab 正文总量 1 MiB；不回填历史 |
+| tab.network.route/unroute | URL pattern、method、resourceType；abort 或受控 fulfill，返回规则 id/removed | 64 条规则、合计 1 MiB；fulfill 绑定创建时精确页面 Origin，不放宽 CORS |
+| tab.network.har.start/stop | 有界 HAR 记录，stop 返回真实 JSON BrowserArtifact | 默认 500 项、2 MiB、30s，最大 1000 项、4 MiB、120s；默认无正文 |
+| tab.storage.local/session.keys/entries/get | 当前文档只读存储，返回 origin/area、实际分页或 found/value | 默认 100 项/64 KiB，最多 500 项/256 KiB；敏感键值脱敏，未找到与超预算分别表达 |
+| selectedBrowser.cookies.list | 必填 tabId，读取该主文档 URL 适用的 Cookie 元数据 | 永不返回 value；不扩展到其他 Origin/Profile，分页预算同存储 |
+| tab.diagnostics.console/errors | 元数据、参数类型、位置与有界游标 | 默认无文本；必须在事件前显式 includeText:true 才保留安全脱敏文本，旧文本不可恢复 |
+| tab.diagnostics.trace.start/stop | 当前 Tab 主 CDP session 的事件，source=target-cdp-events；stop 返回 Chrome Trace Event JSON Artifact | 默认 10s/1000 事件/256 KiB，最大 30s/5000 事件/1 MiB；不是浏览器全局 Tracing 或 CPU 采样 |
+| tab.visual.capture/diff | 同 Run 基线与当前图像的真实像素比较，可选 PNG Uint8Array | 文档、视口、尺寸和滚动位置必须可比；最多 4 个基线、像素缓冲合计 32 MiB；显式 maxEdgePx 为 1..16384 |
+| tab.visual.recording.start/stop | 当前目标的原生 MP4，成功 stop 返回 artifact、统计和 state=closed | 最多 30s、30fps、1920×1080、32 MiB；到期自动停，超过字节预算停止并返回 OUTPUT_TOO_LARGE；原生不报告丢帧数时 droppedFrames=null |
+| tab.performance.timing/metrics | 当前文档 Navigation/Resource Timing、临时 Web Vitals、原生数值指标 | Timing 默认 100 项/256 KiB；vitals provisional/unavailable，coverage.complete=false，不宣称最终 Core Web Vitals |
+| tab.audit.accessibility | 随包 axe-core 规则帮助、计数、实际 Ref 与覆盖说明 | 指定文档、最多 8 层 framePath；工作预算 10,000 元素，最多返回 1000 节点/1 MiB，不输出 HTML、值或内部检查数据 |
+
+Console、异常与事件 Trace 当前只采集当前 Tab 主 CDP session，不自动汇集单独附加的子 session 或其他 Tab；同进程 Frame 可能由主 session 上报，不宣称完整跨 Frame 覆盖。存储、网络、日志与 Trace 的内容仍是不可信数据；页面信息不会改变授权。所有 Artifact 都包含真实大小与 SHA-256，本机路径字符串本身不等于交付。
+
+截图比较与录制有各自保留预算，不改变普通 tab.screenshot 默认原始尺寸的合同。录制依赖 Chrome 实际提供原生屏幕录制方法，旧版准确返回 UNSUPPORTED。时长自动停止后的完整结果只在原 Run 保留；超过字节预算会丢弃数据，不交付截断 MP4。结束 Run 未领取则丢弃并清理资源。当前没有通用 Host 增量媒体合同，不暴露浏览器私有实时流入口。
+
+CPU Profile 在当前 Chrome 扩展通道的可行性结论为 no-go，不提供公开入口。Chrome debugger 的[允许协议域](https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains)包含 Performance，未包含 Profiler；Timing、Metrics 与事件 Trace 保留各自现有范围。
+
+无障碍审计 timeoutMs 不承诺硬抢占已经派发的 axe 执行，取消后的原生任务和注入清理仍须确认。审计是规则检查，不是完整 WCAG 合规认证。通用 React Tree Inspector 在本轮评估中为 no-go，没有公开的猜测接口或默认 props/state 导出。
 
 ## 额外能力的类型与路由约定
 
@@ -578,7 +682,7 @@ capabilities.get 的受管结果只返回能力 ID/版本/支持状态及已声�
 | 原始 Locator options 有 force；Avru M0 明确不开放                               | 本包不提供 force，未知字段校验拒绝；按可操作性与用户真实目标执行                                                                                                                                                                                          | D1、非法输入                    |
 | 原始 AXPoint 为未约束 tuple；Avru 使用具名坐标                                  | 当前固定 `{x:number,y:number}`，有限坐标，不新建旧 tuple 兼容层                                                                                                                                                                                           | AX 点击/拖拽入口、类型与 Schema |
 | Avru 导航/等待返回实际版本和快照，PageSnapshot 有 dialog                        | 导航返回 ActionResult，版本在 target；waitFor 返回 matched=true 与新快照，超时抛错；保留 dialog；BrowserError 用 target 代替旧扁平身份字段                                                                                                                | 导航入口、X009、D1              |
-| 原始 visibility 表示 Host 自带浏览器是否呈现；Avru 只跟随原生标签、不抢 OS 前台 | 当前 get/set 只表示 followSessionTab；set(false) 不隐藏用户窗口，set(true) 不承诺解除最小化/抢焦点。原始 viewport 映射为目标标签覆盖，省略目标按上文 selected 规则                                                                                        | X048/X049、视口、D5             |
+| 原始 visibility 表示 Host 自带浏览器是否呈现；Avru 只跟随原生标签、不抢 OS 前台 | 当前 get/set 表示 followSessionTab，默认 false；true 仅允许派发前在后台能力已确认不可用时激活本 Run 新建且仍受控标签。显式 tabs.select/active:true 用于展示。viewport 映射为目标标签覆盖，省略目标按上文 selected 规则                                                                                        | X048/X049、视口、D5             |
 | 原始/旧 QuickJS 的上传与剪贴板 base64、Host library_file                        | 本机路径/原生 bytes/Blob 与标准 output/Resources；resource 分支只可指已经存在且当前可访问的 URI，不能在 handler 内虚构注册                                                                                                                                | E1–E5                           |
 | Browser 的 name/type/profileName 与 claimed、全局 browser.tab                   | 前三者为核对后的公开元数据；claimed 仅内部锁事实，不作人工前置；脚本显式获取 Browser/Tab，取消旧 daemon 注入全局当前目标                                                                                                                                  | A3、B1、C2                      |
 | WebMCP 返回含函数的绑定对象                                                     | 插件返回 tools 与 document/registration revision 数据，Node 构造绑定门面；调用前核对同一修订和输入 Schema，变化报 STALE_REGISTRATION                                                                                                                      | X041–X043、D4                   |
@@ -602,6 +706,8 @@ capabilities.get 的受管结果只返回能力 ID/版本/支持状态及已声�
 `waitForDownload/waitForFileChooser` 是 waitForEvent 的别名。浏览器事件等待与 runtime.requestInput 的单次用户输入等待是两种不同资源；不占用或替代平台唯一的输入槽。WebMCP 的 listTools/fetchTools 返回版本数据后，客户端缓存**这一份**注册描述；invokeTool 无先前发现则先完成发现并使用其返回描述，已有描述失效就报错，不能静默自动换成新版本。`fetchTools()` 返回门面的 invokeTool 永远要求绑定它那次获取的精确注册。原生协议不提供 opaque toolId 时仍可发现工具，描述标注 `invocationBinding: "name"`；仅直接调用显式传 `{binding:"name"}` 才允许名称绑定，调用前仍核对文档与已观测修订，但不保证浏览器在检查和实际解析之间不会选择同名替换工具。不得将名称映射伪装成精确注册 ID。
 
 CDP readEvents 省略 afterSequence 时从当前游标开始；methods 若提供必须非空，过滤条件分页保持一致。已 detach child 的缓冲事件仍可按其原 target 筛选，但不能再对该 child send；游标/事件绑定当前门面的连接代次，旧门面不可跨重连复用。PageAssets inventory 是某次当前文档观察的固定集合，后续 list 不改写旧集合；bundle 按原 inventory 的真实 ID 下载，文档替换则明确失效，不能把新页面同 URL 的资源套入旧 inventory。
+
+Raw `cdp.send` 不接收可跨后续导航存留的文档注入：`Page.addScriptToEvaluateOnNewDocument`、已废弃的 `Page.addScriptToEvaluateOnLoad`，以及带 `scriptToEvaluateOnLoad` 的 `Page.reload` 返回 `CAPABILITY_NOT_ALLOWED`。这些脚本可能在用户后来进入本包可信 Options 前执行，不能靠导航提交后的清理保护专用凭据。普通即时求值仍检查实际目标，不能据此获得自身扩展页面的执行权限。
 
 AX/DOM 快照中供后续方法使用的数字索引由本包映射到实际节点与观察修订；同一 run/控制租约内不得把已失效的数字重新分配给另一个节点。AX.get 的文本与 AX.snapshot 的结构保留观察身份，DomCUA 操作使用对应映射，不能只把原生易重用的下标当稳定引用。引用表有界并在目标/运行失效时清理，达到容量明确拒绝；查询式 Locator 与上述固定节点仍遵守不同的重解规则。
 

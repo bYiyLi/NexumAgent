@@ -668,3 +668,433 @@ Browser `pnpm check` typecheck/build/全量组件与 Worker 294/294 通过（无
 布局查询与截图捕获复用 nativeWithStop；放弃已取消只读结果等待，不提前伪造 Debugger 或 lease 关闭，不改变流式 IO/实际原生写入的收尾合同。新增回归覆盖原生读取悬挂、实际 detach 门控、新 Run 与迟到旧结果隔离。私有事件记录固定阶段和累计耗时；只对原在途 action 校验身份、顺序及耗时后投影 Run 日志，重复、错身份、倒序和迟到事件丢弃。Browser 解码完成不等于真实图像正确或 Host 已接收。新增隔离原生页面像素测试，覆盖原尺寸、缩放和区域截图及合法纯黑区域，不在生产运行中判黑色即失败或自动重试。
 
 本机最终 Browser `pnpm check`（含 typecheck/build）320/320 通过，0 失败/取消/跳过（Run `run_f0c8394c7ab8746363342af1279fe1e4`）；真实独立 Extension Worker 与 Core 夹具已验证截图阶段日志关联。Core `pnpm check` 694 项、666 通过、28 条件跳过、0 失败/取消（Run `run_a6325df9df0dde8d5f3a231b71513a7c`）；其后 Review 只收紧 Browser 自有事件校验并补 Worker 断言，最终 Browser 门禁已覆盖。原生 Chrome 专项启动因正式 Agent 的环境变量策略拒绝 `NEXUM_BROWSER_NATIVE_BINARY`（environment_variable_forbidden），未启动隔离浏览器，新增像素用例尚未实机执行；不绕过权限策略。未提交、推送、发布、部署或重启正式环境；偶发黑屏原因及新版真实浏览器/外部 Host 验收仍未确认。
+
+
+### Phase 55 统一观察与逐页双通道交互（2026-12-02，本地候选）
+
+本轮起点为主仓 e5936298、Agent 40b03c2 加未提交 Browser 工作区。记录时并行 Mobile 提交已令 HEAD 分别推进到 45e007a8 与 e6a8739，本轮 Browser 修改未由本任务提交。早先一轮门禁子脚本曾使用 Node v24.22.3 / pnpm 11.25.0；随后以任务专用 pnpm 入口固定绝对 Node v24.22.1、pnpm 10.34.5，子脚本沿用相同入口，最终两项完整门禁重验均无 engine 警告。macOS arm64 使用隔离 Chrome for Testing 159.0.8154.6 与专用 Profile，Headful 环境由 NEXUM_BROWSER_NATIVE_HEADFUL=1 指定，NEXUM_BROWSER_NATIVE_BINARY 指向该隔离测试可执行文件。
+
+最终固定 Node v24.22.1 / pnpm 10.34.5 的 Browser `pnpm --dir packages/browser check` 包括 typecheck/build/test，358/358 通过、0 失败/取消/跳过。Agent `pnpm check` 700 项，672 通过、28 条 Windows 条件跳过、0 失败/取消。P0-1 `pnpm --dir packages/browser test:native` 1/1 通过，真实 Semantic Observation 与 Ref 操作在同一 Run 内完成主文档、单层跨源及嵌套 Frame 点击和页面状态回读；独立验证跨 Run、导航与控制代次变化后的 STALE_REF，核对真实 bounds、敏感值脱敏以及 X103/X104 的标准文本与 ImageContent。
+
+`node --experimental-vm-modules --test test/native-interaction-v2.acceptance.mjs` 的一轮冻结 Headful 候选为 6/7 通过。逐页位置测试覆盖不同标签、Run 收尾、同文档导航、真实 Service Worker stop/start 后恢复和新文档重置。键盘测试覆盖普通 input、textarea、contenteditable、开放 Shadow DOM、嵌套跨源 Frame 与视口外控件共 6 类控件、8 个目标位置，包含无显式目标的 Frame 内键入，额外原生鼠标事件为 0。后台点击/双击共观察到 3 次可信 click，Drag 观察到 11 次可信移动，原选中标签保持一致；取消后后续 click 数为 0。失焦窗口在可信输入前后均回读 focused=false、state=normal，页面回读一次点击。最新源码对键盘和失焦窗口再定向复验 2/2 通过，Headless 键盘对照 1/1 通过。
+
+最小化场景在输入前准备阶段失败，请求 state=minimized 后 API 和原生 Browser bounds 回读均为 normal；AX 最小化按钮、Command-M、菜单及后续独立原生 UI 尝试仍未建立真实最小化状态。该项保留失败和未验收记录。锁屏未执行。源码未调用 OS 鼠标控制 API，本轮未独立采样系统鼠标位置。
+
+同版本、同页面、同距离的延迟对照每种状态各 8 次，原生事件由测试页实际记录。
+
+| 候选与状态 | 可信点击结果 | P50 / P95 | 每次原生移动 | 超时 |
+| --- | --- | --- | --- | --- |
+| 基线选中标签（runner foreground） | 8/8 成功 | 843 / 931 ms | 完整轨迹 | 0 |
+| 最终选中标签（runner foreground） | 8/8 成功 | 719 / 764 ms | 完整轨迹 | 0 |
+| 基线后台 | 0/8，INPUT_UNCONFIRMED | 10688 / 10707 ms | 2 | 0 |
+| 最终后台 | 8/8 成功 | 213 / 234 ms | 1 | 0 |
+
+基线后台耗时包含输入未确认后的观察。中间单纯减少移动的候选将约 10.7 秒降至约 5.5 秒，页面仍未收到完整可信按下/释放/点击；在目标上启用当前操作限定的 Emulation.setFocusEmulationEnabled 后才验证完整序列。原生 tab.active 保持 false，页面 document.visibilityState 可因 Chromium 模拟变为 visible。已实现模拟前原生状态记录、正常与异常停用、持久清理和恢复，组件覆盖停用失败保留意图及实际 detach 后 unconfirmedControls 收尾；网页 unknown 不自动重放。
+
+截图由实际结果编码返回 14,499 字节标准 JPEG，系统解码画面与独立原生 PNG 对照正常。工具 JPEG 展示出现的绿色条纹已定位为展示路径问题，本轮未据此修改产品截图编码。
+
+OpenClaw 固定候选包含 115 个源码文件，manifest SHA-256 为 c7661a5cad74c764f83497b6e2abb74c1f909c3bc39c940bd280597e8dfce726。Browser 版本 0.0.1-phase55.20261202150212，tarball SHA-256 为 b5881dda302a48ba2010f5a175a2c3fd8aa26b6a756f3a0af0cf50d36bbf529c，插件 assetRevision 为 dc5b9a65c2d18ef37c68158363bfae92f0d1ea15accd7e8d355516488fe4594a。Dev 安装及启用均获用户批准并实际成功。启用申请 maint_req_64650fa30f5251ef42e1b42d20d613864241e69cbece8073 于 2026-12-02 15:25:31（UTC+8）获批，回读 enabled=true、activeVersion=0.0.1-phase55.20261202150212、restartRequired=false，本轮未重启 Agent。随后 discovery Run run_dbebb3b3de300209aa44cb9dea5d51d0 为 succeeded，隔离 Chrome for Testing 浏览器 e6610077-2ad9-4a63-bc26-aafe80635a1e 的插件握手与候选 assetRevision 匹配，发现单个隔离测试标签。
+
+Dev 动作 Run run_fcf0ef92ef31d4141dc500255b471cc1 为 succeeded，cleanup closed=1、unconfirmed=[]。同一 Run 内 semanticSnapshot 的 coverage=complete，使用本次 Confirm test Ref 调用 tab.click，再通过 tab.waitFor 取得文本 Confirmed 1、matched=true。First 的 fill 结果为 Dev first，Second 的 pressSequentially 结果为 Dev second。实际蓝色指针在 First 为 (255,202.718994)，输入框为 x=69、y=181.21875、width=372、height=43；Second 为 (255,284.718994)，输入框为 x=69、y=263.21875、width=372、height=43，均位于各自控件矩形内。键盘阶段增量 31 个事件，由既有 fill 的 1 个合成 input 与逐字符输入的 30 个可信键盘/input/keyup 等事件组成，额外鼠标事件为 0，页面点击计数为 1。先前两次测试分别因主文档 playwright.locator 接收 Ref 对象、tab.click 接收 expect 参数而在客户端返回 INVALID_ARGUMENT，未产生 click operation；修正测试调用后通过，产品源码未因这些脚本错误变更。
+
+取消 Run run_736a543aef168c1c80e4d5f5f25dfda8 状态为 cancelled，tab.waitFor 被取消，后续 click 未派发，cleanup closed=1、unconfirmed=[]。随后只读 Run run_348fcb95c2b1692a71ae01e34f8a82d1 为 succeeded，页面点击计数仍为 1，隔离 Chrome for Testing 窗口 focused=false。
+
+真实 Chrome [专用 ChatGPT 对话](https://chatgpt.com/c/6b0fbf2c-3f98-83e8-9c27-2d428ea1daf5) 首轮 run_23e5ff6e465a87c5cf8c86a230dd675b 在同 Run 内完成 Ref 点击和 Confirmed 2 回读，但 Host 脚本递归匹配文字误选 label Ref，fill 返回 INVALID_TARGET。只读 run_9f1cb2c2fb3781de1f11748aa5f5199f 和 run_70c1027443ef301352f6621a7524d620 确认输入未改变、计数为 2；未盲目重放。明确的新一轮 run_52793737c105cfd6a99412ad9ec0a7a4 按 tag=input、role=textbox、唯一 id 选取当前 Run Ref，在同一个 Run 完成语义观察、单次按钮 Ref 点击（2→3）、tab.waitFor Confirmed 3、两个控件 fill、Second 的 pressSequentially(" done")、最终 writeObservation 文本与原生 JPEG。First=ChatGPT first、Second=ChatGPT second done；指针 transform 为 (255,202.719) 与 (255,284.719)，两次填值和逐字键入后的三次 pointerInside 均为 true。逐字键入阶段新增 15 个可信 keydown/input/keyup，额外鼠标事件为 0；8 项断言全部通过。JPEG 为 23,761 字节，SHA-256 ceb3df5bbede8f37e91f318b0a9b59c96e78dd24de3ae5e11fc9df12b9bd0c43；delivery.inlineComplete 与 representationComplete 均为 true、requiresResourceRead=false，cleanup closed=1、unconfirmed=[]。实际 Chrome UI 已核对最终结果。原始 JPEG 的 PNG 查看副本显示两个值、Confirmed 3 和 Second 框内蓝色指针，未改变产品截图编码。
+
+补充后台持键 Run run_69b0b0f4446042d379460150212afd62：确认可编辑焦点后 keyboardDown Shift，页面记录可信 keydown target=first；Run 自动收尾后，run_2dfe39973b56f517bbda4905232e4ae0 回读可信 keyup target=first，文档保持 hidden。临时附加标签通过 run_3313d07e62bde411143b6aab8a61d023 关闭。最终只读 run_3bf93a2c9592dd172742505d04b80512 确认 clicks=3、两个值正确、窗口 focused=false、state=normal，cleanup closed=1、unconfirmed=[]。
+
+本轮 Agent Context 已关闭且 agentConfirmed=true；临时 CfT、测试页服务、loopback Registry 已按进程身份核对后停止，独占创建的 development .npmrc 已移除。获批候选仍安装并启用，package/lock/node_modules 未手改，Agent 未重启。候选缓存 133 文件 SRI 全部匹配；未发布版本的 lock 仍含原 loopback tarball URL，若安装树与缓存同时丢失，重建需恢复保存的制品服务或按维护流程升级/移除。固定 manifest 与当前 115 文件逐项对比，仅 observation/interaction 两个 Skill 引用存在验收后说明澄清；产品源码、SDK、插件资产及测试未变。文案最终按实际 SDK 类型、示例语法、生成索引和链接复验 9/9 通过。
+
+P0-1 完成本轮本地验证，P0-A 至 P0-D 已实现且上述自动化与原生范围通过；P0-E 因最小化、锁屏及系统鼠标独立采样缺口仍为部分完成，Dev 与真实 ChatGPT 固定闭环通过，Phase 55 保持 in_progress。本轮未执行 Git 提交、推送、公开发布或生产变更。
+
+### Phase 55 新增能力的 macOS Chrome 285 项候选（2026-12-02）
+
+当前活动清单为 285 个公开成员、183 条受管原生路由；本轮新增活动成员为 X105–X138、X142–X143 共 36 项。X139–X141 的 CPU Profile 门面和 start/stop 已从尚未发布的活动接口中撤出，保留原 ID 与 NO-GO 记录，不重排后续成员。Chrome debugger 的[允许协议域](https://developer.chrome.com/docs/extensions/reference/api/debugger#restricted-domains)包含 Performance、未包含 Profiler，早期 Chrome 159 扩展调用 `Profiler.enable` 实际返回 `-32601`。当前候选保留 Timing/Metrics；不登记待实现的 CPU Profile 入口。此前 288 成员/185 路由候选的原始运行、失败与报告继续按原身份保留，不改写为当前候选结果。
+
+本次以固定候选在 macOS arm64、Node v24.22.1、隔离 Headful Chrome for Testing 159.0.8154.6 中执行 `phase55` 组，11/11 真实原生案例通过。36 项新增成员均有对应通过案例中的实际 SDK 属性/方法记录，结果为 `passed_in_run`；没有新增成员缺失调用或失败案例。具体范围如下。
+
+| 实际原生范围 | 案例数 | 结果 |
+| --- | --- | --- |
+| Network 请求详情、脱敏和 HAR 字节/hash，Fetch fulfill/abort/unroute，与下载 waiter 共存、取消及导航清理 | 4 | 通过 |
+| local/session Storage 与 Cookie 元数据；当前标签 Console/Error、Trace 字节/hash和资源交付 | 2 | 通过 |
+| 实际截图像素 Diff 与文档/视口身份；原生 MP4 文件字节/hash、Chrome 解码及清理 | 2 | 通过 |
+| Timing/Metrics 真实页面测量；随包 axe 审计、同 Run Ref、主文档与嵌套 Frame 写入及脱敏 | 2 | 通过 |
+| 原控件写入结果与业务 expect、未知效果和无重复输入 | 1 | 通过 |
+
+该组证据身份如下；同候选 Browser 完整门禁记录为 496/496。
+
+| 证据 | 值 |
+| --- | --- |
+| 固定源码 SHA-256 | `edb3f97f3df7d015dc369cecd401771bd744a5a16606f674351001c09680786a` |
+| SDK client SHA-256 | `d764a5893b925feb1739e0d0adbecea4906b46bec33b56073680c2e8d8e96630` |
+| 插件 assetRevision | `2b592d3d1690871826dd2030fa6ef99fe3833626917bc9cfd66ace32a5d5638b` |
+| 原生报告 | `/tmp/nexum-phase55-chrome285-mac-features/run-7xZBYN/report.json` |
+| 报告 SHA-256 | `245602b96cf2735c0c5d44ab37cfb1a9a62e93517a520f5d9ad3b6c55aceb777` |
+
+报告中的其余 249 个成员为该新增能力分组未运行的基线成员，不代表未实现或本轮整体失败；同候选 `core`、外部站点和原生交互分组分别记录。`publicMembers.nativeAcceptance` 仍表示完整逐项矩阵，因此此处本机结果不将其批量改为通过。Linux、Windows、真实 Host 与最小化/锁屏/系统指针的完整验收不由本段 macOS 新增能力结果替代；整 Phase 55 仍为 in_progress。未因本次记录执行提交、推送、公开发布或生产变更。
+
+### Phase 55 前序证据的可用性与当前权限（2026-12-03 补录）
+
+下列 2026-12-02 的路径、SHA 和结果保留其历史含义。2026-12-03 已核对本机 `/tmp/nexum-phase55*` 与 `/tmp/nexum-native-dispatch*` 副本不可回读，不能把这些路径当作当前可下载原件，也不将当时的 SHA 写成今日重算。OpenClaw 上留存原件的恢复索引与平台保留 Run 另见 [Phase 55 §7.4](../../../docs/development/55-browser-control-v2/README.md#74-2026-12-03-前序状态补录)。
+
+Dev 的 194241 候选实际已获批准安装并经用户另行授权安全重启；当前只读回查为 installed/active、enabled。今天 Desktop 权限回执的 Accessibility 为 granted，原 X055 准备中的 denied 是历史状态；当前授权不证明 Cancel 按钮可见、真实点击已执行或 Clipboard 权限/文档焦点已满足。X055、Clipboard 及派发采样分别按实际未闭合结果保留，不因状态补录改判通过。
+
+### Phase 55 c5e57 产品候选的 macOS 分组证据（2026-12-02）
+
+以下各 Run 的产品身份相同：SDK client SHA-256 为 `d764a5893b925feb1739e0d0adbecea4906b46bec33b56073680c2e8d8e96630`，插件 assetRevision 为 `c5e57cde7daa0215f2d39e5c43aa41e4702bc1c3e8b9aebcccfcea27d5d4b10e`；环境为 macOS arm64、Node v24.22.1、隔离 Headful Chrome for Testing 159.0.8154.6。测试与工具在各次运行间有明确修订，保留各自 source SHA、过滤条件与原始报告；不将后续不同 assetRevision 的产品结果并入此候选。
+
+| 分组 | 实际结果 | 原始报告 | 报告 SHA-256 |
+| --- | --- | --- | --- |
+| observation | 2/2 案例通过，X103/X104 有真实调用 | `/tmp/nexum-phase55-c5e57-mac-observation/run-CjupRa/report.json` | `656932d10c8d819c52a05ab8607ef4572b5ff0818e6d168c7e1f1187820dc6d3` |
+| phase55 | 11/11 案例通过，36 项新增成员有真实调用 | `/tmp/nexum-phase55-c5e57-mac-phase55/run-5gVWrD/report.json` | `fabb41bae7f8c9b2c4dda84165a89206e866c5f2810d4a20b683cfabf3736a35` |
+| core | 72/72 案例通过，241 项成员有真实调用 | `/tmp/nexum-phase55-c5e57-mac-core/run-xg6wpX/report.json` | `1248f9ebc962d98543491d776b0c92bece5f90b8468aebe119f733997976e27b` |
+| system | 原报告1/1 passed保留；硬件坐标／HID采样保留，OS前台稳定子结论已撤回 | `/tmp/nexum-phase55-c5e57-mac-system/run-YeHUmy/report.json` | `6bf1d80b6c37452306adc019100149206bb7570a51543586e3d940d98c6d5b0e` |
+| external | 4/4 真实公共页面案例通过，5 项导出成员有真实调用 | `/tmp/nexum-phase55-native-public-evidence-KEuqNo/external/run-LYKUyi/report.json` | `3f15c480c3279bc1dddfe4d6042d6099ee93c6e86419386f3a0b44885fbdd64f` |
+| WebMCP v2 | 6/7 案例通过，导航生命周期仍失败 | `/tmp/nexum-phase55-native-public-evidence-KEuqNo/webmcp-v2/run-l4MPTp/report.json` | `cbf2feae8169fa6ac45dc097d825caedcb87a95de370108670d7f9db32927eef` |
+
+observation/phase55 的 source SHA 为 `8cac9649e47f0122bcbe1b1ae15654bb8715cade99a112cd3c97367c9ecb3bf4`，core/system 为 `c01ab562e240ffb08a55556c45aa1d420c395170e58e61f7a6cdbb2cda04e86f`，external 为 `16607881c95c39f23efb6f950db01f1fae3897369301182be8173d22ec1e906e`，WebMCP v2 为 `bcce240500940d8a0dafbf8c318119ba018f17e45048d20c2f1cf64eff0ca5dd`。
+
+system案例在真实CUA移动、可信点击与键入期间采样14次，系统指针前后均为 `(1144,381)`、变化样本0、HID读数不变，这些硬件事实保留。旧观察器记录相同前台PID，但其长驻NSWorkspace缓存缺陷已证实，不证明实际OS前台不变；焦点子结论改为inconclusive_staleFocus，待修复观察器下重新执行whole-system，原report passed／SHA不改。早先run-zAZ7uc的Swift SDK路径准备失败保留，当时只补SDK与私有module cache并编译／stdin smoke；未安装工具链、改变全局SDK或执行锁屏。
+
+external 使用显式 JSON 中固定的匿名公共 Google Docs、Sheets、Slides 和 YouTube 来源，校验实际 Office/PDF/文本字节及独立预期内容；JSON 不注入 `NEXUM_*`。WebMCP v2 明确启用了测试特性开关，主注册案例中 X042 实际成功调用 3 次、X086 成功 2 次，并拒绝旧注册 2 次 `STALE_REGISTRATION`。正常 Run 结束等待已接受调用 drain 的修正案例已通过；`native WebMCP in-flight navigation ends the original invocation and rejects its old binding` 仍因原调用未结束而失败。该组 6/7 和此前 5/7 失败均保留，不用成员调用通过掩盖生命周期失败，也不由特性开关结果推定普通 Chrome 已普遍开放 WebMCP。
+
+明确选择上述六份 Run 后，单一 macOS 产品身份桶记录为 284 项 `passed_in_run`、1 项 `not_run`、0 项 `member_not_observed`，仍有上述 WebMCP 导航失败案例。汇总文件 `/tmp/nexum-phase55-c5e57-selected-mac-with-external-coverage.json` 的 SHA-256 为 `369635aa687f99f59925023746c8cff40ce7730d2bccfa712bd8f110811b1669`；此前仅五份 Run 的 279 项汇总和所有原始报告均保留。此计数不是整组或 Phase 通过，完整矩阵状态未批量改写。
+
+唯一未运行成员 X055 是真实 Chrome debugger Cancel UI。当时 development Desktop 的只读状态/权限 Run `run_50a17df18326e1cce7bd731b9333b3bb` 实际返回 Accessibility=`denied`、Screen Recording=`granted`、Automation=`unknown`；两条 `desktop.command` 成功，cleanup `unconfirmed=[]`。该次 headless AXPress 因权限前提未建立而阻塞，该次未启动 Cancel 专用 Chrome、未点击 Cancel、未请求权限或打开引导，也未使用 CDP detach 冒充真实用户取消。后续须在同一受管 Desktop Session 中从专用测试窗口实际定位唯一 Cancel AXButton，执行一次 headless AXPress，并核对原 waiter 与后续旧写入均为 `USER_TAKEOVER`、原值不变、系统指针/前台应用和清理。无法观察或按压时继续记录实际限制，不升级为物理输入。
+
+最小化仍缺少真实 minimized 前提；锁屏和 Windows 本轮依用户安排暂缓。Linux 及后续产品修复的结果按各自平台与版本另外记录，不跨身份合计通过。未提交、推送、公开发布或修改生产服务。
+
+### Phase 55 c5e57 产品候选的 Linux 有界结果（2026-12-02）
+
+Linux x64 使用 Node v24.22.1、Chrome for Testing 160.0.8160.0，以 `headful=true` 运行于 Xvfb `:155`。这里的 Headful 指真实 Chrome 窗口由虚拟 framebuffer 承载，不证明真实物理显示器上的鼠标、前台应用、最小化或锁屏行为。SDK client、插件 assetRevision 与上段 c5e57 产品身份一致；两组 source SHA 均为 `8cac9649e47f0122bcbe1b1ae15654bb8715cade99a112cd3c97367c9ecb3bf4`。
+
+| 分组 | 实际结果 | 已回传原报告副本 | 报告 SHA-256 |
+| --- | --- | --- | --- |
+| observation | 2/2 案例通过，X103/X104 有真实调用 | `/tmp/nexum-phase55-linux-native-c5e57-results/evidence/observation/run-anv2gQ/report.json` | `b4710bc396575968ec27cedcabfb46abc641a0198cdf15d66c0c37d7ccb0a483` |
+| phase55 | 11/11 案例通过，36 项新增成员有真实调用 | `/tmp/nexum-phase55-linux-native-c5e57-results/evidence/phase55/run-UNImba/report.json` | `b56a5c5210ca0daa70173ba6b98e14da02434f7c8dbe8852b2a8f50895f11dd7` |
+
+原执行目录为 `/data/apps/NexumDev/.phase55-native-linux-0yceesmm/native-c5e57-_ci_fu1x/evidence/` 下的相同组名与 Run 子目录。两份实际报告共 13 个通过案例、13 个匹配的插件/浏览器身份，无失败或跳过，并已确认测试 Chrome 清理；它们不与 macOS 的成员通过数相加。记录时 Linux 同产品的 core/外部站点验证仍由独占测试流程推进，已出现的下载等待相关失败保留，不作自动重放或完整平台通过声明。Windows 暂缓及真实桌面场景的缺口继续保留。
+
+后续同 c5e57 产品的 Linux core 已结束：71/72 通过、0 跳过，唯一失败为 `native download started before a new wait keeps its original filename`，其文件字节读取为 undefined、未满足原断言。记录时未自动重跑或归因产品。报告副本 `/tmp/nexum-phase55-linux-core-c5e57-tools-v2-results/run-VeuVJh/report.json` 的 SHA-256 为 `9f44577c4d2330c4054aa56da2da61b6f806af87380bbb3d2c25d25d3d78ffa4`，测试工具 source SHA 为 `c1c9ffece0cdffb411981189a5c8637b83f27fbf6146a6a225705300f5351678`；产品 client/asset 未变。该组 241 项成员有实际调用，2 项 WebMCP invoke 未调用，42 项不属于本分组；这些成员状态不隐藏单个失败案例。限定键盘诊断实际保留 51 个事件，原失败断言未放宽，测试 Chrome 已清理为 0。
+
+2026-12-03 从 OpenClaw 留存原件重新取得的安全摘要为 `/Users/yi/.codex/tmp/nexum-phase55-20261203/evidence/remote-network/old-native-summary.json`，18455 字节，SHA-256 `0cea6d5e6d8b64f7ef073a30e9b06c4b317b598b362324d9c42b87506bd936ca`。它确认 c5 Linux 的 observation 2/2、phase55 11/11、Core 71/72；外站最终为 0/4、四项 TIMEOUT，原报告 SHA 为 `263a7ca1b39684c784cc63d2643cef52d3f10e34ecc0cc5b53de0b3abc3ab998`。原 X055 Cancel 为 0/1、未证明 USER_TAKEOVER，报告 SHA 为 `26067e5f4812ba225997196835eb85644619a2f1d2f593457da1b9bb2683938c`。本次只读恢复没有运行 Chrome，也没有改判原失败。
+
+prior-download 独立诊断的最终文件读取 50 次未匹配、lastError=ENOENT；原生下载记录为 34/34 字节、exists=true、state=in_progress，最终命名和字节交付仍 unknown。诊断 Run 自身 succeeded、cleanup closed1/unconfirmed0 只说明其受管任务收尾；两份历史 receipt 的 ownedChrome=0、两个 display 进程保留也不是当前清理证明。807 proxy 只恢复准备和 availability 等文件元数据，未取得 completed report，不作为外站或新连接通过证据。各远端相对路径、真实受测身份及完整 SHA 索引见 [Phase 55 §7.4](../../../docs/development/55-browser-control-v2/README.md#74-2026-12-03-前序状态补录)。
+
+### asset807 的历史结果补录（2026-12-03）
+
+WebMCP 修复候选的 assetRevision 为 `8073701b7cce15cfbae2e1e5d850937dafbb01f6d354f2526648c7d62de863db`，SDK client 仍为 `d764a5893b925feb1739e0d0adbecea4906b46bec33b56073680c2e8d8e96630`，原活动成员 285 项、MV3 路由 183 条。按 2026-12-02 留存结果，macOS 观察 2/2、新 API 11/11、WebMCP 7/7、外站 4/4 通过，Core 为 71/72；这些结果不与 c5 合计，也不覆盖 2026-12-03 的 Remote 新代码。本机原报告当前缺失，不称本次重新执行或重算摘要。
+
+Core 唯一 Clipboard 案例保留最初的 `PERMISSION_DENIED`。原夹具 finally 的恢复错误曾遮住首错；后续 guard 在备份读取失败时停止，诊断记录 `backupRead=false/writeAttempted=false/restore=false`、零写调用，没有把该保护修正当作 Clipboard 原生通过。实际 MAIN 文档 `hasFocus=false`、visibility 为 visible、secure context 为 true，read permission 为 prompt、write 为 granted；它不证明系统 AX 授权或 ISOLATED world 的其他状态能满足 MAIN 的实际剪贴板权限。焦点实验准备与组件结果不作为已执行的真实输入证据。
+
+该资产 WebMCP 导航案例保存的 SourceHTTP 顺序为 started → navigation → document-ready，旧请求 completed=0，原调用以 `UNKNOWN_RESULT`／effect=unknown 结束，旧绑定为 `STALE_REGISTRATION`。此通过限定 Chrome 159 Headful 与实际开启的 WebMCP 实验 flag，不追补较早导航失败。安装、重启及页面闭环的区别和可回读平台 Run 见 [Phase 55 §7.4](../../../docs/development/55-browser-control-v2/README.md#74-2026-12-03-前序状态补录)。
+
+### 原生派发 API 的测试采样口径（2026-12-02，待实际采样）
+
+原 `pointerLatency.nativeMoves` 是页面实际收到的可信 `mousemove` 数量；现有 `browser.interaction.nativeEvents` 是 `router.send` 的发送入口计数，取消可能发生在后续真实 API 调用前，清理直发的按键/按钮释放也不完全经过该入口。两者保留各自原始含义，均不追补为精确的原生派发次数。
+
+新增测试专用 sampler 只在独占隔离 Chrome 的 exact extension Worker 内存中临时观察 `chrome.debugger.sendCommand`，不改产品文件、assetRevision、SDK 或公开 API。它按实际原方法调用分别统计全部 CDP method 及 `Input.*` 类型的 `calls/fulfilled/rejected/pending/syncThrow`；保留原始 `this`、参数和返回的同一个 Promise，不保存输入文字、按键值或完整参数。这些数字证明 API 被调用及其 Promise 回执，不直接证明 Chrome 已完成执行或网页业务效果。callback-style 没有可观察 Promise 的结果仍为 pending，不伪造确认。
+
+延迟夹具继续在同一 Run、相同两个目标和距离下执行前台/后台各 8 次原点击，保留每次 12000ms 与整段 330000ms 预算。HTTP/Inspector 计数标记放在点击计时区间之外；原生方法总数包含的固定标记 `Runtime.evaluate` 另列为 `probe`，真实 Input 分类不包含它。每次点击按 exact tab 的窗口分别保存计数，Run 收尾另设 cleanup 窗口，以观察绕过路由入口的直接释放；原始 elapsed、可信事件和业务结果继续独立核对。
+
+采样有界为 64 个 method、64 个输入类型组合、32 个 scope 和 200000 次调用。Worker 改变、无法安装/恢复或溢出时保留 blocked/unknown，不猜缺失计数或重放动作。`finally` 恢复原方法；无法确认恢复时仅关闭夹具拥有的测试 Chrome 并记录实际关闭事实。组件与独立 realm 验证不替代真实 Inspector 可包裹性验证。旧 843/931ms 与后台 0/8 的历史基线没有此 sampler，保持原记录；只有核对到原始冻结源码、身份并按同口径实际重测后，才可增加派发 API 次数的前后对照，不按代码或页面事件回填。
+
+首轮从固定 807 产品文件复制独立测试目录后，实际运行在夹具初始化阶段超时：30 秒内 185 次只读 `browsers.list` 均成功，但没有发现受管 peer，未进入 sampler 安装或任何点击。该记录仅证明初始化前提未建立，不能据此判断 Chrome 输入、API 可包裹性或派发数量。原报告 `/tmp/nexum-phase55-native-dispatch-807-evidence/run-ueSGZN/report.json` 的 SHA-256 为 `09a4b67916309dd33ea06e629a837bc336ed104f7e346fb9c7426a9101abfb37`；新计数与 P50/P95 均未产出。夹具正常清理后核对测试 Chrome 进程为 0，未自动重跑。纯组件与脚本检查为 33/33 通过，单独记录为测试工具验证，不并入此前产品门禁或原生通过数。
+
+### Phase 55 Remote IP／动态端口固定候选（2026-12-03）
+
+新连接合同继续使用同一 Browser 包，WS／IP 为主路径、WSS 可选，使用独立 Remote 动态池与 greeting-before-token。该次统一门禁的后续 Browser 检查为 681/681、0 失败／取消／跳过；Agent 为 719 项中 691 通过、28 平台条件跳过、0 失败／取消。首轮 Browser 680 项中 678 通过、两条 Skill 示例失败的原日志保留；两行最小修正后定向 Skill 9/9 通过，再取得上述全量结果。组件门禁不代替本节的原生结果，后续 686 门禁与真实专项另列下节。
+
+固定源码快照为 `/Users/yi/.codex/tmp/nexum-phase55-20261203/fixed-source-20261203-phase55`，734 文件、总字节 10905970；归档实际 2761460 字节，SHA-256 `7f27d4bb6cab35863a4757fdab12f74bea33765679a920572d3df336b3ba3e1f`，manifest SHA-256 `cada6a74ee57bd988a49061940b4c95df1ee194d22f255dd5e1fbcf65e3ecc4f`。SDK client 为 `0bea0533e2724f3c94f499877e51c9bbc4d0d3056b92195f51092229d7930c0a`，development assetRevision 为 `09b0fb2fe1ec9643cb2955e06d2bb81a6765e5ff3d2a76ffed3504c10f503856`。build 后只读核到七个 BrowserRemote 类型已进入生成的 API 引用，未手改生成文件。统一日志 SHA 及各环境状态见 [Phase 55 §7.6](../../../docs/development/55-browser-control-v2/README.md#76-remote-固定候选与统一门禁2026-12-03)。
+
+该身份的 macOS Headful Remote 首组 `run-AQ15eS` 为 0/1、failed：受管测试脚本返回 `script_syntax_error`（line1），没有完成真实 Remote 页面闭环。报告中的七个 Remote 成员为 `scenario_failed`、其余 285 为 `not_run`，不批量写成通过，也不把夹具语法错误直接当作产品根因。原报告 `/Users/yi/.codex/tmp/nexum-phase55-20261203/evidence/remote-native/mac-headful-09b0fb2f/run-AQ15eS/report.json` 的 SHA-256 为 `a50f4932848a2116e27b60dd39ef9dd1f810da54083de79613df6c591eca9906`；后续工具修订与复跑另记。
+
+同一 archive／manifest 当时已收到 OpenClaw 的隔离 stage，该次只确认上传和准备，尚无该快照远端 build／native 通过记录。Test Mac development 为 active194241，新 Remote 候选未安装；当时 BitBrowser 专用 A/B 尚未打开或加载候选。后续实际运行和收尾另列下节，没有把旧 150212／807 的 Dev 或 Host 证据升级为当前身份。
+
+新增窄场景均为 syntax／fixture 检查完成、原生 `not_run`，不新增公开成员：
+
+| 文件 | 精确场景 | 执行边界 |
+| --- | --- | --- |
+| `native-interaction-v2.acceptance.mjs` | `native V2 AX text actions follow their controls while a global shortcut preserves the pointer` | 普通 AX 文字动作及全局快捷键的指针关系；尚未取得本候选原生结果 |
+| `native-keyboard-paste.acceptance.mjs` | `native V2 AX paste follows explicit and confirmed editable targets in an isolated Xvfb clipboard` | 先独立确认 owned Linux Xvfb DISPLAY 后才显式执行；不进入 Mac 通用组，不读取／备份／恢复用户剪贴板 |
+
+原有 X055、最小化、派发次数及性能、Clipboard、下载和真实 Host／BitBrowser 验收缺口继续保留，锁屏／Windows 仍按用户决定暂缓。整体 nativeBrowserAcceptance 与 Phase 55 保持 in_progress。
+
+### asset09 Mac Remote 正式专项与 BitBrowser 平台问题（2026-12-03）
+
+后续 `unified-gate/browser-final.log` 记录 686/686、0 失败／取消／跳过，SHA-256 `3fce2b79e579ea3092303b13a9209168dc01890adbfd17d0698bc9f5d7b05b5d`。Agent 结果仍为 719 项中 691 通过、28 平台条件跳过。上述组件结果属于其受测代码，不覆盖尚未完成的 BitBrowser 键盘平台修复。
+
+正式 Mac Remote 场 `run-J7f1k9` 为 1/1 通过，X144–X150 七项均 `passed_in_run`、memberNotObserved=[]，其余 285 项在该专项未运行。产品身份为 development assetRevision `09b0fb2fe1ec9643cb2955e06d2bb81a6765e5ff3d2a76ffed3504c10f503856`、client SHA `0bea0533e2724f3c94f499877e51c9bbc4d0d3056b92195f51092229d7930c0a`，实际环境 macOS arm64／Node24.22.1／Headful Chrome159.0.8154.6。原报告 SHA-256 为 `613addb548b7b9564ae0afbb526889278116c81dd225153567fa33a5c5f0396d`；摘要 `/Users/yi/.codex/tmp/nexum-phase55-20261203/evidence/remote-native/mac-remote-final-summary.json` 为 `bb22a6d39822b8012e6e5de281c2a6c5a474064d374ef0f997dad74cbb6b63c2`。
+
+该通过使用 native-delta5 执行清单 `63f83b1b71420760dcea7ee25c0b696733de72c3eee47f02422e621a3fc3f43a`，主测试 SHA `d1da7dff6efda82737f4aac7517f6c6242cb0ef3031e0c220918b59e5054c169`。前四次 fixture failure 分别为重复变量、Browser.id／browserId、fill synthetic 事件 trusted 误断言，以及查询参数／Worker 重发现身份选择，均保留原 Run，不改判产品失败或删除。后续通过不代表原归档的测试工具字节未改。
+
+正式场覆盖可信 Options 配置、两个独立 Profile、同 Run Ref／输入／expect、逐页静态指针、范围内重发现、listener／Worker 重启、撤销及关闭。键盘观察窗口两控件分别 8/12 次可信 input、24 次可信 keydown、零额外鼠标事件，指针均位于控件矩形内。断连动作保留 `UNKNOWN_RESULT`／`effect:unknown`／`dispatched:true`，副作用一次、无重放；原 Run cleanup closed1／unconfirmed=[]，最终该场 owned PIDs 和临时根为空。该结果限隔离 Chrome＋Core conformance harness，不是完整 Agent 重启、已安装 Dev MCP、ChatGPT 或 BitBrowser 联合验收。
+
+直接预览原 JPEG 曾出现绿色条带，独立 ImageIO 原字节解码和诊断 PNG 的视觉核对正常；原 JPEG SHA 为 `1a332e33508df14d1e9d932732acc0fd65c276e58593c2a54e17f843b8ece25d`，确定性转码 PNG 为 `36169dd719017a34764dc64ef6fca6c0780621abf9ee016b7b824820108a21bb`。没有更改原图、重截或编辑，现有证据不表明产品 JPEG 编码缺陷。
+
+BitBrowser A/B 后续确实经官方 MCP 打开、加载同 asset09，并分别以真实环境 ID 接入 `phase55-bitbrowser-private-fixture`；真实 IP 起点 10.168.155.123:29130／count3，实际连接 29131。A 页有语义 Ref、可信 Save 点击和 effects=1、fill 回读及实际输入回执，但完整输入值多出旧内容：网页 navigator.platform=Win32／UAData=Windows，可信 runtimePlatform.os=mac，ControlOrMeta 按错误平台解释。联合验收未通过，当前产品修复及新候选复验继续进行，旧 Save 和其他已发生副作用未重放。只读诊断 SHA 为 `f345cb051a4b0bc3fe88483e5c92a3ce74c4ce52e2bd386dfec06622b85683fb`，连接清单为 `eb28984be828421f486ab01533d57f03d28028d61812897e3841d07314854dcc`。
+
+A/B 官方 close 成功后，再经官方回读 `run_10656e411607d8bd8e08f0f446029f04` 确认 opened／pids／ports 均空，原 PID 不在、调试端口拒绝连接，未用 closeAll，也未打开或修改原账号环境。`bitbrowser/profiles-final-cleanup.json` 的 SHA 为 `e87f6a68c1822e5780dc199013c46763fe310e1afe2add49c8621a13facf362c`；旧私有 fixture 后续已确认撤销A/B与stop，服务级结果见下方新候选记录。
+
+约240秒／2236样本的硬件坐标及HID原值保留；frontmostPid173（loginwindow）只是旧长驻NSWorkspace观察器的缓存输出，不证明实际前台稳定，全局焦点结论撤回为inconclusive_staleFocus。原摘要SHA `ebe950014ec60b591b6dffe39246481ee462218493d8ebe801d3fec9d7da09d5`保留历史，不能当焦点或正式锁屏通过。独立官方open时ASN变化不受该缓存问题影响，用户暂缓安排保留。
+
+同asset09的Clipboard／focus实验仍为INCONCLUSIVE：baseline已读成功、MAIN hasFocus=true，PERMISSION_DENIED未复现，runner exit1；无Emu启用、零写入、无Clipboard值回传。6个样本的硬件坐标／HID、同document／页面focus、cleanup closed1／unconfirmed=[]及owned为空保留；混合mouseAndFrontmostStable改为null，OS前台稳定改为inconclusive_staleFocus。更正summary SHA为 `4a67cf199876b91d9e1c8dc04cf299c8cf469343fdacad8dd16e06573ec3f215`，raw `f651a145f485a20c45eaa0094400fd98f0324dac456d965ec96c8a60f9ac4d9f`不变，不作为Emu修复或完整Clipboard通过。
+
+Linux 首场仅在 startup probe 返回 `run_deadline_exceeded`，只观察到 browsers.list、未到 Remote 动作；actual BrowserVersion／assetRevision 均未取得，不能用目标二进制版本或 expected asset 充当已握手身份。原因未知，该次 owned 进程、Xvfb socket／lock 和授权清理已确认。摘要 `remote-network/linux-remote-first-run/summary.json` 的 SHA 为 `0aca66411a13a5972021f75312f0e270658ad34a8a20fd3c4eea00eb4aeaf12d`，原报告为 `5d68e47132db7cb79e9ee021dcb754bdedae94b7862c3cfeb49ed44e4e596165`。
+
+完整身份、四场旧 fixture failure、各证据路径及后续门槛见 [Phase 55 §7.7](../../../docs/development/55-browser-control-v2/README.md#77-asset09-后续实际验收与平台适配缺口2026-12-03)。本次只补平台证据，不修改 implementation.json 的全矩阵状态；新候选仍需冻结并复验，Phase 55 保持 in_progress。
+
+### 性能 before 单次原生基线（2026-12-03，失败保留）
+
+旧产品的 `latency-before-ebb64425-harness-r2/agent` 单次run-4wSZpO为failed／exit1，retryCount=0。before-only的selected-tab八样本P50/P95为12006/12048ms、7 TIMEOUT；background-tab八样本为10692/10712ms、8 INPUT_UNCONFIRMED。独立lsappinfo在开始／结束端点均报loginwindow／PID173，不证明中间区间焦点不变；runner foreground只代表选中标签，不是OS前台性能，未激活或解锁系统。
+
+实际 Chrome159.0.8154.6／macOS arm64／Node24.22.1，client SHA `b9124e3ec042caffc8cd50ed5fda047c5e67a62d3680656d6e16f09ebb4d637b`，assetRevision `e383f8a2934936ac8ddcd4f13eb42a95f91224ff59770fef995376442595fcfe`，与 asset09 的 Remote 专项分别记录。
+
+上述分位数包含错误样本，不是成功点击延迟。采样范围内 133 次 API 调用 fulfilled，Input.dispatchMouseEvent 66 次（48 moved、9 pressed、9 released），总数已包含单独标记的33次 probe；这些是 API 派发及 Promise 事实，不能当作页面点击完成。采样器 restored=true／overflow=false，无自动重放；old r2 的 owned Chrome／Node／HTTP 已关闭，后补完整CfT159进程表也为空，但没有独立持久化的 resource journal receipt。本独立before场当时没有after，不声明改善，不改变能力 passed 矩阵；另一次新配对见本文末。
+
+原报告 SHA 为 `23ee830a63a82396132908a47da33d693e485d3741dd87189e86553feb3b7151`，未被更改；`original-phase55-ready/mac-latency-pair-before/summary.json` 补充完整进程表审计后的当前SHA为 `26720a8d96c42f9e2456395c45d9dd5b3b6ce1ddfe61e56b1e4a7c29310fe7fb`。这是当时只有before的独立失败场；另一次新before／after配对见本文末，不回填本场或称严格OS条件验收通过。
+
+### asset109 原生平台修复固定候选与Mac复验（2026-12-03）
+
+新键盘／鼠标modifier解析使用可信Browser runtime平台，避免网页指纹Win32／Windows与真实macOS冲突。组件定向181/181、独立复核32/32通过，显式Meta+A可选元数据查询挂起P2已回归收口；新完整Browser gate为701/701、零失败／取消／跳过，日志SHA `37080d2e4b9e44e36059ed6662994501cae257b73ac3578dba598519f713ffb7`。这些不替代实际BitBrowser业务验收。
+
+新固定清单SHA `2a2150ae6748edc05fcf062847275142f7159d1febc6f936cb1c59aa413a83eb`、归档SHA `c8ef1c1ad76b5abc2565d02d3eb54736e50d3472a080e4be94eef473dfb65786`，payload734文件、相对父快照27文件delta；Core385文件含273个dist保持字节不变，对应Agent门禁仍为691通过／28条件跳过，未声称新跑Agent check。实际development assetRevision为 `109fab4a605a5669f1b883d9251d6211a24cc1e54a5a0112bcfbba663ca64d82`，client仍为 `0bea0533e2724f3c94f499877e51c9bbc4d0d3056b92195f51092229d7930c0a`。
+
+新Mac Remote正式 `run-pdAxcF` 1/1通过、七个Remote成员passed_in_run，其余285在该组未运行。实际Chrome159.0.8154.6／macOS arm64／Node24.22.1、source SHA `c303ffdf3ef2e030194ee1301fd9c33bb20188a35a37dcc1081c057ba9273a7f`；report SHA为 `16c02a79d4637d0c9d8e5927c81cb49a25fc64c70daa35d4dfd97bc1d442206b`，`remote-native/mac-platform-remote-final-summary.json` 为 `7fab5bc7a21e1d306dcc98e33d63dcaf71fd428e3d96f25c181dd7edfff8b1be`。
+
+本场8/12可信input、24次keydown与keyup、零额外鼠标事件、指针位于对应控件内；unknown动作保留UNKNOWN_RESULT／effect=unknown／dispatched=true、一次副作用与原Run cleanup closed1／unconfirmed=[]。内部／外部51946–51951六端口全闭，CfT159和临时根为空。两Profile owned journal为空为通过case断言，未单独写最终journal payload；实际覆盖listener与Worker重启，不是完整Native Agent进程重启，OS指针／前台也未在该Remote场独立重采。
+
+同新产品的Observation专项 `run-Nw11Pw` 2/2通过，X103/X104 passed_in_run；同Run主文档／同源／跨源及嵌套Frame Ref点击、跨Run／导航／epoch后旧Ref STALE_REF、hidden／inert和disabled规则，以及过滤／diff／页面外标注与文本/JPEG交付均有原件。report SHA为 `9ebb777c28df8ff7cf908ea8c33af377bfc44b42be1b0f7692382b196655e9d8`，`final-native-109fab4a/mac-observation/summary.json` 为 `fece6aeac48428eb033c67c21cd906aca43ca32faff0e39e4a82bcfd047e005a`。该组自有CfT／Node／测试端口清理已确认，保留正在使用的BitBrowser进程；当时新API组尚无终态，未预记通过。
+
+新BitBrowser A/B在初次metadata阶段只核对asset109、development、native.os=mac，尚未operate；后续compiled恢复、单次业务及Core fixture进程重启结果见下节。网页Win32／Windows、Browser.getVersion.product A147.0.7727.49／B147.0.7727.137与创建配置core148分别保留，旧入口停止时offline不当作业务失败，普通Mac CfT通过也不替代真实指纹环境复验。
+
+旧09私有fixture现已有两次typed revoke和stop确认：A/B凭据均revoked、unconfirmedControls=false，最终peer／credential为0；Remote disabled、port／activeUrl=null，扩展disabled且cleanup closed1／unconfirmed=[]，proxy连接与监听为0、activeRuns／errors为空。`remote-network/private-fixture-stopped/server-evidence/cleanup.json` 的SHA为 `f14d2f88e0135ca5e8a96f664181bcd39925d9c392e74d471c0da3a35c43cdf3`，仅描述旧隔离fixture收尾。
+
+Linux旧startup已由零业务只读诊断定位为launcher TMPDIR过长导致ProcessSingleton Socket path too long，SIGTRAP、DevTools=null、Worker未启动且无page／Remote动作，cleanup确认；不是Browser产品失败。摘要SHA `9b65b9d1a69cfae172254a3b065890efc0dc04f82d76d7581195583cd438f195`、stderr SHA `e7d3540f0d5db64c860fb89749421d37850ddf03946670b0043180317d6b5151`。新109在本节冻结时已校验清单并准备短stage/tmp及独立cache，当时尚无新build／Remote通过结论；后续实际专项见下节。
+
+完整来源、元数据SHA及范围见 [Phase55 §7.9](../../../docs/development/55-browser-control-v2/README.md#79-原生平台修复固定候选与复验2026-12-03)。旧09结果与四场fixture失败继续保留，不跨产品累计成员或宣告全矩阵通过；本节阶段记录之后的BitBrowser业务与Linux实际结果见下节。新候选仍未Dev安装／真实Host验收，完整Agent进程重启及其他原门槛继续推进，Windows／正式锁屏暂缓保留。
+
+### asset109最新实证与旧OS焦点结论撤回（2026-12-03）
+
+本节只补各自原件和范围，不修改implementation.json全矩阵状态，Phase55保持in_progress。此前Mac Remote1/1、Observation2/2以及旧09全部按原身份保留，不能跨产品累计全量通过。
+
+| 验收面 | 当前实际结果 | 退出边界 |
+| --- | --- | --- |
+| Mac新API原组run-t13e6u | 9pass／2fail，30成员passed_in_run、X130–X135六项scenario_failed、256本组not_run | 后续独立视觉3/3不改写此原组11/11；原失败及缺原片保留 |
+| Mac独立视觉run-tAI7jK | 新测试冻结下3/3、X130–X135六项passed_in_run，其余286本组not_run | 仅两视觉用例与诊断，非whole-system或全矩阵通过 |
+| Mac Core run-76jl3E | 正向69 outcome、67pass／2fail | 两自然viewport基线断言失败保留；最小test-only前置review未完成 |
+| LinuxRemote run-4arDhD | 正式1/1、七Remote成员passed_in_run，实际Chrome160.0.8160.0／Node24.22.1／asset109／client0bea | native Xvfb独占环境，不是物理桌面或完整平台矩阵 |
+| LinuxClipboard run-hbFT5m | owned Xvfb157实际2/2；原多MIME＋AX Markdown及新V2 AX paste通过 | 不升级MacClipboard，不触碰用户剪贴板或旧155 |
+| Linux Core／非视觉API | run-4ntlm6共70 outcome、67pass／3fail；run-ByFpbY为9/9、30成员passed_in_run | Core含过滤失效实际多跑的隔离Clipboard1例；下载及两viewport失败保留 |
+| Linux正向interaction | run-dIAjO3实际6项、5pass／1fail | unfocused场prepared false→after true，onclick未存isTrusted，不冒称可信点击已证实 |
+| BitBrowser A/B | 实际SDK业务各一次成功、Core结果TXT／JPEG已落盘；每控件20可信input、零键入鼠标事件、精确值／指针／expect成立 | 私有Core fixture；active cancel及真实Dev仍未验，R4未全过 |
+| 实际fixture进程重启 | PID589051→620551、boot71d→910f，自动29131→29130；相同BrowserID下Session逐原Run相同，Save各1／HTTPdelta0 | 不是NativeGoAgent；frame／loader只有current值 |
+| 系统鼠标／OS全局focus | 旧长驻结论撤回；6120单场run-obZE0v raw failed，硬件并发移动使鼠标结论inconclusive；12样本PID3929稳定 | 新前台事实只限约1.06秒，whole-system未通过，不自动复验 |
+| 真实Host | ChatGPT专用对话只读预检Run接纳并被Dev独立回读 | 没有Browser调用或新候选Host闭环 |
+
+原Mac新API报告SHA `79fb35b35d6074ae1d9203e0f4e7734fa8828811ba21a295048147fe066bc2b9`，摘要 `5b5404162958463c8bebb4b02de7b0f62179ca3e98f1fc76901bef1909dafd75`。capture的STALE_REF当时只证明target／viewport guard不等，未定位字段；旧MP4闭合、MIME及浏览器解码320×200／0.8812s／readyState4后在edge2 `[3,4,0,255]` 失败，后续encoder／hash／最终journal断言未到。原片与poster没有提前保存、根目录已删除，不能离线补造。
+
+单文件06aef留证delta在manifest8f3e7fd4、source4edd883f下的run-Qb40Sp另跑3例，为两原失败＋一诊断通过，report SHA `a79ce7f5e8af65183a2bc3684eb59e1114410348623a24adef54a5a23089d34c`。新证据在same frame／loader、ready complete下记录viewport高783→746，故STALE拒绝符合guard；不能把新截图当成旧capture。新2307B原MP4及encoder交付同SHA `84d43e7c1d4b5ec754fc2880c0a9ef16fa9aaad319e61281b8455549ec33fc30`，浏览器内容点有颜色、边缘暗；真实codec av01／AV1，AVFoundation为Cannot Decode、无独立decoded frames，原因不扩大为padding或codec缺陷。
+
+后续仅测试文件8e005128增加有界viewport／frame稳定前置和两个内容内点，保留边缘诊断、容器／原片／hash／cleanup约束；纯前置10例及review通过。新冻结source `d872cd85d823ffb78a5b29d72975bb0a6a3885eb473d0cccc1e90838d2a4724e`／parent manifest `584e5a143fb212a84b0051267585ed8ef620ea3f58374ba911723ffa9eabfeb7` 下run-tAI7jK正式3/3，report SHA `618a4f79111c8bc419cffe3afcb171f1226673a08151e9322208930753f0b0dc`；实际Chrome159／asset109／client0bea。截图diff、录制及独立诊断通过，原2036B MP4与交付同SHA `f40292cc66a2c80e42e2489bfad91c3f976b6bbda1c93e46d7548bd259d9f902`、poster／浏览器播放及内容采样／container成立，三个受管Run各cleanup closed1／unconfirmed=[]。process-cleanup SHA `a36165fdff256d60f6324268092cd6f05f3cc389bfdf30958d6bc9d26f6bcbcb` 确认CfT159及owned Visual Node为空，最终summary SHA `a73e4a1ab27dc5472e4cdde8eff485ce4112fbf84f8947ef0295499fafc44b4a`。冷态诊断的单次capture仍STALE_REF／dispatched／effect unknown，不称冷capture成功。产品guard／codec／asset109／Core未变，原9／2与701gate不重写，不声称独立AVFoundation已能解码旧AV1原件。
+
+LinuxRemote原报告SHA `8180912a3b453ca5beee469719ca73758cb05a82b2cc078d0af1f4407a98e3f9`，正常sandbox配置及实际进程flags／status原件保留，旧过长socket经短TMPDIR调整后109B→102B。LinuxClipboard原报告SHA `5579ace274348777ebe6a77171423c26e64d0ee15d086e824e1a7022874dbb3e`、摘要 `7ba1e19c91bbf0220254adbea5ae2c553aab8885914e263047fbf07fe79b7531`；734payload无改，runner0、owned进程／display157 socket-lock／授权清理确认，不代表MacClipboard通过。
+
+同产品／client／source下Linux Core首场run-4ntlm6实际70 outcome、67pass／3fail，report SHA `b86b3fdbdd0d2ffa5993c66941284f4a358d7260bd57d8704077e71d1142430c`。原negative-name filter未排除Clipboard，独占Xvfb实际额外执行且通过；没有取消或重放，不称只67个selected。失败为prior-download最终文件未得且34字节仍in_progress、两viewport期望1050×737／实际1050×680，根因仍在只读调查。非视觉四文件run-ByFpbY正式9/9、30成员passed_in_run，report SHA `eee0d01d703dd210788bfc718459d6d031bc3756e8618016910c976fc4cfa1fe`。两批owned清理确认、734payload无改。
+
+正向6项interaction实际run-dIAjO3为5pass／1fail，report SHA `f2d7b94c5dfe98e3c6dfe1e4094d9a9b96fb66c8646a00ae0c811b4af0af1447`；完整name allowlist的纯Node配置验证不算原生结果。unfocused用例prepared focused=false、动作后true，onclick只存click=1未存isTrusted，不把该失败场称可信点击已证实；其他background可信事件仅按自身原件成立。
+
+Mac Core正向69项run-76jl3E为67pass／2fail，report SHA `d656d73e3e1a87154c5a64fbfa0e8e3ec530abff122d7e987b04ee2fce0ac980`，actual159／asset109／client0bea／sourcec303；两自然viewport期望1200×787及1200×796、实际1200×746。原失败保留，test-only稳定基线及撤权零原生派发验证仍在review，产品109未改，不预记通过。
+
+Bit compiled诊断曾出现实际09而static fetch109，A一次runtime.reload触发unsupportedDeveloperExtension，official close/open不能解除。正常DevMode ON后A自动enable、B exact UI reload一次，Debugger compiled profile与keyboard7e184c52匹配109代码并Ready29131。cpbc既有扩展保持ENABLED，DevMode最终ON，本轮各Generate一次且未读Raw Token。恢复摘要SHA `4e95eb9e3ab20ca5661cde1fda3a4ab6c91b792f63fbbede556464a3ea2a142b`；不能以静态文件替代实际运行代码验证。
+
+A/B实际业务run `run_9164fc1ab3e4d35865fdbb83ad271fdb`／`run_eb325c471c4e5d8ea9d4487935c7a65c`均succeeded、cleanup closed1／unconfirmed=[]；语义观察、同Run Ref Save、两控件精确输入／ControlOrMeta、每控件20可信input、零额外鼠标事件／控件内蓝点／expect均通过，原选中标签保持，跨Profile检查成立。摘要SHA `1755a9260358f8e80128ac8463de87c1991c8686962bc679d6b9eeb7835d5bb1`／`17c622e3d3dd26e3b4d6d2dc61bd1b0ef26bb6b9a99884d692996bbf22b4633d`。TXT／JPEG原件由Root核字节与ImageIO，是私有Core编码交付，不是实际ChatGPT Browser收件验收。
+
+重启属于真实Node/Core fixture进程，未configure／register／Generate新凭据；BrowserID及browserSessionId由boot71d旧Run与boot910f新Run按实际BID逐字段对比。原Run与request的映射只凭串行、projection与mtime，scope-addendum SHA `0edcfd8229d9d4a72a60d095fe2bca2033da9d64efb03b881d691075480ff377`保留此限制。post蓝点均 `(165,163.438)`、delta0，frame／loader仅当前值，不能推定重启前后同原生文档。最终revoke各一次＋default stop确认，持久enabled=false、0peer／activecredential／activeRun、PID和owned端口均关闭、无unknown，effects仍A1/B1；backend摘要SHA `f92250c20c6427f1d2419bd5ed562661652289451599a9b3b2a44bb6e663a91f`。Bit页各1→0、official run_625133ea34a94569bdb427f17b341217 opened／pids／ports空，原PID／CDP端口gone，最终清单SHA `cfa49c5b77a2e4c40a3247a6d82cc0d07a4c86a16d9d71d745e642be98fa65a0`。这不覆盖Native Go／Dev Agent重启或active cancel。
+
+旧Swift7cca85a0在readLine阻塞主RunLoop，NSWorkspace前台缓存已实证；原c5system 1/1 passed和原SHA不改，硬件位置／HID、页面document.hasFocus、独立lsappinfo端点保留，但依赖旧长驻样本的OS前台不变结论统一为inconclusive_staleFocus。修复Swift SHA `6120abc0c115e73457f8eb0ceb3bcce4be5cfdd1d7f94109e20db8fe1838b3f9` 每采样前只读推进默认RunLoop2ms；485＋702稳定bracket零mismatch，自然42750→47025时fixed跟随、old仍42750，80fresh＋返回42750后的5fresh也匹配。连续窗只一个切换后bracket，不是5次连续47025；顺序时间窗不是原子快照。manifest SHA `2b8dda22adb5eb0b15c19a84afda0d41dbe155c7b1ff01997225863cab1d7512`，natural summary `ec2c6c2a3d002cdcdf779d17a6abcc1bf011e0cc20f7a2dffe7b8732661683b9`；自有观察器exit0，工具验证不自动等于whole-system通过。
+
+包含6120的新冻结源已执行唯一system场run-obZE0v；report SHA `7bb2fd0cc14232eae93afd882e02d8bb22a6721f2e1e097bff08e416b3d956a8` 保留raw failed／exit1。12样本有11个坐标相对起点变化、HIDmove+2，硬件并发移动下无法归类来源，解释为inconclusive_concurrent_hardware_movement，不判产品抢鼠标或whole-system通过。新观察器12个frontmostPid均3929只证明本场约1.06秒窗口稳定，不恢复旧结论。业务Run succeeded、clicked=true／值Native CDP typing及cleanup closed1／unconfirmed0成立；CfT／Node／sampler均空，summary SHA `d305665e701c7aa56330cccc508c4fcf7146d82a419cee5a58cf10de69428137`。没有自动复验。
+
+Clipboard摘要已改为 `4a67cf199876b91d9e1c8dc04cf299c8cf469343fdacad8dd16e06573ec3f215`，combined mouseAndFrontmostStable=null／frontmostStability=inconclusive_staleFocus；raw f651a145未变，硬件、页面MAIN hasFocus和零写入等事实分别保留，不恢复旧807或Mac完整Clipboard通过。
+
+真实ChatGPT对话 `6b115942-17d0-83ec-92be-eca32046284f` 的预检Run `run_afa5dd87d3baef5e724707cd8c2b8115` 已被Dev独立回读probe匹配、operations为空；原件SHA `8ebb2a2f2f8b41d509a41e27b5abcca03e7a2ab7823afce199be3a2788536399`，只证明Run连接。最新inspect `run_6d2955a9c4eb4e76c93e163e9958dc10`／原件SHA `af1083612dc03bf71f844c23a0dca2dde226d2f48df49dd9ed30f5ec818f4a9b` 仍为development declared=installed=active194241、enabled、Registry未查，新包未安装、新restart授权未询问。
+
+OpenClaw的0.0.1-phase55.20261203195830为983733B／189个tar成员（不是API数），SHA `afa2ea5a8d27dfc77382e364aebc6e6265ec7ce95055a82b4e2f7aa0dc7ac108`，仅历史packed-and-audited制品。两份Skill引用文案9/9后，文案重打包候选 `0.0.1-phase55.20261203213443` 已独立pack审计，984084B／189个tar成员，SHA `cebcabab3547314e8e65a0d9af4caab512a15f5106772bda5e44275cc132fa70`；receipt SHA `7ccc4d1844a40b6eba8c2ae4752f8a8d5d1c30d2628794c7e2f3ccc349679034`。仅两Skill引用文案，734源／asset109／client0bea相符，未安装／发布／部署／变更服务。原片、scope与所有实际SHA索引见 [Phase55 §7.10](../../../docs/development/55-browser-control-v2/README.md#710-最新实际验收观察器更正与dev边界2026-12-03)。原视觉失败保留；whole-system、严格OS条件性能、下载与viewport调查、active cancel、真实Dev／Host与Native生命周期门槛未闭合，Windows／正式锁屏暂缓不变。
+
+### 后续Mac四组、最终门禁及原生UI／性能边界（2026-12-03）
+
+四组同sourcec303／asset109／client0bea、Mac CfT159.0.8154.6／Node24.22.1，分别终态；索引 `final-native-109fab4a/mac-four-first-run-index.json` SHA `0b755122dcd6db225d6873e8056e74b1eb03c3246813246ce01a5bc9cf35b241`。
+
+| 独立组 | 结果 | 原报告SHA及限制 |
+| --- | --- | --- |
+| interaction run-zKZF7c | 6/6 | `b7c581b73a0b0b3ed778da690b86119ccec11b383a4c8f9b4e36f62ee0a99f2c`；不替代native Cancel／minimize |
+| WebMCP run-2WwbcS | 7/7、六成员passed_in_run | `b204be3f49cc8337e108b416aed418a60a2a1aaace8019c5c28d90e0b631b352`；实验开关true，不是默认Chrome可用性证明 |
+| external run-UVPoFs | Google3pass／YouTube1fail | `4f120215307fc54554cb0b5b19036045e4a0c784706828350ea3e5691a835f23`；YT首次tab.navigate TIMEOUT／dispatched／effect unknown，未进入字幕，不重放 |
+| headless run-eBooUd | 2/2 | `2af66cad3e2266ccb888e8781a333ad186f705c72028fab992de05f715683925`；独立headless身份桶，不并入headful |
+
+每场后matching Native Chrome／fixture roots为空，734源不变、Clipboard SDK calls0、无kill／自动重放。external短暂未知AyQ8ye临时根的初始观察保留，其后无动作消失、headless前只读为空，owner未知；不推定主动清理或把YT导航失败猜成字幕／网络根因。
+
+该轮修复前的完整Browser门禁为701/701、0失败／取消／skip，日志SHA `c281725aef9fd09fa3fc2dcd63cd111fee67eb398d59368c2145384258fba90f`，回执SHA `2bb6aaec849bc12269e0af7bbb3f13ada97a30d3e990b171d4a2f752df1c5322`。post-gate候选213443的188个非package.json payload与受检工作区字节全部一致，mismatches=[]；回执SHA `9136940d1b2f896abaf742d94809e7b14469a19baad37a9027d7d1b9bb272866`。未执行提交／推送、维护request、安装或重启。
+
+新原生UI场cancel-run-WJV1XJ report SHA `7ebabde5078e7a31ff55d71a00a20757f9031a6331013829653a5350f58a0d7d` 保留failed：页面ready，但Cancel原生按钮未派发，wait TIMEOUT而非USER_TAKEOVER；Run succeeded、cleanup closed1／unconfirmed=[]。minimize-run-EzfwD0 report SHA `80b7376ffa580685384df53bf316c523e0827787d05b9186ba3014eb613c2761` 为windowPreparationFailed：requested minimized／changed null／prepared normal，原生最小化按钮未派发，cleanup closed1／unconfirmed=[]。X055及最小化未过，不将尚未完成UI前置归因为Browser取消实现缺陷，不自动重放。
+
+Desktop存活、CfT PID可见但window／surfaces空的接口定位仍只读诊断；CUA曾见原生窗后发生界面变化，guard拒绝操作。后续默认CfT窗口保留为用户活动，清理仅owned fixture PID；不杀默认窗口或冒称native按钮动作已执行。
+
+另一次新性能配对before latency-before-run-BZBIfF／after latency-after-run-VWfrG1采用同CfT159／Node24／固定页／560px、各8＋8 timed sample。before16样本均一次可信click、无错误／timeout，但收集完成后旧background切标签断言失败、整case exit1；after case通过。before请求后台的标签会被旧行为选中，不能称全段保持后台的严格对照。比较SHA `aceab53a34ba7f9c3c9b257e1b5c6ed3b2e05174fcb04b0abba59a7fca684b8c`，before／after报告SHA `f5a7bdeca7d6326662845c26d2e53fce2d43f952d65373ec9a092cc2931639da`／`ac7839a42b8d60083ceca299b98f61e1bc945e25be938f5ea7a2a7f19ffb3165`。
+
+| 条件 | before P50／P95 | after P50／P95 | timed nativeApi.input实际派发 |
+| --- | --- | --- | --- |
+| selected-tab（runner foreground） | 714／743ms | 687／732ms | 前后8次均20 move＋1 down＋1 up |
+| nominal background（before会被选中） | 711／8439ms | 218／285ms | 旧move为[2,20,20,20,20,20,20,20]，新8次均1；down／up各1，鼠标派发4或22→3 |
+
+原生派发companion SHA `68f2bf60c1b024090d125126e6e134acf1e6e3656fa7b36ac85c2429d93c4cc3`，只用timed scope的nativeApi.input；legacy top-level nativeMoves是页面mousemove，allNativeCalls还含probe／Emulation等其他原生调用，均不混为鼠标派发。sampler pending／rejected均0、sample timeout0；原Run各cleanup closed1／unconfirmed=[]、sampler restored=true／overflow=false、owned fixture／临时根为空。before旧产品ebb64425／asset e383／client b912与after sourcec303／asset109／client0bea分别保存；两场OS均inconclusive_user_activity_or_lifecycle_transition，硬件／生命周期非受控，不声称严格OS同条件验收、普遍性能改善或旧case通过。
+
+新cap2窄场run-oH1bxq为1pass／1fail，source `3f090db085d10d95816c4ea6e96b96a1c58ce97a9072b32b13f884c793c44e06`／manifest `e7686fc4e756454faabd7322f4917277dffd57775e0f8c1248469c8c1ab6488e`，report SHA `2ca68d3c4ce65dd15c5298412dd42985c5901585f104520a0e2c86519c51200c`、summary `d319c41842681d855b819de12f5f80b715b150130b29dd3b8cfdf944ebdcf946`。正例只读5秒前置失败，native layout／visual1200×731与DOM inner1200×746／visualViewport1200×731持续coherent=false，TIMEOUT且未派发viewport mutation，不归因产品。撤权负例forbidden／all-targets原生派发0／sampler恢复，通过；collector十成员仍scenario_failed。11个既有CfT PID及start保留、0新增CfT／owned Node；SDK raw cleanup未留，closed／unconfirmed未知，不从succeeded推断。产品109未改、无复跑。
+
+此前新增待修为visual.js视觉层CSS前置（后续实证及修复见下节）：源码readonly active／result／feedback可ensureLayer，CSS却此前只在move／restore插入；block div随translate32撑宽文档可能关联1232／native1200及cap2的横scrollbar差异，当时单次冷态computed-style只读核查尚未终态；下节追加终态，不改本阶段原件。修复限定CSS前置保障／必要unit与夹具innerHeight／scrollbar口径。213443暂不安装且不能称最终交付候选，后续新product revision／版本和门禁独立留证；旧109及701结果不迁移。
+
+完整路径及范围见 [Phase55 §7.11](../../../docs/development/55-browser-control-v2/README.md#711-后续四组最终门禁与原生ui性能范围2026-12-03)。其余Linux专项未有终态的不预记通过；213443无维护request／安装／重启，真实Host Browser交付及其他缺口仍待验，整Phase继续in_progress。
+
+### CSS修复7eac独立验收与build／test目标迁移（2026-12-03）
+
+旧109冷态readonly实证确认未注入定位CSS的layer为static／width1200／translate32、right1232，root clientWidth1200／scrollWidth1232、innerHeight803／client及visual788。原件SHA `d869632f55b589dd6e754a48d8543c6c832d2a0976b961717c0b4ff0f415a38a`，summary `91a45ad2a09e73a536e42470074486c17f0d93bb83d6c3b1a9d31e276c81bc8f`；无move／input／手修CSS、raw cleanup1/0。首场private writer operations.map错误及无geometry的failed保留；r2获准安全恢复后仅全新一次。
+
+产品修复让page()全部非cleanup命令等待现有同文档CSS Promise，保留原cache／expiry／准入／cleanup，不新增CSS规则、inline副本或Core／SDK配置。夹具按合法DOM client／scroll与CDP layout／visual口径验证scrollbar，不硬编码宽度。新固定source `aa29c6cca961adfbee3de8ea95a1e1055dd4855664b85f28c6fa6c113747b600`／manifest `7d2c5813b89a5c44a95222dd744a41d33019024a206dfef97c2899b84e5f2f72`，asset `7eacce2c835747376699c46cb9967fc8a7860e149f20f99ac8c4259558eba44c`／client0bea；734payload七文件delta，Core385含273dist保留。Browser完整门禁703/703、0失败／取消／skip，日志SHA `1ad4a0e864b9f92a12120b13f1cbac19c7a2f64c8bd6fcbea5ce008c4223b0ee`，receipt `a46473bbb0965dd0ec9dd9d09c273adfbe0020a23eb7ecfbc37837eaa3af9013`。门禁当时native=not_run的历史字段不改，后续实际场如下。
+
+| Mac新7eac独立组 | 结果 | 原报告SHA及范围 |
+| --- | --- | --- |
+| cold-layout | 1/1 | `cb9ae4b83c9a83711cfaf362088a8db3fb0eb5e687f633dbd23adc6fb302c03c`；layer fixed24×24、无overflow、raw cleanup1/0 |
+| cap2 run-yOxPW1 | 2/2、十成员passed_in_run | `bf4b68b162b1d18760876c4ab20b6112f56579196f14fbdfb30ce4c7ebf8e3cb`；精确set／reset、forbidden及all-target派发0；SDK raw cleanup未留，计数未知 |
+| observation run-FMTvSh | 2/2、X103／104 passed_in_run | `7134798bb06166da3e2825f80ae6ebcb6675eb9dc8341b9acfd6f49aa0630ccf`；八个unique Run raw cleanup1/0 |
+| visual run-WxPU3q | 3/3、六成员passed_in_run | `15dc4ebb44f53700aa835a8407a569677312f5c69d9b087b99394ae8eab2482d`；三raw cleanup1/0；冷诊断capture仍STALE_REF／dispatchedunknown |
+| interaction run-HxOZj5 | 5/6、exit1保留 | `2b60356cbbd5b8ca092bf08e269b14820f3b77ba8f3ba0ce8d5b3e0b6bb1beea`；32trusted mousemove来源unknown、原无HID／native sampler |
+| Remote run-3tqLqy | 1/1、七Remote成员passed_in_run | `f16eccc3c4bf7395992984bebac40bbb38aec73f4504f90c6d88d870c2486dc4`；UNKNOWN_RESULT／effectunknown及raw cleanup1/0保留 |
+
+同CfT159.0.8154.6／Node24.22.1，基础六组15例为14pass／1fail，索引 `final-native-7eacce2c/progress-summary.json` SHA `d7f5cdad5f45111e11883f6ca48889eb8f8d5518a5b3eab08f833d62f7e55e4d`。视觉原MP42192B与encoder交付同SHA `ca733bc02355b6c69b6bd6379dece42a2dc6627ae23c9a5f1b992c01e3859dba`，不把cold diagnostic pass称冷capture成功。旧109所有失败和通过按原身份保留，不跨资产合并。
+
+独立keyboard diagnostic另1/1，report SHA `6c52a317e9063b5539809246c4772776386054c94a57f7bce0b3705995f70f85`／summary `242c12b42768301574544b22d4a703e297ca54eb7be90fd3ad81c1eb38decd2a`；原动作／零鼠标断言保留，仅加仪器。all-target mouseDispatch0、13down／13up＋2insert、368API均fulfilled、pending／rejected0，sampler restored／uninstalled；main／nested mouse0、8目标／6值正确、raw SDK cleanup1/0。65个6120样本HIDmove／drag0且坐标不变，但frontmost54627→42750、foregroundPreserved=false，不推OS焦点或whole-system通过。原32mousemove来源仍unknown且failed保留；基础仍14/15，interaction及diag collector仍not_run292，不批量改矩阵。所有owned Chrome／roots／Node／HID结束，11个既有CfT身份保护；cleanup曾误识zsh命令串的原观察与分类修正分别保留，无kill或重跑。
+
+后续build／test目标登记为10.168.155.167（本机SSH别名nexum-dev已只读核对）、`/apps/nexum-browser-test`；`https://nexum.dev.y2l.top/` 在该阶段仅待验收，后续迁移状态见本文末。旧OpenClaw与原 `https://nexum-dev.y2l.top/` 证据作为历史来源，不能移作新入口通过；本记录未操作服务。7eac不含Linux focus guard；后续独立guard revision／full gate与首轮窄场见下节，不回填旧资产。213443仍暂缓安装，真实Dev Host／BitBrowser active cancel／OS GUI与系统焦点／Windows锁屏不因局部Mac通过而收口，Phase55仍in_progress。细项来源见 [Phase55 §7.12](../../../docs/development/55-browser-control-v2/README.md#712-css修复独立资产与验收目标迁移2026-12-03)。
+
+### 新Dev guard完整门禁与候选（2026-12-04）
+
+新Dev `/apps/nexum-browser-test` 的独立guard候选实际已完成完整Browser门禁和制品审计；该轮门禁阶段新Cloud健康及Agent／Host切换未完成；后续迁移状态另列，不表示候选安装或真实Host Browser闭环通过。
+
+原f8门禁723项为720pass／2fail／1skip、exit1，receipt SHA `cc7876a9eb67c1ccbe2ef7466f69cce9add9ab7ad377c17d8b2883141668d8d1`／日志 `3e42cf4ba247b430db4f7b3e6488b3bb9f5e1d12a3773cbce83228ee9c5f39ef`；checkbox私有夹具缺prepareMousePress报TypeError、实际打包测试toolchain缺npm-cli.js报MODULE_NOT_FOUND，两失败及config probe原件保留。夹具补齐、同Node24.22.1发行包bundled npm11.19.1补齐后，在新输入清单 `9d5c1d91118977a6fe27769a06187b41b2524bed09a04e95218b576cba1b5a2c` 下另跑，pnpm10.34.5／Node字节before-after一致。
+
+修复后723项为722pass／0fail／0cancel／1个macOS-only guard条件skip，tests142.583s／command147.630s；GNU time maxRSS574876KiB，不是各子进程RSS合计，shared cgroup peak非任务独占。完整回执 `newdev-guard-full-gate-repaired/gate-receipt.json` SHA `92f17c9b4377526b724500de1f5c6bc0099a6d0a090dcef0eebdc8672f37b95c`、日志SHA `1755c59c88250585f6a721f7735bdb5fd3398576bfa94fc20605a041f4908127`；四个预期generated profile／router变动、Core385保留，没有把旧失败改成通过或用门禁代替Native。
+
+候选 `@nexum-hub/browser@0.0.1-phase55.20261204000602`，985563B、189tar成员、SHA `e7b10bbe3941d0d9dee3cefb40413543b98f03fc140c8d3a017b0c1e5b985152`；post-built manifest `7d78957a3383e5d78654530484c952851188742c8ffbe0bdd5fde64bd0ee93d9`，NativeSource `5811fe378a209645cacd46f9f7b10628dbb76013a946518401774b00f13cfc27`、dev asset `bbc1f14ee6f6a34c0626b3be12399a30f48b9fb5a56d1810f1c22569ba2c9942`／client0bea。188个非package.json payload与built source逐字匹配，735source及Core385／273dist保留；pack receipt SHA `f0403ba59be3dc731af514622b1089dbb86bb21f342ab025811a56333b36631e`，独立audit `5dcaa8292620177c531160dd7ca38355780fd5068d8a93fbb332ce490d3ed06d` passed，无blocking findings。未安装／发布／部署，不沿用109／7eac的实机通过。
+
+首轮guard两窄场同bbc资产／client／NativeSource，实际CfT159.0.8154.6／Node24.22.1／owned Xvfb157，为1pass／1fail，summary SHA `c04e864cc80d165d8bb5012cde9ae216ba70139a83149d94ed9754cfd9dcaae5`。unfocused run-SIu6io报告SHA `8782c49332d665b6455503b06f9a8c82e75818e3c9b9861c654ad49fb51c3369` 保留failed：焦点prepared／after均false、state normal，CAPABILITY_NOT_ALLOWED／dispatchedfalse／effectnone、all-target Input空／page0click，但catch reason投影null，未通过background_input_unavailable断言。focused run-CB7M36报告 `d0a6fbe2680cf8a50a335b7f7af648d5070c20f4160d62a37958e6f2b4c4f358` 通过，焦点前后true／一次trusted down-up-click／3move＋1press＋1release fulfilled。canonical fixture `125198594fb03aa26e6560dcae2e5923b901d94d20a358243eb4c83274c08d3a`；owned清理确认。fixture-only reason投影修正的新场另录，不覆盖原fail或冒充物理OS验收。
+
+该阶段新Cloud／AgentHost状态及其他门槛分别待验，后续迁移就绪见本文末；真实Host、BitBrowser active cancel、OS GUI／whole-system和Windows／正式锁屏缺口保留，Phase55继续in_progress，未提交／推送。完整身份与原件范围见 [Phase55 §7.13](../../../docs/development/55-browser-control-v2/README.md#713-新dev-guard完整门禁与候选2026-12-04)。
+
+### 最终03557候选与独立unfocused公开合同回归（2026-12-04）
+
+最终候选 `@nexum-hub/browser@0.0.1-phase55.20261204003557`，985629B／189tar成员／SHA `7a946a8e1a10958eba77aedfca8ac6a968ffa86f67a8805a4e8dca6e1af29499`；receipt SHA `53f72bf4d093f30e85a2e1b89dda77f2b125a111da0084c2b19a0c23358b90e0`，独立audit `9554d78a1912f97c8dab9cbd77037017544bb65071c38955cabe5a62812773e3` passed。source manifest `7939b235000d644e8599d761f55fa5e6d850b02851cc40ab5b59a5220d38e35a`为735文件、729不变＋六份docs／Skill／fixture delta；完整213文件NativeSource `f24566cdd955310164ceb807570bb3874e4e2a4ff6d4b7b607c5ec9eae151665`、canonical082c4172。产品／SDK／Core、bbc1f14资产及client0bea与000602字节相同，188payload匹配冻结源码；只变包版本与interaction引用文案。继承723项／722pass／0fail／1条件skip，未重跑full gate／build；必要delta验证、Skill9/9及语法／合同检查回执 `2697c4d829238048953b83c2cb4d105f733624bdd3b1b44c044d878e0a9cec2b`。未安装／发布／部署。
+
+原reason断言首场run-SIu6io FAIL保留，focused run-CB7M36 PASS未重复。现夹具按既有Core公开过滤合同检查CAPABILITY_NOT_ALLOWED／reasonnull／dispatchedfalse／effectnone；产品／SDK未变。旧wire cause／details没有留存，不能用后续源码分析补造当时details.reason。
+
+新独立pristine run-CcDFJK实际1/1，report SHA `0a20b70c49170eee84072d399e20163d990e5658ee05bcbd91fd821cd89e8fa5`、summary `917e818712cc0a5e674bd917ed1c11135047d1d247de51c1b260ec3864990cca`、safe facts `e208a71c7c16d613201450fbb92e2f89944c5d87b48e203c92b5635b2d328802`。同新完整source7939／NativeSourcef245／actualbbc／client0bea／CfT159.0.8154.6／Node24.22.1／owned Xvfb157；prepared／after均false-normal，公开错误合同成立，page0click／events空、all-target Input空、sampler restored／overflowfalse、raw cleanup1/0。owned进程／端口／临时目录／display socket-lock及授权均清理确认，无全局kill／服务操作。collector仍not_run292；不能称物理OS焦点／GUI或整矩阵通过，不合并覆盖首轮失败。来源见 [Phase55 §7.14](../../../docs/development/55-browser-control-v2/README.md#714-最终候选与公开reason合同回归2026-12-04)。
+
+迁移后阶段状态已更正（最终0401见下节）：新入口health／resource与OIDC discovery均200、登录302到新auth域／新Dev callback；ingress回执SHA `a62b615337b8ef45234c8e5e9eeae0d93fde0c7ba91e38915dcf2f7f5ed20201`。数据回执 `4150c3230f5a9d1af047c5901868aa437274280e8cd8e515d0c0e1e8dccd10c7` 记录启动前三库134表核对与运行检查；live启动后TTL／登录日志变化，不声称当前计数逐表相等，不展开运维内容。
+
+Test Mac迁移初次fresh inspection SHA `8e5d0666e466df93a9614725c28ed7542b365d33327333ecdd693ef5fa08fcb8` 确认development／Agent1.1.8-next.2026120201、server_url=`https://nexum.dev.y2l.top/`、config／credential valid、service running、originMatches／cloudOnline／executionReady均true。旧“仅待验收／未切Server”只保留历史含义；Agent就绪不等于Browser03557安装。该阶段完整OAuth未完成，CIMD修复当时仅有本地／同netns probe；后续正式Cloud部署与Native最终ready见下节，入口302不等于完整Host闭环。BitBrowser active cancel、OS GUI／whole-system、Windows／锁屏deferred及整Phase其余门槛继续保留，未提交／推送。
+
+### 正式Cloud部署与Native0401最终回读（2026-12-04）
+
+当前完整原生验收集合为292个活动公开成员：继承249项、诊断等36项、Remote7项。R0–R2已有实现及组件／隔离Native、Options UI、切换／Worker与逐页专项证据，完整退出验收仍未闭合；这些结果不替代当前候选安装后的新Dev受管验收或真实Host闭环。本文历史285候选及各专项not_run计数按原身份保留，不批量改判；本轮Host／安装新证据另行汇总。
+
+正式Cloud来源b395110e7282cbc550946c7677ca360e2ce2ecb4／Agent pin bb8b4fdf3ffd9d91d14b402939212578eb610591，版本1.1.8-next.2026120401，双Registry同digest `sha256:44074309803f18c9431891f856d5d071f4aa1de2f9e961088b1442dd96fa09a8`。delivery SHA `6b64eaca08e446ba7200df8f32afe291593d97d958f54e89992d548041608b93`，13载荷SHA／size验收SHA `87e044fb5563921361e6a6607d3065b5a3ee9669c97a86553c461e27128e6851`；Host smoke、6Native编译及6Node归档通过，不称六平台实机运行。Dev部署在2026-12-03T18:07:11.964557Z exit0，receipt `4e5bedc6e67ca40149fea127b9cc041b94f97dab6ffe11f196e0bcd3ec72fa48`；Server同digest／healthy／本容器restart0，ingress SHA `7339249e032ad961aa3c69a08c455b9ae812d775c32401929118a053caabc934`。数据17/17／schema28／public49及旧稳定counts／权限检查回执 `e1b00d2d6b9730473531c3c201e54f5111fd76bdad571a4c32d48be033be858a`，无全表重扫或跨库原子快照主张。builder／checkout／验证容器清理与回滚材料分别保留；部署配置本地定向提交6cf9750e1374ff3d6c2a1d0fd7e0be288dc48147及运维日志237635fcf9fdc7335df27f092c9e6c4de25301c0不是Phase55完成提交，未remote／push，DevSpace Caddy并行工作改动保留。
+
+Native公开下载慢速／3分钟body timeout历史保留。仅将30626978B、SHA `52be047fb2a7460d77251bba878f1d15c9b627a9725f8d57d90102244fcf8509`、与公开manifest／已发布镜像一致的darwin-arm64制品恢复到官方development cache，回执 `c40ba23c56ef8ed377ef3f9c6bb9ec0a595072e48c7a58e1d794bd1370a2e4b3`；该步未直接改installed程序／config、无manualrestart。native-supervisor在18:27:52.262324Z命中缓存、.307741Z安装0401，事件SHA `438d5beeca081e7475576abfd533ab2a62b923445c16b3d569db1cd87fe5141a`。18:29同boot仍host_download／executionReadyfalse，阶段结果SHA `253540ada22e9cc8e1ab2c1456a1a81ebf8c72dfd4c74be4bb3ee19838d090eb` 保留。
+
+最终18:33:42.740594Z的mac-0401-final-readback SHA `a77438345bd0ae3be50756f59ba80d6abb3d4f592f9fbfb12510a0d89d8c557d` 确认development／CLI与required及live0401、config／credentialvalid、servicerunning、boot_f1f0c293e32769daeefd718a2e5d7e13、phase running／originMatches／cloudOnline／executionReady均true、runtimeProgressstage ready。原升级器安装并完成后续Node Host下载／初始化，不是手动换installed binary；不拿中间false覆盖最终true。
+
+该阶段Chrome现有plugin仅到授权页，最终Allow当时待确认、Browser03557未安装；后续真实连接、安装重启与active回读见下节。Phase55 fixture f245与正式b395／bb8／Native0401分别留证，不能继承整个Agent／真实Host验收。GUI／Bitcancel／292成员未闭合项和Windows／锁屏deferred保留，Phase55in_progress；本轮只改两说明文件，无提交／推送。来源见 [Phase55 §7.15](../../../docs/development/55-browser-control-v2/README.md#715-正式cloud部署native0401就绪与host授权边界2026-12-04)。
+
+### 真实Host连接与03557安装重启／active回读（2026-12-04）
+
+当前现有NexumDev App已完成Test Mac-only授权并刷新工具面；真实ChatGPT的agent.list/open/run.start/run.get回执succeeded。精确B Run `run_790c40545e145e5aa59c1d2e292e3146` Native独立回读succeeded、cleanup0／unconfirmed[]、资源count0 complete=true，probe／Agent／development匹配，B证据SHA `e287216d018bd6e7fb1779b45cf2163a83897131e971e9575f79632f7e24b29a`。B当时installed／active194241，只证明只读连接预检，不是03557 Browser交互或所有工具全验；旧Allow pending保留为当时状态。
+
+正式C Run `run_7ae3b747bac414642299d59fa1fb7f04` succeeded／cleanup0[]，本次目标唯一新申请 `maint_req_a5da364109cc9603d5c9e76f6444684474575d6c8d544b0f` 固定Test Mac-development／03557及candidateRevision3b43670a55925fc6c398bb1b832e10aeb13d489ec06fde73c9124e6dd237bf1f，C证据SHA `aca50a98d6f59b2d2a3e003566fae255ad408aaadce31f9bb36844321839aa62`。其中pending是批准前快照。用户后续授权更新与条件安全重启／reload，UI批准后installed03557／restartRequired；随后正式G Run `run_1157fb7f487f237ad94d5dbcb035cd4d` 终态succeeded／cleanup0[]，首次断连观察未重放；Native boot f1f0c293…→b481dae930d50930f4c544f39d56f71c，JS Host2026-12-04T00:48:54.762Z重启已核。I Run `run_acdce2c271ec3dd15505bcbd7227ae93` succeeded／cleanup0[]，installed／active03557、enabled，Native0401 online／ready。独立聚合SHA `0f634c534de8fbf9a60d7d494fdb98e6fbe5d95b2fd5c83333db2eb9f9724c88` 17检查通过：E/F实际维护succeeded、189/189安装文件与批准tgz逐SHA匹配／0差异，SRI、固定manifest-lock、Client0bea／BBC磁盘资产一致；Registry未查，不把C approved状态冒充执行／I或Chrome握手。
+
+Root自有供包helper已停止／exit0、listeningfalse／openConnections0；metadata1／tarball2，其余目标与拒绝计数0。自有npmrc移除、精确PID52633消失／52952关闭，install／lock／cache保留，cleanup回执SHA `23274d8bc750c3aaac54a0a0a51dda5b3df59fdb18524fe27a4c7dd03107e974`。cold cache恢复遵同端口同字节供包或新正式维护合同，不手改lock URL。
+
+H阶段只见Browser service reachable／无online浏览器，原始发现文本未留、具体原因unknown，属于历史观察；当时策略阻断chrome://extensions，没有用其他面绕过，转用户人工确认matching development扩展。包active不代表扩展已连上，该阶段完整观察／Ref／键入指针／expect／文本截图闭环仍未验，后续K／L见下节。R0–R2退出、其他兼容目标、GUI／292项未闭合与Windows／锁屏deferred保留，Phase55in_progress；本次仅补录两文档，未额外执行外部动作或提交／推送。证据链接见 [Phase55 §7.16](../../../docs/development/55-browser-control-v2/README.md#716-真实连接03557安装重启与扩展握手待验2026-12-04)。
+
+J当时明确失败，原记录保留：用户报告已点击development重新加载，Root同context刷新无warnings后，browser/discover.js Run `run_05d5868ce854b401baa59b43f9843d07` succeeded／cleanup0[]只表示返回诊断，实际browsers.list operation `op_7df6cfa65095c4a48b25cdabd13057dd` failed，Browser unavailable／PLUGIN_VERSION_MISMATCH、dispatchedfalse／effectnone／retryablefalse。J独立回执SHA `336407e4e503ed998d53edb9b7defd6282bee032b14e34865e266c5901504634`，显式Run logs complete且0B；错误日志引用未读取。H原unknown及其原件SHA保留，不用它覆盖J明确拒绝码。
+
+磁盘expected asset bbc1f14ee6f6a34c0626b3be12399a30f48b9fb5a56d1810f1c22569ba2c9942／development已核目录与预期IDjefnkdpjllmodpfhhjbegddododpiahf／metadata0.0.1不代表实际peer，Chrome MV3安装状态仍unknown，不能与Node包已安装混同；J actualpeer assetRevision/version均null、无字段，具体不匹配项未定位，不推测Worker实际reload或peer资产。该次失败的列表不等于online数量为0，J当时未取得匹配连接，后续K／L另录；诊断恢复文本不授予绕过URL策略或执行外部动作。其他未终态专项不据此改绿，Phase55in_progress。原始证据链接见 [Phase55 §7.16 J更新](../../../docs/development/55-browser-control-v2/README.md#716-真实连接03557安装重启与扩展握手待验2026-12-04)。本次补录不改实现、不重复测试、不提交／推送。
+
+### K在线握手与L真实Host受管执行（2026-12-04）
+
+K Run `run_fbc6f4b8a4dab4f0970470227f180b0b` succeeded／cleanup0[]，browsers.list／get及tabs.list实际均succeeded，返回1online，Browser492b1e0c-0188-473c-a123-dc4268a34c2e且matching plugin build verified at handshake。K独立原件SHA `0b72906d653c8748f070ab3750ef19348d9c265bdf3812a5e83a88c38011c530`。该次实际peer assetRevision未返回，不以磁盘BBC或source revision补造；TTL等待仅记录再次发现的依据，不把它定为J根因。J明确版本拒绝与H历史unknown原件均保留，当前不再以J描述连接阻塞。
+
+L是同一真实ChatGPT专用对话内的唯一业务Run `run_67e5770ed07737ae186ebbf71f8f84ac`，01:21:50.278Z accepted→01:21:53.544Z succeeded，原脚本／Run origin SHA `0249285c1c4576b1bd6afbb23f420ecc5374fa9ae0dc9e783dabb5f87d315999` 匹配，无业务重放。独立原件SHA `e864992ef94e8c645d1bd6ac63ece0e00274150784f5c4986bce870ee6c2e55c` 的22项检查通过，25个browser operation全succeeded：semantic complete、同Run Ref click／fill、clicks1、两控件精确值及expect／页面结果通过。first fill的input／change为untrusted，second pressSequentially的keydown／beforeinput／input／keyup为trusted；两键盘阶段extraMouseEvents均0。蓝色指针在hidden文档仅验证两个产品DOM静态点(184,200)／(288,341)及原生JPEG、点在控件中心，不把它当完整轨迹／取消／逐页持久性通过。
+
+原selected935704933前后相同，owned935704961已关、original tabs仍在；独立核原Run cleanup closed1／unconfirmed[]。文本与两JPEG的inlineComplete／representationComplete=true，原生解码字节与描述SHA／size匹配：第一张23350B／`7c825d13e4803b1f516e021ae3844a5c6ac31b0a0289738e8642a7bde1b725af`，第二张27657B／`6820a813b9afcf3e3ff2d51d5acdec91ca80a0e4111e6e643f38d30aefdc1890`。受管执行与平台交付在此范围通过；初次回读时Host页面仍thinking、无最终文本／图像DOM，该阶段未记完整Host验收通过；后续正文与工作卡片实际显示见下节。
+
+同grant后续工具metadata SHA `986b51aa587b4d98da4adcd21d22771e97a22ebe9cf4dfeda1f90fdca5e327ee` 在01:25:48Z仅确证范围内11项已返回，10succeeded／1额外code-read transfer_failed未重试；两named资源读取不是L业务重放，该失败不改L终态，metadata也不证明全Agent idle或Host已消费图片。L未测系统鼠标／OS前台；名为L-os-before的样本实际01:22:05Z晚于Run结束，排除为before／after验收，selected tab只证明标签事实。其他兼容目标、BitBrowser active cancel、GUI／完整轨迹／292成员其余缺口、Windows／锁屏deferred保留，Phase55in_progress。本次仅补录两文档，未改产品、重测、外部操作或提交／推送。精确原件与图片链接见 [Phase55 §7.17](../../../docs/development/55-browser-control-v2/README.md#717-k在线握手与l真实host受管执行2026-12-04)。
+
+### Host工作卡片交付、限时恢复与Linux57终态（2026-12-04）
+
+L客户端呈现已补实证：回执 `b5dfb0eff69ecd44bca973ef7b2c3b64136c13897e8b4c53144a4dfedf040f6b` 于01:42:09Z在原专用ChatGPT对话确认assistant最终文本渲染，从“展开工作→L→执行结果 详情”的两个image/jpeg入口分别打开，img complete=true／natural1686×813。Root实际可见截图确认两控件精确值及对应蓝指针，原23350B／27657B和两SHA不变。截图展示在MCP App工作卡片，assistant正文未inline嵌图；不是只凭metadata或资源读成功，未重放业务，不证明OS焦点或完整轨迹。原L供页服务在终态与两图核验后精确清理PID74936／session21159 exit0／56122关闭，cleanup receipt SHA `38699b6d2cc5739111b4fa1fcff569be0087532c2512c9cf7672bfce1ea0f9ca`，未停其他进程或标签。
+
+获准development临停恢复独立receipt SHA `1a83771a9592de3e977bcd86fb21935ba4849c2970f90317f4a34b4d66fe6b65` 的17检查通过：stop01:27:36.714081Z→最晚独立ready01:31:54.168775Z，上界257.454694s，早于deadline41.983181s；boot_b481…→boot_90176cdd79ca5afd941f18fd0e6f1d24，Native0401／development running、cloudOnline／executionReady／originMatches=true。M Run `run_01a663728ebd65b00debcff8a2dc862f` succeeded、三只读operation成功／1online／同Browser492b…匹配握手／cleanup0[]／logs完整0B；仅Local恢复重连，不把它当Remote端口或BitBrowser重启覆盖。GUI cancel-7PN878没有Cancel输入，businessCancelPass=false／外层exit130；外部精确清理虽确认owned进程及fixture消失，SDK cleanup仍unconfirmed，minimized未运行，不记GUI／X055通过。
+
+Linux最终固定7939manifest／NativeSource f245（完整213文件）／BBC／client0bea／headful x64 CfT159.0.8154.6／Node24.22.1，在三个无重复批次得到57场54pass／3fail（40场38/2、差集16场15/1、WebMCP1场1/0且registered）。终态索引SHA `40190bac6d7a22be2e72f9ce3c7c4ffe53251d018cf82a86b9bf7362e8e8021a`。首批afterhook hang经授权仅owned supervisor SIGINT保全，原失败没有重放；owned进程／监听／Xvfb157／授权／临时资源已清理，slot归还。原reportSHA为 `076e3de39e6ce8e1fac9feaa4b5a603aec9c1597e053ac27fff724d6f2696f65`、`a542ffac8c03b691f2999c5fcb23460ae20ec521739bcc88d17712c98a09eadf`、`35f86c3e285428b2e2239180e689eb7d33ebe45a4d773629a3382335bd9c4e7e`，全部保留。
+
+严格单身份merge原输出SHA `a0b61b0cb0b481ca246d5d798c0c32d11367107ab47462cdcc774a8337cdce5d`／analysis `44af917e97e0601dadb3129ffde5b953c673a21f854a748cd0790a325ea33a84`：292=259passed_in_run＋30scenario_failed（组织审计20／录制X133–135三项／RemoteX144–150七项）＋2rejection_observed（X019／X028真实TAB_ALREADY_CLAIMED，非正向能力通过）＋1not_run（X055真实Chrome Cancel held），最终member_not_observed0、passed但另有关联failed场景成员0。成员为OR覆盖，不代表全部场景成功；调用方额外核完整source／Native／Node，collector仍按file＋title＋runDirectory关联，不冒称managed Run ID严格关联，不与旧Mac／其他资产混桶。47既有扩展差集未扩，Windows／物理锁屏不从Xvfb推定。
+
+组织审计URL schema、Remote有意断连前副作用未观察、录屏canvas alpha0三原fail均保留。工作区组织修复／Remote夹具修订未获新候选Native通过；原录屏已保全且AV1整容器独立解码5帧，未确定Chrome取帧链根因，不抹原fail或自动重放unknown效果。Host工作卡片交付、Local恢复与隔离Linux覆盖分别记账；GUI／whole-system／Bitcancel及其他已确认兼容目标、Windows／锁屏deferred仍未闭合，Phase55in_progress。来源与精确链接见 [Phase55 §7.18](../../../docs/development/55-browser-control-v2/README.md#718-host工作卡片交付限时恢复与linux57终态2026-12-04)。本次仅改两文档，无产品／Native重测、服务动作或提交／推送。
+
+### Dev主Chrome原生Cancel N与最小化O负向结果（2026-12-04）
+
+N为installed03557／Test Mac development主Google Chrome专用owned window935704973／tab935704974的独立原生Cancel实证，不是原isolated CfT复跑，不回填Linux collector X055 held／not_run。N独立终态SHA `03f58c2738d896fbdb026d6769e92d04349359c1e6413b90780222201db24843` 的14检查与GUI source-link `942267f1c3df4802d93c50b12aaa6a2cf18f8aed32f1c2461bbad52d5497b5b2` 的7检查通过；Root真实CUA原件 `21fd7c9c2771417e48258492d23f9fbce2f1e19bdb3c85faa65e3120a7498a9f` 记录随机owned title／URL匹配、原N2 waiter running、Development原生信息栏Cancel52单击一次／信息栏47–53消失，非ChatGPT Cancel。独立verifier只读取关联Root原件，不声称独立GUI操作、原生window PID／AX ID或OSsampler。
+
+N1 run_706e252f83f5d7ee6bb14f1aab696de2／N2 run_c7374c4b10ec389a233cd62ad45bc757／N3 run_e05998adc604907d00bd7689f3c542c2／N4 run_b6c4449b633ceebaa0250c3da40b0de0四阶段均succeeded、cleanup1[]／browser.run closed。waiter USER_TAKEOVER／dispatchedtrue／effectunknown保留；旧Lease fill USER_TAKEOVER／dispatchedfalse／effectnone被拒绝，不能把所有effect改none。N3 readonly两样本相隔500ms，值均Before native cancel／click0且未派发输入，仅有界无迟到观测；N4关闭ownwindow一次、tab/window absent、original tabs/windows全部保留、replay0。旧7PN878中断与SDKcleanup unknown仍保留，不据N提升整Phase或系统鼠标／焦点通过。
+
+O2／O2b两个focused-normal guard前置失败保留，完整前置记录没有click／fill业务派发，回执SHA分别 `7e661acbfca8066ed9423f9621ee02dfdfb162b0d89514501df74732427b50f6`／`a8f8d108cc2c20b50c7946ff4937badd43561f4e28bc33578879ba663c459636`。后续O2c原Run `run_9ee24ce6b9880204f46b2cd27d349ba3` 终态succeeded只是诊断返回，实际passfalse／native_gui_minimize_not_observed／clickDispatchedfalse／replay0；原get SHA `3b949c4808493243ce4f18d49da78f6f9359396f3338ecb0b0015d00d7ed63cd`／负向独立receipt `524c6420865bf5bb587fe5e81d328c1d65005d279fb7b29a60c36308d3021b79` 的12检查确认。Root报告原生Minimize63一次与产品最终仍normal／focusedfalse分开；原因unknown，不猜Browser或OS。末64项operation completefalse不独立证明全程零Input，未派发预期页面click只依原script显式false；pristine为进入时样本，不当终态独立回读。SDKcleanup1[]已确认，但该回执时实体ownwindow与N/O共享58633服务仍待精确清理，后续最终清理已确认、见下节。
+
+来源链接见 [Phase55 §7.19](../../../docs/development/55-browser-control-v2/README.md#719-dev主chrome原生cancel-n与最小化o负向结果2026-12-04)。N的有限成功、O的负向结果和Linux259／30／2／1身份分开，旧fail与Windows／锁屏deferred保留，Phase55in_progress。本次仅改原两文档，不操作外部、不重测或提交／推送。
+
+### 103308新候选、三场回归与N/O最终清理（2026-12-04）
+
+新候选 `@nexum-hub/browser@0.0.1-phase55.20261204103308`，985711B／189tar regular files／SHA `f2fc091405edef79e09a72e4ecc0a31b19982c97a44bf268cda124db95f8820a`，独立制品审计SHA `ed01a4c3695ac24e933ed75c2ca39315f0539053a793ab0a9604c52564df68a1` passed／无blocking；delivery SHA `baea56c6b7f8fc4486fbc89b2c461d0f675d973ea5b22d862bc34967ba87583a`。完整735文件built manifest `7fbb11095338c997845de19f97c973fa46b1c69260da75d7f5c916c5002e473a`、NativeSource `fe5f00622dca8ba757c8186fadcdc03d60c67c8571e9c0402b4053176d8ef020`／213，Core385含273dist／SDK4与BBC／client0bea保留。188payload匹配built；相对03557仅package.json与dist/extension/result-contracts.js不同，187项不变，不以同BBC宣称同包；pack仅一次，初始wrapper混淆3export keys／6targets的失败保留，后续未重pack。
+
+最终Agent719=691pass／0fail／28Windows skip；Browser728=726pass／0fail／2skip（root unreadable-assets＋Linux上的macOS Edge fixture guard），日志SHA分别 `8e36a339ddcf2d66b060b822a8996ed50e55dafe13e9330f21ba762251fd7f09`／`beb16bc07670f54d7ac0d4e79ad3c5c0d1ef801b1a74777ba971d22f93d76284`。UID1000 unreadable精确单项1pass／0skip另列，原full gate skip不改；该guard不扩大支持引擎。首轮Agent667pass／24fail／28skip原诊断SHA `713a39d62189130e43342f7e0c7f84b03257093f4aa81bce7b79fdff002214ac` 保留；UID1000当时缺passwd条目，未统一推断全部失败根因，后续用现有root账户全门禁通过、未改passwd／Core，再以UID1000补权限单项。门禁／打包阶段native_pending不覆盖后续三场局部实证。
+
+新source原生批次run-aSLJ0r仅组织／Remote／录制3/3passed，actual headful Linux x64／CfT159.0.8154.6／Node24.22.1／7fbb／fe5f／BBC／client0bea。summarySHA `070ec7e74014407e6a874bc07c80964b5fdf8996f3ec5f8d1ded24146776eb74`／report `e7f283c694a2b2f2a4920d80c87918ffe7ebdddc58d6269a1e8501a3e5b5ed13`：32passed_in_run／260not_run、memberNotObserved0；不能并入旧f245的57场54/3与292=259/30/2/1，旧三failed全部保留，未重放旧54场／未扩47差集。Remote实际HTTP1／page1后有意断连，UNKNOWN_RESULT／dispatchedtrue／effectunknown保留且不重放，cleanup1[]／18tunnels／6servers已关；录屏实际presentedmedia0.0934／frames2／红像素alpha255、原2250B MP4和交付同SHA `9f159fa0c8816ef8949447f054b414a6824bfd042cff5ab8ef47738ba2911bc0`、closed-duration／容器／cleanup通过。独立清理SHA `7de152c609b339f5b7929a9b399703557d3553d06c1334fea022af86132c5e75`：owned进程／端口／临时目录空、Xvfb157／authority清、735payload／273Core dist未变，未服务变更。
+
+N/O最终聚合SHA `de25dc4af898cc62b0fe51e14d15251a3f1408926daaed8dd522bc21ab273868` 的16true仅采证／owncleanup：N已核但waiter unknown不改；O两guard、button／menu两个GUI准备及一个API请求minimized均未建立状态，原因unknown、0业务click，可信点击验收未进行，不添加必须GUI触发的新合同门槛。O2e完整37op支持无业务click；c/d截断不得独推零Input。O4 run_5177777437b92bff731b549dfaa831f6精确ownwindow关闭一次／原IDs保留，N/O各原Run SDKcleanup1[]；共享HTTP源SHA `d89728ba59376e56f074cae367cbb6c3a9c32ae1309bc8f90a7803c2090a22f2` 核Root精确PID91887后SIGTERM／exit0／absent／58633closed，非verifier重发信号。旧阶段pending与旧隔离7PN失败按当时事实保留。
+
+本轮BitBrowser正式MCP approved／registered／enabled、schema ready与A/B官方open仅准备事实，原件SHA `733eeb35f73b4aa3b6d4571c75664e1515c4f62527c35bfe5f27565f40f96398`；临时loopback Remote0credential／0peer、未生成新Token，不记Browser认证或新业务通过。Root只读LAN probe原件SHA `f44e2e32a67703d903edcedbe2ce71c0a78545128d4431facf97dd972246ddae` 在清理前记录en0 10.168.155.155、12729130通／LAN.15529130拒连61、只bind127，无auth数据发送，不当LAN已实现。
+
+配对准备最终清理SHA `bae3aec4523ad1b0a5b2b962b04e1923856ce6bf660ced9d44eb34f51d752e69`：五类active快照空，A/B官方close各1、own进程／端口空；Remote恢复disabled／listeningfalse／0credential／0peer，activeUrl／port=null，两PID消失、60156／60201／29130–32物理拒连。Profile／storage／DevMode／正式MCP保留，旧publicUrl仅disabled配置留存，未读Token或改产品。用户现讨论Agent首次启用自动生成一次BrowserToken＋私有插件副本、加载后自动认证、免人工JSON与LAN IP接入／WSS证书可选；原人工配对已停，该auth增量未改代码／未实现，不修改设计合同或把候选当该方案交付。
+
+103308仍未安装／发布／部署，不继承03557当前Host／主Chrome GUI为新包通过。GUI最小化／系统鼠标与焦点／Bitcancel及其他已确认兼容目标、Windows／锁屏deferred等缺口保留，Phase55in_progress。原件链接见 [Phase55 §7.20](../../../docs/development/55-browser-control-v2/README.md#720-新103308候选三场回归与no最终清理2026-12-04)；本次只改两文档，不测试／外部操作或提交／推送。
+
+### 自动私有安装与多LAN增量：294声明、原生待验（2026-12-04）
+
+用户已批准实施Agent专属私有插件一次Token自动配对、多LAN默认预填／逐候选／last-success及手改保留，替代上一阶段默认人工注册。公开包固定无秘密unconfigured，真实Agent work私有installation.json持久一次Token、私有extension bootstrap active／revoked／unavailable；实例JSON不计代码assetRevision、固定loader计入。先核实际Agent／Profile／greeting／版本／assetRevision后才发Token，同Token多个Profile身份／Lease／Session／指针独立。NoLAN初装不造Token保Local；已有automatic无LAN保Store不监听；坏／IO／unavailable不能saveLocal绕过，禁用／撤销跨重启，reset显式换身份并重载。
+
+当前公开声明294=旧292＋X151安装门面＋X152 reset，Remote9项／6Node方法，Node总196／MV3183，本轮增量45；两新项nativeAcceptance均not_run。SDK冻结receipt SHA `493c7c51bf67c6cd75cee1ffda5577219b8c7763e92908478512f2ced8bb3ebb` 的定向8/8仅SDK层；status安全installation/publicUrls/activeUrls、configure endpoints互斥publicUrl、list union及无参reset已同步，不能替代实际私有副本／LAN验证。旧fe5f三场32/260、f245原57场54/3及292=259/30/2/1保持原identity，不混入294原生总数。
+
+本节记录声明阶段，当时新原生证据尚未执行；后续固定候选、Mac实际用例及独立限制见下一节。未执行项保持未验，既有兼容目标及Windows／锁屏deferred保留，Phase55in_progress。合同及进度见[Phase55 §7.21](../../../docs/development/55-browser-control-v2/README.md#721-agent专属私有插件与多lan自动配对增量2026-12-04)。
+
+### 自动私有安装固定候选与Mac单次实证（2026-12-04）
+
+固定752文件built manifest为`891c65b435456b6d1b91c592526304b5ab7e2e3182bac90cc713a5118f2669c5`，Browser JS NativeSource为224文件／`e9699789a6694d86e74405e1ff5bcef1b0c0299db67509aac8035dcf0761abd6`；Development asset `eacdb71f7063e93f9947528691b2a55d96d6497c329a021ecc396eedbadeff06`、client `d84f2601477a6b931442ceca5e4556d6e9b254d98126c8466e49fea39faa897c`。候选`0.0.1-phase55.20261204121906`为1,004,219B、198个普通文件，SHA256 `70d681591848e9491369e90585b57daa628cb37f7d8189acbb54decd9840c54b`；公开模板36B且不含实际Token。固定源码、制品和原件入口见[Phase55 §7.22](../../../docs/development/55-browser-control-v2/README.md#722-私有安装固定候选组件门禁与mac原生证据2026-12-04)。
+
+新Dev完整组件门禁：Agent719＝691pass／28Windows skip；Browser870＝868pass／2skip，均0fail／cancel。Browser skip为root权限用例与Linux上的macOS-only Edge guard；UID1000独立权限用例1pass／0skip，不改写原full gate。首次Browser864pass／4fail／2skip保留，后续仅三个测试文件修正并重新冻结完整门禁。独立Root Go七文件相对clean b395＋Agent bb8，在Go1.26.6下479pass（199顶层＋280子项）／17个opt-in skip；不替代Cloud／Native6或真实Host集成。
+
+唯一业务执行`run-P5UN3m`使用headful CfT159.0.8154.6／Node24.22.1及固定bb8 Core；正式case passed、runner code0，X151／X152各passed_in_run。实际同Token连接两个独立Profile／页面；首端口占用29130→29131，40次错误Agent greeting／零客户端应用帧；各页面一次Ref点击与可信键入、撤销两连接、Store／service重建保留撤销、reset后两副本恢复。静态台账仍保留not_run，不把本Run两项写成完整294或正式Dev／BitBrowser通过。
+
+[资格回执](/Users/yi/.codex/tmp/nexum-phase55-20261203/evidence/mac-native-built752-launcher/native-case-monitor-qualification.json)保留三个独立结论：正式case通过；实际SDK afterhook清理通过（扩展停止、unconfirmedResources=0、Chrome／HTTP／私有目录关闭）；额外launcher monitor仍not_passed。两个flags为`unrecognized_owned_group_member`／`owned_pid_identity_changed`，触发PID／新argv／状态／时间缺失，原因unknown。纯Node退出复现不能证明原场根因，没有重放业务。39记录PID／4PGID与两临时根独立复验均无残留、signals=[]；派发前launcher版本交接摘要缺口亦保留。
+
+独立最小化新尝试仍blocked：自有PID／nonce／windowId已匹配，SDK只请求一次minimized，返回normal／focused=false，64次实际回读均normal，clickRequested=false，零业务点击／重放。实际输入采样区间未进入，不能声称鼠标／焦点保持通过；额外PID身份告警原因unknown。SDK、observer／CDP及短TMP已清，保护的既存CfT13881未变且未发信号。原O失败保留；[新单次结果](/Users/yi/.codex/tmp/nexum-phase55-20261203/evidence/remote-network/mac-minimized-owned-preparation/runs/first/result.json)不改判为产品根因。
+
+两个自有Mac运行holder已[清理](/Users/yi/.codex/tmp/nexum-phase55-20261203/evidence/mac-native-built752-preparation/holder-cleanup-final.json)，原始证据／固定归档／候选摘要保留。正式Dev仍为Native0401／Browser03557；Native0402的七Go＋版本字段交付提案尚未执行，部署后的既有Native自动更新影响不限于Test Mac。Browser121906未正式安装／发布；后续正式Dev／BitBrowser、CBM、系统鼠标／焦点及最小化等未闭合验收继续，Windows／锁屏deferred，Phase55in_progress。未提交或推送本次增量。

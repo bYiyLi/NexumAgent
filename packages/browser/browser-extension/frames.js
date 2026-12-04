@@ -3,11 +3,12 @@ import { requireBudget } from "./deadline.js";
 import { pageCommand } from "./page.js";
 
 /** Let visible frame scrolls reach native input routing before reading the map. */
-export function frameOwnerReadyForInput(budgetMs = 250) {
+export function frameOwnerReadyForInput(budgetMs = 250, background = false) {
   if (!this.isConnected || !Number.isFinite(budgetMs) || budgetMs <= 0) return false;
-  // Inactive documents do not run animation frames. Preserve their existing
-  // native layout route instead of turning background input into a paint wait.
-  if (document.visibilityState === "hidden") return true;
+  // Input focus emulation can expose visible document state while its
+  // physically inactive page still has no animation frames. The input route
+  // captured background state before applying that scoped override.
+  if (background || document.visibilityState === "hidden") return true;
   return new Promise((resolve) => {
     let frame, timer;
     const finish = (ready) => {
@@ -143,7 +144,11 @@ export async function framePage(ctx, payload, selectors, execute) {
     );
     const result = response.result.value;
     if (!result.ok)
-      throw new BrowserActionError(result.error.code, result.error.message, { reason: result.error.reason });
+      throw ctx.router.pageError
+        ? ctx.router.pageError(ctx, result.error, input.command)
+        : new BrowserActionError(result.error.code, result.error.message, {
+            reason: result.error.reason, dispatched: result.error.dispatched, effect: result.error.effect,
+          });
     if (input.command === "resolve" && result.value?.rect) {
       const framePoint = { ...result.value.point };
       // scrollIntoView in the resolved descendant can scroll every native ancestor.
@@ -156,7 +161,7 @@ export async function framePage(ctx, payload, selectors, execute) {
           {
             objectId: owner.objectId,
             functionDeclaration: frameOwnerReadyForInput.toString(),
-            arguments: [{value:requireBudget(ctx)}],
+            arguments: [{value:requireBudget(ctx)}, {value:ctx.background === true}],
             awaitPromise: true,
             returnByValue: true,
           },
@@ -217,17 +222,63 @@ export async function framePage(ctx, payload, selectors, execute) {
       result.value.framePoint = framePoint;
       result.value.frameId = frameId;
     }
-    if (["focus","assertFocus"].includes(input.command)) {
+    if (input.command === "keyboardTarget" && result.value?.rect) {
+      result.value.framePoint = { ...result.value.point };
+      let point = result.value.point;
+      let bounds = result.value.rect;
+      for (const owner of [...owners].reverse()) {
+        point = mappedPoint(point, [owner]);
+        bounds = mappedRect(bounds, [owner]);
+        const hit = await ctx.router.frameSend(ctx, owner.frameId, "Runtime.callFunctionOn", {
+          objectId: owner.objectId,
+          functionDeclaration: pageCommand.toString(),
+          arguments: [{ value: { command: "frameHit", ...point } }],
+          awaitPromise: true,
+          returnByValue: true,
+        });
+        requireValue(!hit.exceptionDetails && hit.result?.value?.ok,
+          "STALE_REF", "The ancestor frame's keyboard target is unavailable.");
+        if (hit.result.value.value !== true) return null;
+        if (input.requireFullBounds === true) {
+          const insetX = Math.min(1, bounds.width / 4), insetY = Math.min(1, bounds.height / 4);
+          const corners = [
+            { x: bounds.x + insetX, y: bounds.y + insetY },
+            { x: bounds.x + bounds.width - insetX, y: bounds.y + insetY },
+            { x: bounds.x + insetX, y: bounds.y + bounds.height - insetY },
+            { x: bounds.x + bounds.width - insetX, y: bounds.y + bounds.height - insetY },
+          ];
+          const cornerHits = await Promise.all(corners.map(corner => ctx.router.frameSend(ctx, owner.frameId, "Runtime.callFunctionOn", {
+            objectId: owner.objectId,
+            functionDeclaration: pageCommand.toString(),
+            arguments: [{ value: { command: "frameHit", ...corner } }],
+            awaitPromise: true,
+            returnByValue: true,
+          })));
+          requireValue(cornerHits.every(corner => !corner.exceptionDetails && corner.result?.value?.ok), "STALE_REF", "The ancestor frame annotation geometry is unavailable.");
+          if (!cornerHits.every(corner => corner.result.value.value === true)) return null;
+        }
+      }
+      result.value.point = point;
+      result.value.rect = mappedRect(result.value.rect, owners);
+      result.value.frameId = frameId;
+    }
+    const focusedKeyboardTarget = input.command === "keyboardTarget" &&
+      !(input.locator || input.query || input.ref || input.nodeId);
+    if (["focus","assertFocus"].includes(input.command) || focusedKeyboardTarget) {
       for (const owner of owners) {
         const focus = await ctx.router.frameSend(ctx,owner.frameId,"Runtime.callFunctionOn",{
           objectId:owner.objectId,functionDeclaration:pageCommand.toString(),arguments:[{value:{command:"frameFocus"}}],awaitPromise:true,returnByValue:true,
         });
-        requireValue(!focus.exceptionDetails && focus.result?.value?.ok && focus.result.value.value === true,
+        requireValue(!focus.exceptionDetails && focus.result?.value?.ok,
+          "STALE_REF","The original ancestor frame's keyboard focus is unavailable.");
+        if (focusedKeyboardTarget && focus.result.value.value !== true) return null;
+        requireValue(focus.result.value.value === true,
           "STALE_REF","The original ancestor frame no longer has keyboard focus.");
       }
       if (input.command === "focus") result.value.frameId = frameId;
     }
     if (input.command === "checked" && input.captureRef) result.value.frameId = frameId;
+    if (input.command === "writeTarget") result.value.frameId = frameId;
     if (input.command === "elementInfo" && Array.isArray(result.value))
       for (const entry of result.value)
         if (entry.boundingBox)

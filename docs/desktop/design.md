@@ -309,7 +309,7 @@ Desktop 每 6 小时检查可核实的公开 GitHub 技能修订。目标上的�
 
 能力管理为统一的 Agent 能力清单，MCP、API、npm 混合排列；SDK 扩展归属于 npm，不另设分类。沿用公共标题栏与 24px 内容边距，仅内容区滚动。页面只保留返回工作区、添加入口和列表；不增加重复标题、页面说明、搜索、分类 Tab、外层卡片或分割线。条目以留白区分，显示类型小标签，点击进入对应详情；鼠标悬停或键盘焦点进入条目时，在右侧直接提供适用于该能力的操作。
 
-点击右上角“＋”直接使用系统浏览器打开当前 Desktop 构建 Profile 对应的 Web 能力市场，不显示分类菜单。development 使用 `https://nexum-dev.y2l.top/marketplace`，production 使用 `https://nexum.y2l.top/marketplace`；本机和 SSH 目标共享其 Desktop Profile 的市场。地址由 Native 按构建 Profile 固定，不接收页面或 Agent 传入的 URL，不附带 Agent 身份或凭据。打开失败使用现有链接错误提示。development 的工作区预览点击“＋”同样实际打开开发市场，但预览清单仍是示例。市场支持 MCP、npm、Skill 发现以及手动 OpenAPI 导入。用户在已登录 Web 中选择在线目标 Agent，须先通过只读管理协议预检并绑定实际 Boot ID，再进入真实登记或安装授权流程；打开市场不代表安装成功，预检也不证明具体资源可安装。
+点击右上角“＋”直接使用系统浏览器打开当前 Desktop 构建 Profile 对应的 Web 能力市场，不显示分类菜单。development 使用 `https://nexum.dev.y2l.top/marketplace`，production 使用 `https://nexum.y2l.top/marketplace`；本机和 SSH 目标共享其 Desktop Profile 的市场。地址由 Native 按构建 Profile 固定，不接收页面或 Agent 传入的 URL，不附带 Agent 身份或凭据。打开失败使用现有链接错误提示。development 的工作区预览点击“＋”同样实际打开开发市场，但预览清单仍是示例。市场支持 MCP、npm、Skill 发现以及手动 OpenAPI 导入。用户在已登录 Web 中选择在线目标 Agent，须先通过只读管理协议预检并绑定实际 Boot ID，再进入真实登记或安装授权流程；打开市场不代表安装成功，预检也不证明具体资源可安装。
 
 真实清单使用当前生命周期已验证的 Local/SSH Runtime，经固定 Native CLI `desktop capabilities --profile ... --server ... --agent-id ... --boot-id ...` 查询同用户管理端点。请求绑定当前目标、生命周期 operation、Profile、Cloud origin、Agent ID 与 Boot ID；Agent 在读取前后验证运行身份，Desktop 在结果返回后再检查原会话仍就绪。旧版程序不支持协议、权限不足、断线或身份改变均显示不可用，不退回生产 Profile、Cloud 转发、私有文件扫描或示例清单。
 

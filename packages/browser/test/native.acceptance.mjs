@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { crc32, deflateSync } from "node:zlib";
-import { nativeFixture, select } from "./helpers/native.mjs";
+import { nativeFixture, select, nativeConfig } from "./helpers/native.mjs";
 test("native closing an attached tab preserves the same run's other tab for both close entry points", async (t) => {
   const f = await nativeFixture(t);
   const result = await f.run(
@@ -138,10 +140,20 @@ test("native multiple-MIME ClipboardItem and AX Markdown paste/secondary actions
   const result = await f.run(
     select +
       `
-    let stage='read-original',original=[];
+    let stage='read-original',original=[],backupRead=false,writeAttempted=false,result;
+    const diagnostics={};const restore={attempted:false,succeeded:false};
+    const snapshot=async()=>{
+      try{
+        const reply=await tab.cdp.send('Runtime.evaluate',{expression:"(async()=>{const query=async name=>{try{return (await navigator.permissions.query({name})).state;}catch{return 'unavailable';}};return {realm:'main',hasFocus:document.hasFocus(),visibility:document.visibilityState,secureContext:isSecureContext,clipboardRead:await query('clipboard-read'),clipboardWrite:await query('clipboard-write')};})()",returnByValue:true,awaitPromise:true,userGesture:false});
+        return reply.exceptionDetails?{unavailable:true}:reply.result.value;
+      }catch(error){return {unavailable:true,code:error.code??'native_error'};}
+    };
+    diagnostics.before=await snapshot();
     try {
       original=(await tab.clipboard.read()).filter(item=>item.entries.length);
+      backupRead=true;
       stage='write-mixed';
+      writeAttempted=true;
       const mixed=await tab.clipboard.write([{entries:[{mimeType:'text/plain',text:'Nexum native clipboard'},{mimeType:'text/html',text:'<b>Nexum native clipboard</b>'},{mimeType:'image/png',data:new Uint8Array(context.input.png)}]}]);
       stage='read-mixed';
       const summarize=items=>items.flatMap(item=>item.entries.map(entry=>({mimeType:entry.mimeType,...(entry.text===undefined?{size:entry.data.byteLength,signature:Array.from(entry.data.subarray(0,8))}:{text:entry.text})})));
@@ -161,16 +173,41 @@ test("native multiple-MIME ClipboardItem and AX Markdown paste/secondary actions
       if(!editor)throw new Error('Native AX editor was not observed');
       stage='ax-markdown-paste';
       await tab.ax.paste(editor.index,'**native bold**',{format:'md'});
-      return {summary,aliasSummary,text,aliasText,fromCanonical,fromAlias,aliasMixed,fromAliasMixed,actions:[mixed,canonicalWrite,aliasWrite,aliasMixedWrite],checked,html:await tab.evaluate("document.querySelector('[data-testid=editor]').innerHTML")};
+      result={summary,aliasSummary,text,aliasText,fromCanonical,fromAlias,aliasMixed,fromAliasMixed,actions:[mixed,canonicalWrite,aliasWrite,aliasMixedWrite],checked,html:await tab.evaluate("document.querySelector('[data-testid=editor]').innerHTML")};
     } catch(error) {
-      return {failed:{stage,code:error.code,message:error.message}};
+      result={failed:{stage,code:error.code??'native_error',message:String(error.message)}};
     } finally {
-      if(original.length)await tab.clipboard.write(original);else await tab.clipboard.writeText('');
-    }`,
+      if(backupRead&&writeAttempted){
+        restore.attempted=true;
+        try{if(original.length)await tab.clipboard.write(original);else await tab.clipboard.writeText('');restore.succeeded=true;}
+        catch(error){restore.error={code:error.code??'native_error',message:String(error.message)};}
+      }
+      diagnostics.after=await snapshot();
+    }
+    return {...result,clipboardSafety:{backupRead,writeAttempted,restore,diagnostics}};`,
     { base: f.base, png: [...png()] },
   );
   const data = result.result.data;
+  let evidenceFailure;
+  if (nativeConfig.coverageDir) {
+    try {
+      assert.ok(path.isAbsolute(nativeConfig.coverageDir));
+      const problem = error => error ? { ...(error.stage ? { stage: String(error.stage).slice(0, 64) } : {}),
+        code: String(error.code ?? "native_error").slice(0, 64), message: String(error.message ?? "").slice(0, 512) } : null;
+      const evidence = { runId: result.run.runId, status: result.run.status, error: problem(result.run.error),
+        failed: problem(data.failed), ...data.clipboardSafety,
+        restore: { ...data.clipboardSafety.restore, ...(data.clipboardSafety.restore.error ? { error: problem(data.clipboardSafety.restore.error) } : {}) } };
+      const content = JSON.stringify(evidence, null, 2) + "\n";
+      assert.ok(Buffer.byteLength(content) <= 16 * 1024);
+      mkdirSync(nativeConfig.coverageDir, { recursive: true });
+      const file = path.join(nativeConfig.coverageDir, `native-clipboard-preconditions-${randomUUID()}.json`);
+      writeFileSync(file, content, { flag: "wx", mode: 0o600 });
+      t.diagnostic(`Native clipboard precondition evidence: ${file}`);
+    } catch (cause) { evidenceFailure = cause; }
+  }
   assert.equal(data.failed, undefined, JSON.stringify(data.failed));
+  assert.equal(data.clipboardSafety.restore.error, undefined, JSON.stringify(data.clipboardSafety.restore));
+  if (evidenceFailure) throw evidenceFailure;
   assert.equal(data.checked, true);
   assert.match(data.html, /<strong>native bold<\/strong>/);
   assert.deepEqual(data.aliasSummary, data.summary);

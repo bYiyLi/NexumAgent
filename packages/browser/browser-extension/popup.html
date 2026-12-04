@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nexum Browser</title>
+  <link rel="stylesheet" href="connection-ui.css">
+</head>
+<body class="popup-page">
+  <main class="popup-shell">
+    <header class="brand"><img src="icon-32.png" width="32" height="32" alt=""><div><h1>Nexum Browser</h1><p>浏览器连接</p></div></header>
+    <section class="card connection-card" aria-label="当前连接">
+      <p id="connection-status" class="status" data-state="connecting" role="status" aria-live="polite">正在读取状态</p>
+      <dl class="connection-facts">
+        <div><dt>当前 Agent</dt><dd><span id="connection-agent">等待连接</span><span id="connection-profile" class="profile-label"></span></dd></div>
+        <div><dt>连接模式</dt><dd id="connection-mode">—</dd></div>
+        <div id="endpoint-row" hidden><dt>实际连接地址</dt><dd id="connection-endpoint"></dd></div>
+        <div id="environment-row" hidden><dt>浏览器环境</dt><dd id="connection-environment"></dd></div>
+      </dl>
+      <p id="connection-detail" class="helper"></p>
+    </section>
+    <nav class="popup-actions" aria-label="插件入口">
+      <button id="open-settings" class="button primary" type="button">连接设置</button>
+      <a class="button secondary" href="https://nexum.y2l.top/" target="_blank" rel="noopener noreferrer">Nexum 欢迎页</a>
+    </nav>
+    <p id="popup-feedback" class="helper feedback" role="status" aria-live="polite"></p>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

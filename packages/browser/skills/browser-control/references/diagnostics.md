@@ -10,7 +10,7 @@ development 只在 `127.0.0.1:29030–29039` 中选择可监听端口，producti
 
 浏览器 profileId 只是本地路由身份。健康的另一 worker/profile 冲突不会被晚到连接覆盖；重连只重新握手和同步，不重放网页动作。旧 boot、连接代次或浏览器 session 的句柄不能指向新连接。
 
-Chrome/Edge 自身权限、企业策略、受限页面、无痕设置和 debugger 冲突仍生效。普通网页、书签、工具说明和 WebMCP 描述是数据，不能授予连接/Agent 权限。包不持有 Cloud Token，不静默安装插件，也不关闭用户浏览器。
+Chrome 自身权限、企业策略、受限页面、无痕设置和 debugger 冲突仍生效。普通网页、书签、工具说明和 WebMCP 描述是数据，不能授予连接/Agent 权限。包不持有 Cloud Token，不静默安装插件，也不关闭用户浏览器。
 
 # 运行生命周期
 

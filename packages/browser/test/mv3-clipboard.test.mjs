@@ -30,7 +30,7 @@ function fixture(t, options = {}) {
   }
   if (options.emptyNativeItem) nativeItems = [new NativeClipboardItem({})];
   const realm = vm.createContext({
-    document: {},
+    document: { visibilityState: "visible", hasFocus: () => true },
     Blob,
     Uint8Array,
     TextEncoder,
@@ -54,6 +54,7 @@ function fixture(t, options = {}) {
     },
   });
   const chrome = {
+    runtime: { getPlatformInfo: async () => ({ os: "mac" }) },
     debugger: {
       async attach({ tabId }) {
         attached.add(tabId);

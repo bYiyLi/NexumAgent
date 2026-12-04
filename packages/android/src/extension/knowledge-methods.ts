@@ -28,7 +28,7 @@ export function registerKnowledgeMethods(
   ) => service.session(input.connectionId, access, call);
   register(
     "appCards.load",
-    "读取当前前台 App 的用户 App Card，保留资料来源与摘要。",
+    "按当前前台 App 读取用户覆盖、显式远程来源或官方 App Card，保留来源、版本摘要与不可信资料标记。",
     schema({ connectionId }),
     (input, call) =>
       knowledge.appCard(target(input, "read", call), service.context(call)),

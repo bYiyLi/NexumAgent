@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import type { ExtensionHost } from "@nexum-hub/sdk";
 import { check, identifier, record } from "./protocol.js";
+import type { PluginInstallationBootstrap } from "./installation-bootstrap.js";
 import { assetRevision, profileSource, revisionSource } from "../../browser-extension/asset-revision.mjs";
 
 export interface PluginBuild {
@@ -32,6 +33,7 @@ const pluginRoot = fileURLToPath(
 export async function preparePlugin(
   host: ExtensionHost,
   signal: AbortSignal,
+  bootstrap?: PluginInstallationBootstrap,
 ): Promise<PluginBuild> {
   signal.throwIfAborted();
   const profile = host.context.profile;
@@ -68,6 +70,12 @@ export async function preparePlugin(
     "The matching plugin release metadata is unavailable.",
   );
   const source = path.join(pluginRoot, "dist", profile);
+  const bootstrapName = "nexum-agent-bootstrap.json";
+  const unconfiguredBootstrap = '{"version":1,"kind":"unconfigured"}\n';
+  if (bootstrap) {
+    check(bootstrap.agent.id === host.context.agentId && bootstrap.agent.profile === profile,
+      "PROFILE_MISMATCH", "The private Browser installation belongs to another Agent or profile.");
+  }
   const manifest = JSON.parse(
     await readFile(path.join(source, "manifest.json"), "utf8"),
   ) as { key: string; version: string };
@@ -110,12 +118,24 @@ export async function preparePlugin(
         "PROTOCOL_MISMATCH",
         "The plugin build must contain regular owned files.",
       );
+      if (entry.name === bootstrapName) {
+        check(await readFile(path.join(source, entry.name), "utf8") === unconfiguredBootstrap,
+          "PROTOCOL_MISMATCH", "The public plugin package must contain only the unconfigured installation template.");
+        continue;
+      }
       await copyFile(
         path.join(source, entry.name),
         path.join(temporary, entry.name),
       );
       files.push(entry.name);
     }
+    check(await readFile(path.join(source, bootstrapName), "utf8") === unconfiguredBootstrap,
+      "PROTOCOL_MISMATCH", "The public Browser installation template is missing or invalid.");
+    // Instance credentials never enter the package revision, code-file descriptor
+    // or installation diagnostics. The fixed loader remains a verified code asset.
+    await writeFile(path.join(temporary, bootstrapName),
+      bootstrap ? JSON.stringify(bootstrap) + "\n" : unconfiguredBootstrap,
+      { encoding: "utf8", flag: "wx", mode: 0o600 });
     // The expected revision comes from this package's generated profile,
     // not the browser's stable directory or a dynamically read Worker file.
     // Verify the exact staged generation before publishing it.

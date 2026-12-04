@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <application android:name=".CompanionApplication" android:label="Nexum Link" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -15,6 +16,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".media.MediaConsentActivity" android:exported="false" />
+        <activity android:name=".SmsGatewayActivity" android:exported="false" />
         <service android:name=".media.ProjectionRecordingService" android:exported="false" android:foregroundServiceType="mediaProjection|microphone" />
         <provider android:name=".PairingProvider" android:authorities="com.nexum.mobile.companion.pairing" android:exported="true" android:grantUriPermissions="false" />
         <service android:name=".MobileAccessibilityService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">

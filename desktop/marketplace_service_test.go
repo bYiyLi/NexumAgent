@@ -28,7 +28,7 @@ func TestOpenMarketplaceUsesBuildProfileAndPropagatesErrors(t *testing.T) {
 	}
 	want := "https://nexum.y2l.top/marketplace"
 	if currentProfile == desktopstate.Development {
-		want = "https://nexum-dev.y2l.top/marketplace"
+		want = "https://nexum.dev.y2l.top/marketplace"
 	}
 	if len(opened) != 1 || opened[0] != want {
 		t.Fatalf("opened %v, want only %s", opened, want)

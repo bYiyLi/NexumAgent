@@ -7,7 +7,7 @@ import { browserResultContract } from "../dist/extension/result-contracts.js";
 test("every raw Browser method has result semantics; fixed JSON schemas compile", () => {
   const ajv = new Ajv({ strict: true });
   const contracts = browserRoutes.map(route => [route.path, browserResultContract(route.path)]);
-  assert.equal(contracts.length, 169);
+  assert.equal(new Set(contracts.map(([path]) => path)).size, contracts.length, "each actual route has one result contract");
   for (const [path, result] of contracts) {
     assert.ok(result.description.includes(path));
     if (result.outputSchema) ajv.compile(result.outputSchema);
@@ -16,7 +16,7 @@ test("every raw Browser method has result semantics; fixed JSON schemas compile"
   assert.deepEqual(without, [
     "tabs.selected", "tab.title", "tab.url", "tab.markHandoff", "tab.getJsDialog", "tab.requestUserTakeover",
     "tab.screenshot", "tab.evaluate", "clipboard.read", "ax.get", "ax.write", "tab.semanticSnapshot", "tab.writeObservation", "playwright.elementScreenshot",
-    "playwright.evaluate", "locator.evaluate", "locator.evaluateAll", "webmcp.invokeTool", "cdp.send",
+    "playwright.evaluate", "locator.evaluate", "locator.evaluateAll", "webmcp.invokeTool", "cdp.send", "visual.diff",
   ]);
   const info = ajv.compile(browserResultContract("locator.count").outputSchema);
   assert.ok(info(3));

@@ -52,6 +52,10 @@ class MainActivity : Activity() {
             }
         })
         layout.addView(Button(this).apply {
+            text = "短信网关状态"
+            setOnClickListener { startActivity(Intent(this@MainActivity, SmsGatewayActivity::class.java)) }
+        })
+        layout.addView(Button(this).apply {
             text = "断开全部连接"
             setOnClickListener {
                 try {

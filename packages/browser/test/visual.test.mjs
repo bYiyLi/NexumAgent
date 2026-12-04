@@ -29,6 +29,7 @@ function context(tabId = "1", fields = {}) {
     leaseId: "lease-1",
     runId: "run-1",
     operationId: "operation-1",
+    createdByRun: true,
     target: {
       browserId: "browser",
       bootId: "boot",
@@ -172,7 +173,7 @@ test("host wakeups enforce visual timeouts when worker timers are stalled", asyn
   }
 });
 
-test("AI-touched tabs retain their blue group after the run while user groups and OS focus stay unchanged", async () => {
+test("Run-created tabs retain their blue group after the run while user groups and OS focus stay unchanged", async () => {
   const f = fixture();
   assert.deepEqual(f.calls, []);
   await f.controller.start({ browserSessionId: "session" });
@@ -297,6 +298,7 @@ test("favicon preparation begins while the exact tab group is still being prepar
   try {
     const pending = f.controller.beforeAction(context());
     await groupStarted.promise;
+    await until(() => iconStarted);
     assert.equal(iconStarted, true);
     groupGate.resolve();
     iconGate.resolve([{ result: { ok: true } }]);
@@ -402,7 +404,7 @@ test("a pointer can still appear when its already-started favicon preparation is
   }
 });
 
-test("a later action can recover after native pointer stylesheet insertion fails", async () => {
+test("a later read action retries a failed stylesheet before creating its native marker", async () => {
   const f = fixture();
   let attempts = 0;
   f.chrome.scripting.insertCSS = async (args) => {
@@ -412,8 +414,10 @@ test("a later action can recover after native pointer stylesheet insertion fails
   await f.controller.start({ browserSessionId: "session" });
   try {
     assert.deepEqual(await f.controller.beforeAction(context()), {
-      degraded: false,
+      degraded: true,
     });
+    assert.equal(f.calls.filter(value => value[0] === "execute").length, 0);
+    assert.deepEqual(await f.controller.beforeAction(context()), { degraded: false });
     const move = (moveSequence) =>
       f.controller.beforePointer({
         ...context(),
@@ -421,8 +425,7 @@ test("a later action can recover after native pointer stylesheet insertion fails
         point: { x: 42, y: 64 },
         moveSequence,
       });
-    assert.deepEqual(await move(1), { degraded: true });
-    assert.deepEqual(await move(2), { degraded: false });
+    assert.deepEqual(await move(1), { degraded: false });
     assert.equal(attempts, 2);
     assert.equal(
       f.calls.filter(
@@ -434,6 +437,57 @@ test("a later action can recover after native pointer stylesheet insertion fails
   } finally {
     await f.controller.dispose();
   }
+});
+
+test("cold active, result, and feedback await the same document's fixed overlay stylesheet", async () => {
+  for (const command of ["active", "result", "feedback"]) {
+    const gate = Promise.withResolvers();
+    let styled = false;
+    const f = fixture({ execute: async args => {
+      if (!["cancel", "release", "clear", "isolate"].includes(args.args[0].command))
+        assert.equal(styled, true, "No layer-creating command may run as an unstyled block.");
+      return [{ result: { ok: true } }];
+    } });
+    f.chrome.scripting.insertCSS = async args => {
+      f.calls.push(["insertCSS", args]);
+      assert.deepEqual(args.target, { tabId: 1, documentIds: ["doc-1"] });
+      assert.equal(args.css, visualStyles);
+      await gate.promise;
+      styled = true;
+    };
+    const ctx = context("1", { createdByRun: false });
+    await f.controller.start({ browserSessionId: "session" });
+    try {
+      const pending = command === "result" ? f.controller.markDeliverable(ctx) : f.controller.beforeAction(ctx);
+      await until(() => f.calls.some(value => value[0] === "insertCSS"));
+      if (command === "feedback") await f.controller.feedback(ctx, { phase: "typing" });
+      assert.equal(f.calls.filter(value => value[0] === "execute").length, 0);
+      gate.resolve();
+      assert.deepEqual(await pending, { degraded: false });
+      await until(() => f.calls.some(value => value[0] === "execute" && value[1].args[0].command === command));
+      await f.controller.afterAction(ctx);
+      assert.equal(f.calls.filter(value => value[0] === "insertCSS").length, 1, "The document's style promise is shared.");
+    } finally { gate.resolve(); await f.controller.dispose(); }
+  }
+});
+
+test("cleanup can cancel while stylesheet insertion is pending and cannot create a late active layer", async () => {
+  const gate = Promise.withResolvers(), f = fixture();
+  f.chrome.scripting.insertCSS = async args => { f.calls.push(["insertCSS", args]); await gate.promise; };
+  const ctx = context("1", { createdByRun: false });
+  await f.controller.start({ browserSessionId: "session" });
+  try {
+    const pending = f.controller.beforeAction(ctx);
+    await until(() => f.calls.some(value => value[0] === "insertCSS"));
+    const release = f.controller.releaseTab(ctx);
+    await until(() => f.calls.some(value => value[0] === "execute" && value[1].args[0].command === "cancel"));
+    assert.equal(f.calls.filter(value => value[0] === "insertCSS").length, 1);
+    assert.equal(f.calls.filter(value => value[0] === "execute" && value[1].args[0].command === "active").length, 0);
+    gate.resolve();
+    await release;
+    assert.deepEqual(await pending, { degraded: true });
+    assert.equal(f.calls.filter(value => value[0] === "execute" && value[1].args[0].command === "active").length, 0);
+  } finally { gate.resolve(); await f.controller.dispose(); }
 });
 
 test("a late stylesheet failure cannot evict a replacement document's style", async () => {
@@ -740,7 +794,12 @@ function pageFixture({
       `(${visualPage.toString()})(${JSON.stringify(input)})`,
       sandbox,
     );
-  return { execute, document, root, head, original, calls, frames, sandbox };
+  const advance = (milliseconds) => {
+    tick += milliseconds;
+    const [id, callback] = frames.entries().next().value ?? [];
+    if (callback) { frames.delete(id); callback(tick); }
+  };
+  return { execute, document, root, head, original, calls, frames, sandbox, advance };
 }
 
 test("finished visual identities expire without reviving a delayed old move", async () => {
@@ -859,6 +918,7 @@ test("a visible native page whose paint callbacks stop settles its actual move P
   assert.deepEqual(JSON.parse(JSON.stringify(result)), {
     ok: false,
     reason: "VISUAL_TIMEOUT",
+    position: { x: 32, y: 72 },
   });
   assert.equal(f.frames.size, 0);
   const layer = f.root.children[0],
@@ -1133,4 +1193,198 @@ test("explicit layout of an unmarked tab is restored without fabricating a visua
   await restored.controller.beforeAction(context("2"));
   assert.equal(restored.tabs.get(2).groupId,-1);
   await restored.controller.dispose();
+});
+
+
+test("existing user tabs keep their layout and activity even when visual context requests following", async () => {
+  const f = fixture();
+  await f.controller.start({ browserSessionId: "session" });
+  await f.controller.beforeAction(context("1", { createdByRun: false, followSessionTab: true }));
+  await f.controller.trackTab(context("2", { createdByRun: false }));
+  assert.equal(f.tabs.get(1).groupId, -1);
+  assert.equal(f.tabs.get(2).groupId, -1);
+  assert.equal(f.tabs.get(1).active, false);
+  assert.equal(f.calls.filter(([name]) => name === "tabs.group" || name === "tabs.update").length, 0);
+  await f.controller.dispose();
+});
+
+test("each document keeps its own rendered position across runs and worker recovery", async () => {
+  const a = pageFixture({ visibility: "hidden" });
+  const b = pageFixture({ visibility: "hidden" });
+  const deadline = Date.now() + 5000;
+  await a.execute({ token: "a-old", operationId: "a-op", command: "move", deadline,
+    point: { x: 310, y: 140 }, moveSequence: 1 });
+  await b.execute({ token: "b-old", operationId: "b-op", command: "move", deadline,
+    point: { x: 90, y: 270 }, moveSequence: 1 });
+  await a.execute({ token: "a-old", command: "release", retain: true });
+  await b.execute({ token: "b-old", command: "release", retain: true });
+  await a.execute({ token: "a-old", command: "restore", recover: true, deadline });
+  await a.execute({ token: "a-next", operationId: "a-next-op", command: "active", deadline });
+  await b.execute({ token: "b-next", operationId: "b-next-op", command: "active", deadline });
+  assert.equal(a.root.children[0].style.transform, "translate3d(310px,140px,0)");
+  assert.equal(b.root.children[0].style.transform, "translate3d(90px,270px,0)");
+  const newDocument = pageFixture({ visibility: "hidden" });
+  await newDocument.execute({ token: "a-next", command: "active", deadline });
+  assert.equal(newDocument.root.children[0].style.transform, "translate3d(32px,72px,0)");
+});
+
+test("independent animation outlives setup, follows the shared curve and cancels at its last rendered point", async () => {
+  const f = pageFixture({ reduced: false, pausedFrames: true });
+  const base = { token: "run", operationId: "input", deadline: Date.now() + 250,
+    animationDeadline: Date.now() + 3000 };
+  const started = await f.execute({ ...base, command: "move", point: { x: 900, y: 400 },
+    moveSequence: 1, waitForArrival: false, phase: "typing" });
+  assert.equal(started.started, true);
+  f.advance(260);
+  const layer = f.root.children[0];
+  const midway = layer.style.transform;
+  assert.notEqual(midway, "translate3d(32px,72px,0)");
+  assert.notEqual(midway, "translate3d(900px,400px,0)");
+  assert.equal(layer.attributes["data-nexum-visual-state"], "moving");
+  await f.execute({ ...base, command: "cancel" });
+  assert.equal(f.frames.size, 0);
+  f.advance(500);
+  assert.equal(layer.style.transform, midway);
+  await f.execute({ ...base, command: "release", retain: true });
+  await f.execute({ token: "next", command: "active", deadline: Date.now() + 1000 });
+  assert.equal(layer.style.transform, midway);
+});
+
+test("receipt feedback remains ordered, carries no text and its timeline stays bounded", async () => {
+  const f = pageFixture({ visibility: "hidden" });
+  const base = { token: "run", operationId: "click", deadline: Date.now() + 5000 };
+  await f.execute({ ...base, command: "move", point: { x: 180, y: 140 }, moveSequence: 1 });
+  for (const phase of ["pressing", "released", "click-confirmed", "effect-confirmed"])
+    await f.execute({ ...base, command: "feedback", phase });
+  assert.equal(f.root.children[0].attributes["data-nexum-visual-state"], "effect-confirmed");
+  await f.execute({ ...base, operationId: "old", command: "feedback", phase: "pressing" });
+  assert.equal(f.root.children[0].attributes["data-nexum-visual-state"], "effect-confirmed");
+  for (let index = 0; index < 100; index++)
+    await f.execute({ ...base, command: "feedback", phase: "typing" });
+  const history = vm.runInContext('globalThis[Symbol.for("nexum.browser.visual.v1")].current.timeline', f.sandbox);
+  assert.equal(history.length, 64);
+  assert.deepEqual(Object.keys(history[0]), ["phase", "x", "y", "at"]);
+});
+
+
+test("delayed move setup cannot overwrite fast native receipt feedback", async () => {
+  const css = Promise.withResolvers();
+  const rendered = pageFixture({ visibility: "hidden" });
+  const f = fixture({ execute: async (args) => [{ result: await rendered.execute(args.args[0]) }] });
+  f.chrome.scripting.insertCSS = async () => await css.promise;
+  const ctx = context("1", { createdByRun: false });
+  await f.controller.start({ browserSessionId: "session" });
+  await f.controller.beforeAction(ctx);
+  await f.controller.beforePointer({ ...ctx, point: { x: 240, y: 180 }, moveSequence: 1,
+    phase: "moving", wait: false, visualPrepared: true });
+  await f.controller.feedback(ctx, { phase: "click-confirmed" });
+  await delay(10);
+  assert.equal(f.calls.filter(([name, args]) => name === "execute" && args.args[0].command === "feedback").length, 0);
+  css.resolve();
+  await until(() => rendered.root.children[0]?.attributes["data-nexum-visual-state"] === "click-confirmed");
+  assert.equal(rendered.root.children[0].style.transform, "translate3d(240px,180px,0)");
+  const phases = vm.runInContext('globalThis[Symbol.for("nexum.browser.visual.v1")].current.timeline.map(item=>item.phase)', rendered.sandbox);
+  assert.deepEqual([...phases], ["moving", "arrived", "click-confirmed"]);
+  await f.controller.releaseTab(ctx);
+  await f.controller.dispose();
+});
+
+test("ordinary movement reaches aiming state after arrival", async () => {
+  const f = pageFixture({ visibility: "hidden" });
+  await f.execute({ token: "run", operationId: "move", command: "move", deadline: Date.now() + 1000,
+    point: { x: 240, y: 180 }, moveSequence: 1, phase: "moving" });
+  assert.equal(f.root.children[0].attributes["data-nexum-visual-state"], "aiming");
+});
+
+
+test("inactive tab visual moves do not animate when focus emulation reports a visible document", async () => {
+  const rendered = pageFixture({ reduced: false, pausedFrames: true, visibility: "visible" });
+  const f = fixture({ execute: async (args) => [{ result: await rendered.execute(args.args[0]) }] });
+  const ctx = context("1", { createdByRun: false });
+  await f.controller.start({ browserSessionId: "session" });
+  await f.controller.beforeAction(ctx);
+  await f.controller.beforePointer({ ...ctx, point: { x: 380, y: 280 }, moveSequence: 1,
+    phase: "moving", wait: false, visualPrepared: true });
+  await until(() => rendered.root.children[0]?.style.transform === "translate3d(380px,280px,0)");
+  assert.equal(rendered.frames.size, 0);
+  await f.controller.releaseTab(ctx);
+  await f.controller.dispose();
+});
+
+test("same-document restore and worker recovery retain the last operation timeline", async () => {
+  const f = pageFixture({ visibility: "hidden" });
+  const ctx = { token: "run", operationId: "move", deadline: Date.now() + 5000 };
+  await f.execute({ ...ctx, command: "move", point: { x: 190, y: 220 }, moveSequence: 1 });
+  await f.execute({ ...ctx, command: "release", retain: true });
+  const history = () => JSON.stringify(vm.runInContext('globalThis[Symbol.for("nexum.browser.visual.v1")].pinned.timeline', f.sandbox));
+  const before = history();
+  assert.match(before, /moving/);
+  await f.execute({ ...ctx, command: "restore" });
+  assert.equal(history(), before);
+  await f.execute({ ...ctx, command: "restore", recover: true });
+  assert.equal(history(), before);
+  assert.equal(f.root.children[0].style.transform, "translate3d(190px,220px,0)");
+});
+
+
+test("a fast native keyboard action joins its visual arrival once before Run cleanup", async () => {
+  const rendered = pageFixture({ reduced: false });
+  const f = fixture({ execute: async (args) => [{ result: await rendered.execute(args.args[0]) }] });
+  f.tabs.get(1).active = true;
+  const ctx = context("1", { createdByRun: false });
+  await f.controller.start({ browserSessionId: "session" });
+  await f.controller.beforeAction(ctx);
+  await f.controller.beforePointer({ ...ctx, point: { x: 530, y: 280 }, moveSequence: 1,
+    phase: "typing", wait: false, visualPrepared: true });
+  // Native input can already have returned while the independent visual moves.
+  const status = await f.controller.afterAction(ctx);
+  assert.deepEqual(status, { degraded: false });
+  assert.equal(rendered.root.children[0].style.transform, "translate3d(530px,280px,0)");
+  assert.equal(rendered.root.children[0].attributes["data-nexum-visual-state"], "typing");
+  await f.controller.releaseTab(ctx);
+  assert.equal(rendered.root.children[0].style.transform, "translate3d(530px,280px,0)");
+  await f.controller.dispose();
+});
+
+test("cancelling the final visual join retains partial position and cancels paused frames", async () => {
+  const rendered = pageFixture({ reduced: false, pausedFrames: true });
+  const f = fixture({ execute: async (args) => [{ result: await rendered.execute(args.args[0]) }] });
+  f.tabs.get(1).active = true;
+  const stop = new AbortController();
+  const ctx = context("1", { createdByRun: false, signal: stop.signal });
+  await f.controller.start({ browserSessionId: "session" });
+  await f.controller.beforeAction(ctx);
+  await f.controller.beforePointer({ ...ctx, point: { x: 850, y: 460 }, moveSequence: 1,
+    phase: "typing", wait: false, visualPrepared: true });
+  await until(() => rendered.frames.size > 0);
+  rendered.advance(100);
+  const partial = rendered.root.children[0].style.transform;
+  const joining = f.controller.afterAction(ctx);
+  stop.abort(new Error("cancel owned keyboard visualization"));
+  assert.deepEqual(await joining, { degraded: true });
+  await until(() => rendered.frames.size === 0);
+  rendered.advance(500);
+  assert.equal(rendered.root.children[0].style.transform, partial);
+  assert.notEqual(partial, "translate3d(850px,460px,0)");
+  await f.controller.releaseTab(ctx);
+  await f.controller.dispose();
+});
+
+
+test("marker preparation for a later read preserves the last actual movement timeline", async () => {
+  const f = pageFixture({ visibility: "hidden" });
+  const ctx = { token: "run", deadline: Date.now() + 5000 };
+  await f.execute({ ...ctx, operationId: "old-move", command: "move", point: { x: 140, y: 150 }, moveSequence: 1 });
+  await f.execute({ ...ctx, operationId: "old-move", command: "release", retain: true });
+  const next = { token: "next-run", deadline: Date.now() + 5000 };
+  await f.execute({ ...next, operationId: "move", command: "active" });
+  await f.execute({ ...next, operationId: "move", command: "move", point: { x: 190, y: 220 }, moveSequence: 1 });
+  await f.execute({ ...next, operationId: "read-back", command: "active" });
+  await f.execute({ ...next, operationId: "read-back", command: "release", retain: true });
+  const state = vm.runInContext('globalThis[Symbol.for("nexum.browser.visual.v1")].pinned', f.sandbox);
+  assert.equal(state.x, 190);
+  assert.equal(state.y, 220);
+  assert.equal(state.timeline[0].phase, "moving");
+  assert.equal(state.timeline[0].x, 140);
+  assert.equal(state.timeline[0].y, 150);
 });

@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { nativeFixture, select } from "./helpers/native.mjs";
+import { nativeFixture, select, nativeConfig } from "./helpers/native.mjs";
 
 test(
   "native public YouTube transcript exports match the actual rendered cues through both SDK entry points",
   { timeout: 240000 },
   async (t) => {
-    const source = process.env.NEXUM_BROWSER_PUBLIC_YOUTUBE_URL,
-      expected = process.env.NEXUM_BROWSER_PUBLIC_YOUTUBE_TEXT;
+    const source = nativeConfig.publicFixtures?.youtube?.url,
+      expected = nativeConfig.publicFixtures?.youtube?.expected;
     assert.ok(
       source && expected,
       "Select an anonymous public YouTube fixture and an independently specified expected transcript term.",

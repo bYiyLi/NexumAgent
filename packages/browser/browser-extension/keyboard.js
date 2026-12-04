@@ -35,16 +35,31 @@ const named = {
   PrintScreen: ["PrintScreen", 44],
 };
 const modifierBits = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
-const isMac = () =>
-  /mac/i.test(
-    globalThis.navigator?.userAgentData?.platform ??
-      globalThis.navigator?.platform ??
-      "",
-  );
-export function keyDescription(input) {
+const platformOs = new Set(["mac", "win", "android", "cros", "linux", "openbsd"]);
+const nativePlatforms = new WeakMap();
+const platformUnavailable = () => new BrowserActionError("CAPABILITY_NOT_ALLOWED",
+  "The browser's native platform is unavailable; use explicit Control or Meta.", { reason: "native_platform_unavailable" });
+// The runtime belongs to this browser Worker, independent of page fingerprints
+// and of the Agent machine on the other end of the connection.
+export function nativePlatformOS(runtime) {
+  if (!runtime || !["object", "function"].includes(typeof runtime)) return Promise.reject(platformUnavailable());
+  if (!nativePlatforms.has(runtime)) {
+    const pending = Promise.resolve().then(() => {
+      if (typeof runtime.getPlatformInfo !== "function") throw platformUnavailable();
+      return runtime.getPlatformInfo();
+    }).then(info => {
+      if (!platformOs.has(info?.os)) throw platformUnavailable();
+      return info.os;
+    }).catch(() => { throw platformUnavailable(); });
+    nativePlatforms.set(runtime, pending);
+  }
+  return nativePlatforms.get(runtime);
+}
+export function keyDescription(input, os) {
   text(input, 128);
+  if (input === "ControlOrMeta" && !platformOs.has(os)) throw platformUnavailable();
   const value =
-    input === "ControlOrMeta" ? (isMac() ? "Meta" : "Control") : input;
+    input === "ControlOrMeta" ? (os === "mac" ? "Meta" : "Control") : input;
   const entry = named[value];
   if (entry)
     return {
@@ -87,16 +102,24 @@ export function heldModifiers(ctx) {
     if (!entry.source.sessionId) mask |= modifierBits[entry.params.key] ?? 0;
   return mask;
 }
+export async function resolveKeys(ctx, inputs) {
+  // Validate every explicit key before querying metadata or sending any input.
+  for (const input of inputs) if (input !== "ControlOrMeta") keyDescription(input);
+  const os = inputs.includes("ControlOrMeta") ? await ctx.router.nativePlatform(ctx) : undefined;
+  return inputs.map(input => keyDescription(input, os));
+}
 export async function keyDown(ctx, input, commands) {
-  const key = keyDescription(input),
+  const key = (await resolveKeys(ctx, [input]))[0],
     modifier = modifierBits[key.key] ?? 0;
   const held = ctx.router.heldKey(ctx, key);
   const modifiers = heldModifiers(ctx) | modifier;
   // Headless macOS has no AppKit accelerator dispatch; ask Chromium's native editor to
   // perform the same Cmd+A operation on the currently focused editable element.
+  const os = commands === undefined && key.key.toLowerCase() === "a" && modifiers === 4
+    ? await ctx.router.nativePlatform(ctx, true) : undefined;
   const editCommands =
     commands ??
-    (isMac() && key.key.toLowerCase() === "a" && modifiers === 4
+    (os === "mac" && key.key.toLowerCase() === "a" && modifiers === 4
       ? ["SelectAll"]
       : undefined);
   await ctx.router.send(ctx, "Input.dispatchKeyEvent", {
@@ -116,7 +139,7 @@ export async function keyDown(ctx, input, commands) {
   return { key, owned: !held };
 }
 export async function keyUp(ctx, input) {
-  const key = keyDescription(input);
+  const key = (await resolveKeys(ctx, [input]))[0];
   await ctx.router.send(ctx, "Input.dispatchKeyEvent", {
     type: "keyUp",
     ...key,
@@ -129,18 +152,17 @@ export async function pressKeys(ctx, inputs, duration = 0, commands) {
   );
   requireValue(Number.isFinite(duration) && duration >= 0 && duration <= 30);
   // Validate the entire chord before the first native key is pressed.
-  inputs.forEach(keyDescription);
+  const keys = await resolveKeys(ctx, inputs);
   const acquired = [];
   let failure;
   try {
-    for (const [index, input] of inputs.entries()) {
-      const key = keyDescription(input),
-        previous = ctx.router.heldKey(ctx, key);
+    for (const [index, key] of keys.entries()) {
+      const previous = ctx.router.heldKey(ctx, key);
       // Keep the intent even if dispatch rejects after the browser accepted keyDown.
       if (!previous) acquired.push(key);
       await keyDown(
         ctx,
-        input,
+        key.key,
         index === inputs.length - 1 ? commands : undefined,
       );
     }

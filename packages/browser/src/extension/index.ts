@@ -23,8 +23,12 @@ import {
   type BrowserPeer,
   type BrowserConnectionDiagnostic,
   type BrowserVisualDiagnostic,
+  type BrowserInteractionDiagnostic,
 } from "./service.js";
 import { BrowserRuntime } from "./scope.js";
+import { RemoteAccess } from "./remote-access.js";
+import { InstallationBootstrapStore, type PluginInstallationBootstrap } from "./installation-bootstrap.js";
+import { browserRemoteAddresses } from "./network-addresses.js";
 import { collectTabContent } from "./batch.js";
 import { preparePlugin, type PluginBuild } from "./assets.js";
 import { materializeDownload, prepareFiles } from "./files.js";
@@ -73,14 +77,55 @@ class BrowserInstallation implements ManagedResource {
     if (this.#flow) return this.#flow;
     const combined = AbortSignal.any([signal, this.#stop.signal]);
     const task = (async () => {
-      this.build = await preparePlugin(host, combined);
-      combined.throwIfAborted();
       const paths = host.context.paths;
       check(
         record(paths) && typeof paths.work === "string",
         "INVALID_ARGUMENT",
         "The Agent work directory is missing.",
       );
+      const profile = host.context.profile;
+      check(profile === "production" || profile === "development", "PROFILE_MISMATCH",
+        "Browser needs an explicit supported Agent profile.");
+      check(identifier(host.context.agentId), "INVALID_ARGUMENT", "Browser needs the actual Agent identity from its Host.");
+      const installation = new InstallationBootstrapStore(paths.work, host.context.agentId, profile);
+      await installation.load((target) => host.authorize(target), combined);
+      if (!installation.metadata()) {
+        // Preserve an explicitly enabled existing remote/proxy endpoint on the
+        // first private-package migration. Never turn old localhost test setup
+        // into an advertised address, or write the old per-Profile registry.
+        const legacy = new RemoteAccess(paths.work, host.context.agentId, profile);
+        await legacy.load((target) => host.authorize(target), combined);
+        const previous = legacy.configuration;
+        if (!legacy.unavailable && previous.enabled && previous.publicUrl) {
+          let endpoints: string[] = [];
+          try {
+            endpoints = (await browserRemoteAddresses({ port: previous.port,
+              configuredPublicUrls: [previous.publicUrl] })).endpoints;
+          } catch (cause) {
+            if ((cause as { code?: string }).code !== "INVALID_ARGUMENT") throw cause;
+          }
+          if (endpoints.length) {
+            await installation.prepare({ endpoints, portCount: previous.portCount }, (target) => host.authorize(target), combined);
+            await installation.configure({ enabled: true, endpoints, port: previous.port, portCount: previous.portCount },
+              (target) => host.authorize(target), combined);
+          }
+        }
+      }
+      const addresses = await browserRemoteAddresses({ port: installation.configuration.port });
+      if (addresses.endpoints.length) {
+        await installation.prepare({ endpoints: addresses.endpoints, portCount: installation.configuration.portCount },
+          (target) => host.authorize(target), combined);
+      }
+      const privateBootstrap = (): PluginInstallationBootstrap | undefined => {
+        const value = installation.privateBootstrap();
+        if (value && !value.revoked && installation.configuration.endpointMode === "automatic" && !addresses.endpoints.length) {
+          return { version: 1, kind: "agent-installation-unavailable", agent: { ...value.agent },
+            revision: value.revision, code: "INSTALLATION_ADDRESS_UNAVAILABLE" };
+        }
+        return value;
+      };
+      this.build = await preparePlugin(host, combined, privateBootstrap());
+      combined.throwIfAborted();
       const manifest = JSON.parse(
         await readFile(
           new URL(
@@ -105,9 +150,20 @@ class BrowserInstallation implements ManagedResource {
       );
       this.routes = manifest as unknown as Route[];
       combined.throwIfAborted();
+      const remote = new RemoteAccess(paths.work, host.context.agentId, this.build.profile, installation);
+      await remote.load((target) => host.authorize(target), combined);
       this.service = new BrowserService({
         ...this.build,
+        agentId: host.context.agentId,
+        remote,
+        installation,
+        remoteHosts: addresses.hosts,
+        refreshInstallation: async (authorize, refreshSignal) => {
+          this.build = await preparePlugin({ ...host, authorize }, refreshSignal, privateBootstrap());
+        },
         work: paths.work,
+        authorizeRemoteListen: (address, port) => host.authorize({ type: "connection",
+          value: `${address.includes(":") ? `[${address}]` : address}:${port}`, access: "listen" }),
         authorizePort: (port) =>
           host.authorize({
             type: "connection",
@@ -142,6 +198,17 @@ class BrowserInstallation implements ManagedResource {
           });
         } catch {
           // A diagnostic write cannot prevent actual channel/resource cleanup.
+        }
+      });
+      this.service.on("interaction-diagnostic", (entry: BrowserInteractionDiagnostic) => {
+        try {
+          host.log({
+            level: entry.outcome === "confirmed" ? "info" : "warn",
+            message: "browser.interaction",
+            data: { ...entry },
+          });
+        } catch {
+          // An unavailable log cannot change input delivery or resource cleanup.
         }
       });
       this.runtime = new BrowserRuntime(this.service);
@@ -187,6 +254,8 @@ const artifactMethods = new Set([
   "dom.downloadMedia",
   "locator.downloadMedia",
 ]);
+const diagnosticArtifacts = new Set(["network.har.stop", "diagnostics.trace.stop"]);
+const diagnosticArtifactResults = new Set(["visual.recording.stop"]);
 const networkArtifacts = new Set([
   "pageAssets.download",
   "pageAssets.bundle",
@@ -210,6 +279,12 @@ function authorizeUrl(call: Invocation, value: unknown): void {
 }
 const fileInputs = new Set(["tab.setFiles", "fileChoosers.setFiles"]);
 const localRoutes = new Set([
+  "remote.status",
+  "remote.configure",
+  "remote.credentials.register",
+  "remote.credentials.list",
+  "remote.credentials.revoke",
+  "remote.installation.reset",
   "browsers.list",
   "browsers.get",
   "browsers.getDefault",
@@ -292,6 +367,34 @@ async function local(
   service: BrowserService,
   runtime: BrowserRuntime,
 ): Promise<unknown> {
+  if (pathName.startsWith("remote.")) {
+    const write = !["remote.status", "remote.credentials.list"].includes(pathName);
+    call.authorize({ type: "connection", value: "browser.remote", access: write ? "write" : "read" });
+    const access = service.options.remote;
+    check(access, "REMOTE_CONFIGURATION_UNAVAILABLE", "Remote Browser management is unavailable.");
+    const installation = service.options.installation;
+    const authorizeRemote: Invocation["authorize"] = (target) => {
+      const parent = installation && path.dirname(installation.filename);
+      const material = installation && target.type === "path" &&
+        (target.value === installation.filename || target.value === parent || target.value === path.join(parent!, "extension") ||
+          path.dirname(target.value) === parent && /^\.installation-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/.test(path.basename(target.value)));
+      if (material && (target.access === "read" || target.access === "write")) {
+        // This is the Browser method's own private material, never a grant to
+        // the caller's filesystem. Native checks the exact origin, method,
+        // Run authority and material path before accepting this scoped target.
+        call.authorize({ ...target, access: `${target.access}-browser-installation` });
+      } else call.authorize(target);
+    };
+    call.authorize({ type: "path", value: access.filename, access: "read" });
+    if (installation && pathName !== "remote.credentials.register")
+      authorizeRemote({ type: "path", value: installation.filename, access: "read" });
+    if (pathName === "remote.status") return service.remoteStatus();
+    if (pathName === "remote.credentials.list") return service.listRemoteCredentials();
+    if (pathName === "remote.configure") return service.configureRemote(input, authorizeRemote, call.signal);
+    if (pathName === "remote.credentials.register") return service.registerRemoteCredential(input, authorizeRemote, call.signal);
+    if (pathName === "remote.credentials.revoke") return service.revokeRemoteCredential(input.id, authorizeRemote, call.signal);
+    if (pathName === "remote.installation.reset") return service.resetRemoteInstallation(authorizeRemote, call.signal);
+  }
   if (pathName === "browsers.list") {
     service.requireCurrentAssets();
     const allowed = [];
@@ -461,10 +564,10 @@ const createExtension: ExtensionFactory = async (host) => {
         permissions:
           [
                 "connection",
-                ...(pathName === "downloads.path" ||
+                ...(pathName.startsWith("remote.") || pathName === "downloads.path" ||
                 pathName === "tab.saveDownload" ||
                 fileInputs.has(pathName) ||
-                networkArtifacts.has(pathName)
+                networkArtifacts.has(pathName) || diagnosticArtifacts.has(pathName) || diagnosticArtifactResults.has(pathName)
                   ? ["path"]
                   : []),
                 ...(networkArtifacts.has(pathName) ||
@@ -796,6 +899,11 @@ const createExtension: ExtensionFactory = async (host) => {
             implemented!.mutating,
           );
           noteResult(service, target, value, pathName);
+          if (diagnosticArtifacts.has(pathName)) return materializeArtifact(value, call, paths.work);
+          if (diagnosticArtifactResults.has(pathName)) {
+            check(record(value) && record(value.artifact), "PROTOCOL_MISMATCH", "The native diagnostic result is missing its actual artifact.");
+            return { ...value, artifact: await materializeArtifact(value.artifact, call, paths.work) };
+          }
           if (
             (pathName === "dev.logs" || pathName === "tab.devLogs") &&
             record(input.options) &&
@@ -897,6 +1005,7 @@ const createExtension: ExtensionFactory = async (host) => {
               Array.isArray(value.warnings) && typeof value.title === "string" && typeof value.url === "string" &&
               (input.screenshot === true ? value.screenshot instanceof Uint8Array : value.screenshot === undefined),
               "PROTOCOL_MISMATCH", "The semantic observation is missing its actual page data or requested screenshot.");
+            check(input.annotate !== true || Array.isArray(value.annotations), "PROTOCOL_MISMATCH", "The annotated observation is missing its Ref legend.");
             if (pathName === "tab.semanticSnapshot") return value;
             const state = formatSemanticObservation(value as unknown as SemanticPageObservation);
             if (value.screenshot instanceof Uint8Array)

@@ -272,6 +272,15 @@ export type PageWaitForURLOptions = {
 
 export type LocatorCheckOptions = {
   timeoutMs?: number;
+  expect?: WaitCondition | Extract<ElementPostcondition, { kind: "checked" }>;
+};
+export type LocatorFillOptions = {
+  timeoutMs?: number;
+  expect?: WaitCondition | Extract<ElementPostcondition, { kind: "value" }>;
+};
+export type LocatorSelectOptionOptions = {
+  timeoutMs?: number;
+  expect?: WaitCondition | Extract<ElementPostcondition, { kind: "selected" }>;
 };
 
 export type LocatorClickOptions = {
@@ -456,6 +465,21 @@ export interface PageSnapshot {
   truncated: boolean;
   artifact?: BrowserArtifact;
 }
+export interface ObservationFilterOptions {
+  interactiveOnly?: boolean;
+  compact?: boolean;
+  /** Maximum retained tree depth, from 0 through 64. */
+  maxDepth?: number;
+  /** Maximum UTF-8 JSON metadata bytes; image bytes use the existing output budget. */
+  maxBytes?: number;
+  /** One CSS scope in the current document, without crossing frame boundaries. */
+  scope?: string;
+}
+export interface TabSnapshotOptions extends ObservationFilterOptions {
+  root?: ElementRef;
+  frame?: string;
+}
+export type FrameSnapshotOptions = ObservationFilterOptions;
 export interface ActionResult {
   ok: true;
   operationId: string;
@@ -478,6 +502,11 @@ export type WaitCondition = (
   | { kind: "navigation"; url?: string; waitUntil?: WaitUntil }
   | { kind: "state"; state: LoadState }
 ) & { timeoutMs?: number; pollingMs?: number };
+export type ElementPostcondition =
+  | { kind: "value"; value: string }
+  | { kind: "checked"; checked: boolean }
+  | { kind: "selected"; values: string[] };
+export type ActionExpectation = WaitCondition | ElementPostcondition;
 export interface WaitResult {
   matched: true;
   snapshot: PageSnapshot;
@@ -490,9 +519,20 @@ export interface PageObservation {
   accessibility: string;
   mode: "full" | "diff";
 }
+/** Bounds in CSS pixels in the document identified by framePath (or the main document). */
+export interface SemanticBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export type SemanticRefUnavailableReason =
+  | "native_identity_unavailable"
+  | "node_unavailable"
+  | "reference_budget_exhausted";
 /** A compact preorder projection of the current native DOM and AX observations.
  * depth represents retained ancestor context, not a direct-child CSS path.
- * No native reference survives the capture or another Run. */
+ * Ref is an opaque, current-Run identity and is emitted only for actionable nodes. */
 export interface SemanticDomNode {
   depth: number;
   tag: string;
@@ -501,6 +541,16 @@ export interface SemanticDomNode {
   text?: string;
   attributes?: Readonly<Record<string, string>>;
   states?: Readonly<Record<string, string | boolean | number>>;
+  /** Positive signal that this node is a supported interaction candidate; disabled state remains separate. */
+  actionable?: boolean;
+  /** Ref from the existing page resolver; valid only for this document version and Run lease. */
+  ref?: ElementRef;
+  /** Current document CSS-pixel bounds, when native layout exposes a non-empty rectangle. */
+  bounds?: SemanticBounds;
+  /** CSS selectors from the main document through each owning iframe. */
+  framePath?: readonly string[];
+  /** Why an actionable node could not be bound to a Ref. */
+  refUnavailable?: SemanticRefUnavailableReason;
   frameSelector?: string;
   /** Boundary marker for an observed closed shadow root, not an open-root locator restriction. */
   locatorSupported?: false;
@@ -516,8 +566,30 @@ export interface SemanticPageObservation {
   nodes: readonly SemanticDomNode[];
   dialog?: { type: Dialog["type"]; message: string };
   screenshot?: Uint8Array;
+  screenshotMimeType?: "image/jpeg";
+  truncated?: boolean;
+  mode?: "full" | "diff";
+  diff?: {
+    added: readonly SemanticDomNode[];
+    removed: readonly SemanticDomNode[];
+    changed: readonly { before: SemanticDomNode; after: SemanticDomNode }[];
+  };
+  annotations?: readonly SemanticAnnotation[];
 }
-export interface SemanticObservationOptions { screenshot?: boolean; }
+export interface SemanticAnnotation {
+  label: string;
+  ref: ElementRef;
+  role?: string;
+  name?: string;
+  /** CSS-pixel rectangle in the captured top-level viewport. */
+  bounds: SemanticBounds;
+  framePath?: readonly string[];
+}
+export interface SemanticObservationOptions extends ObservationFilterOptions {
+  screenshot?: boolean;
+  annotate?: boolean;
+  diff?: boolean;
+}
 export interface NavigationOptions {
   waitUntil?: WaitUntil;
   timeoutMs?: number;
@@ -553,6 +625,326 @@ export interface BrowserArtifact {
   mimeType: string;
   size: number;
   sha256: string;
+}
+
+export interface NetworkRequestSummary {
+  id: string;
+  url: string;
+  urlRedacted: boolean;
+  method: string;
+  resourceType: string;
+  state: "pending" | "complete" | "failed" | "redirect";
+  startedAt: number;
+  status?: number;
+  mimeType?: string;
+  encodedDataLength?: number;
+  error?: string;
+}
+export interface NetworkBody {
+  mimeType: string;
+  size?: number;
+  text?: string;
+  truncated?: boolean;
+  redacted?: boolean;
+  unavailableReason?: "binary" | "not_finished" | "not_available" | "budget_exhausted";
+}
+export interface NetworkRequest extends NetworkRequestSummary {
+  requestHeaders: Record<string, string>;
+  responseHeaders?: Record<string, string>;
+  requestBody?: NetworkBody;
+  responseBody?: NetworkBody;
+}
+export interface NetworkRequestsOptions {
+  cursor?: string;
+  limit?: number;
+  url?: string;
+  method?: string;
+  resourceType?: string;
+}
+export interface NetworkRequests {
+  requests: NetworkRequestSummary[];
+  truncated: boolean;
+  nextCursor?: string;
+}
+export interface NetworkRouteMatcher {
+  urlPattern: string;
+  method?: string;
+  resourceType?: string;
+}
+export type NetworkRouteAction =
+  | { type: "abort"; reason?: "Failed" | "Aborted" | "TimedOut" | "AccessDenied" | "BlockedByClient" }
+  | { type: "fulfill"; status: number; headers?: Record<string, string>; body?: string };
+export interface TabNetworkAPI {
+  /** Starts collection when first called; only requests observed by this Run are available. */
+  requests(options?: NetworkRequestsOptions): Promise<NetworkRequests>;
+  request(id: string, options?: { requestBody?: boolean; responseBody?: boolean; maxBytes?: number }): Promise<NetworkRequest>;
+  route(matcher: NetworkRouteMatcher, action: NetworkRouteAction): Promise<{ id: string }>;
+  unroute(id: string): Promise<{ removed: boolean }>;
+  har: {
+    start(options?: { maxEntries?: number; maxBytes?: number; maxDurationMs?: number }): Promise<{ id: string }>;
+    stop(): Promise<BrowserArtifact>;
+  };
+}
+
+export interface StorageReadOptions {
+  origin?: string;
+  cursor?: string;
+  limit?: number;
+  maxBytes?: number;
+}
+export interface StorageEntry {
+  key: string;
+  value: string | null;
+  keyRedacted?: boolean;
+  valueRedacted?: boolean;
+  valueUnavailable?: "byte_budget";
+}
+export interface StorageItems<T> {
+  origin: string;
+  area: "local" | "session";
+  items: T[];
+  truncated: boolean;
+  nextCursor?: string;
+}
+export interface StorageValue extends StorageEntry {
+  origin: string;
+  area: "local" | "session";
+  found: boolean;
+  truncated: boolean;
+}
+export interface StorageAreaAPI {
+  keys(options?: StorageReadOptions): Promise<StorageItems<string>>;
+  entries(options?: StorageReadOptions): Promise<StorageItems<StorageEntry>>;
+  get(key: string, options?: Pick<StorageReadOptions, "origin" | "maxBytes">): Promise<StorageValue>;
+}
+export interface CookieMetadata {
+  name: string;
+  domain: string;
+  path: string;
+  secure: boolean;
+  httpOnly: boolean;
+  sameSite?: "Strict" | "Lax" | "None";
+  expires?: number;
+  session?: boolean;
+  size?: number;
+  priority?: "Low" | "Medium" | "High";
+  partitionKey?: { topLevelSite: string; hasCrossSiteAncestor: boolean };
+  partitionKeyOpaque?: boolean;
+}
+export interface CookieMetadataItems {
+  origin: string;
+  items: CookieMetadata[];
+  truncated: boolean;
+  nextCursor?: string;
+}
+export interface BrowserCookiesAPI {
+  /** Only metadata for cookies applicable to this authorized Tab's current main-document URL. */
+  list(options: StorageReadOptions & { tabId: string }): Promise<CookieMetadataItems>;
+}
+
+export type DiagnosticLevel = "log" | "debug" | "info" | "warn" | "error";
+export interface DiagnosticLocation {
+  url: string;
+  lineNumber: number;
+  columnNumber: number;
+}
+export interface DiagnosticConsoleEntry {
+  id: string;
+  level: DiagnosticLevel;
+  timestamp: number;
+  argumentTypes: string[];
+  text?: string;
+  textRedacted: boolean;
+  location?: DiagnosticLocation;
+}
+export interface DiagnosticErrorEntry {
+  id: string;
+  exceptionId: number;
+  timestamp: number;
+  text?: string;
+  textRedacted: boolean;
+  stack: DiagnosticLocation[];
+  revoked?: boolean;
+}
+export interface DiagnosticReadOptions {
+  cursor?: string;
+  limit?: number;
+  /** Opt in before collection; text omitted earlier cannot be recovered later. */
+  includeText?: boolean;
+}
+export interface DiagnosticEntries<T> {
+  entries: T[];
+  nextCursor: string;
+  truncated: boolean;
+  hasMore: boolean;
+}
+export interface DiagnosticTraceOptions {
+  maxDurationMs?: number;
+  maxEvents?: number;
+  maxBytes?: number;
+}
+export interface DiagnosticTrace {
+  id: string;
+  source: "target-cdp-events";
+  startedAt: number;
+  maxDurationMs: number;
+  maxEvents: number;
+  maxBytes: number;
+}
+export interface TabDiagnosticsAPI {
+  console(options?: DiagnosticReadOptions & { levels?: DiagnosticLevel[] }): Promise<DiagnosticEntries<DiagnosticConsoleEntry>>;
+  errors(options?: DiagnosticReadOptions): Promise<DiagnosticEntries<DiagnosticErrorEntry>>;
+  trace: {
+    /** Captures a bounded current-target CDP event trace, not a browser-global tracing session. */
+    start(options?: DiagnosticTraceOptions): Promise<DiagnosticTrace>;
+    stop(): Promise<BrowserArtifact>;
+  };
+}
+
+export interface VisualCapture {
+  id: string;
+  target: BrowserTarget & { tabId: string; pageVersion: number };
+  width: number;
+  height: number;
+  scrollX: number;
+  scrollY: number;
+}
+export interface VisualDifference {
+  changed: boolean;
+  changedPixels: number;
+  totalPixels: number;
+  pixelChangeRatio: number;
+  image?: Uint8Array;
+  mimeType?: "image/png";
+}
+export interface VisualRecordingOptions {
+  durationMs?: number;
+  frameRate?: number;
+  maxWidth?: number;
+  maxHeight?: number;
+  maxBytes?: number;
+}
+export interface VisualRecording extends Required<VisualRecordingOptions> {
+  id: string;
+  target: BrowserTarget & { tabId: string; pageVersion: number };
+  state: "recording";
+}
+export interface VisualRecordingResult {
+  artifact: BrowserArtifact;
+  mimeType: "video/mp4";
+  bytes: number;
+  durationMs: number;
+  stopReason: "requested" | "duration" | "byte_budget";
+  /** Native screen recording does not currently report encoder drops. */
+  droppedFrames: number | null;
+  state: "closed";
+}
+export interface TabVisualAPI {
+  capture(options?: { maxEdgePx?: number }): Promise<VisualCapture>;
+  diff(id: string, options?: { image?: boolean; threshold?: number }): Promise<VisualDifference>;
+  recording: {
+    start(options?: VisualRecordingOptions): Promise<VisualRecording>;
+    stop(id: string): Promise<VisualRecordingResult>;
+  };
+}
+
+export interface ResourceTiming {
+  url: string;
+  startTime?: number;
+  duration?: number;
+  workerStart?: number;
+  redirectStart?: number;
+  redirectEnd?: number;
+  fetchStart?: number;
+  domainLookupStart?: number;
+  domainLookupEnd?: number;
+  connectStart?: number;
+  secureConnectionStart?: number;
+  connectEnd?: number;
+  requestStart?: number;
+  responseStart?: number;
+  responseEnd?: number;
+  transferSize?: number;
+  encodedBodySize?: number;
+  decodedBodySize?: number;
+}
+export interface NavigationTiming extends ResourceTiming {
+  type: "navigate" | "reload" | "back_forward" | "prerender" | "unknown";
+  domInteractive?: number;
+  domContentLoadedEventStart?: number;
+  domContentLoadedEventEnd?: number;
+  domComplete?: number;
+  loadEventStart?: number;
+  loadEventEnd?: number;
+  redirectCount?: number;
+}
+export type ObservedWebVital =
+  | { status: "provisional"; value: number; unit: "ms" | "score"; observedEntries: number }
+  | { status: "unavailable"; reason: "entry_type_unsupported" | "not_observed" | "observation_unavailable" | "insufficient_buffered_history" };
+export interface PerformanceTiming {
+  target: BrowserTarget & { tabId: string; pageVersion: number };
+  navigation: NavigationTiming | null;
+  resources: ResourceTiming[];
+  vitals: { lcp: ObservedWebVital; cls: ObservedWebVital; inp: ObservedWebVital };
+  coverage: {
+    scope: "current-document";
+    complete: false;
+    lifecycle: "snapshot";
+    visibility: "visible" | "hidden";
+    warnings: string[];
+  };
+  truncated: boolean;
+}
+export interface PerformanceMetrics {
+  target: BrowserTarget & { tabId: string; pageVersion: number };
+  metrics: Array<{ name: string; value: number }>;
+  truncated: boolean;
+}
+export interface TabPerformanceAPI {
+  /** Reads current document timing and provisional buffered Web Vitals, not a finalized page-lifetime score. */
+  timing(options?: { limit?: number; maxBytes?: number }): Promise<PerformanceTiming>;
+  metrics(): Promise<PerformanceMetrics>;
+}
+
+export type AccessibilityAuditTag = "wcag2a" | "wcag2aa" | "wcag21a" | "wcag21aa" | "wcag22aa" | "wcag2aaa" | "best-practice";
+export interface AccessibilityAuditOptions {
+  framePath?: string[];
+  runOnly?: AccessibilityAuditTag[];
+  maxNodes?: number;
+  maxBytes?: number;
+  timeoutMs?: number;
+}
+export interface AccessibilityAuditNode {
+  ref?: ElementRef;
+  refUnavailable?: "node_unavailable" | "reference_budget_exhausted";
+  framePath?: string[];
+}
+export interface AccessibilityAuditIssue {
+  id: string;
+  kind: "violations" | "incomplete";
+  impact: "minor" | "moderate" | "serious" | "critical" | null;
+  tags: string[];
+  help: string;
+  helpUrl?: string;
+  nodeCount: number;
+  nodes: AccessibilityAuditNode[];
+}
+export interface AccessibilityAudit {
+  target: BrowserTarget & { tabId: string; pageVersion: number };
+  framePath: string[];
+  engine: "axe-core";
+  engineVersion: "4.14.1";
+  coverage: "complete" | "partial";
+  truncated: boolean;
+  warnings: string[];
+  counts: { violations: number; incomplete: number; passes: number; inapplicable: number };
+  elementCount: number;
+  affectedNodes: number;
+  issues: AccessibilityAuditIssue[];
+}
+export interface TabAuditAPI {
+  /** Runs the packaged rules in the selected document; returns static guidance and real Refs, no page HTML or values. */
+  accessibility(options?: AccessibilityAuditOptions): Promise<AccessibilityAudit>;
 }
 export interface BrowserDownload {
   /** Page download identity, not a Chrome DownloadItem ID. */
@@ -847,25 +1239,15 @@ export interface Tabs {
   close(id: string): Promise<void>;
 }
 export interface Tab {
-  snapshot(options?: {
-    maxBytes?: number;
-    root?: ElementRef;
-    frame?: string;
-  }): Promise<PageSnapshot>;
+  snapshot(options?: TabSnapshotOptions): Promise<PageSnapshot>;
   click(
     ref: ElementRef,
-    options?: {
-      timeoutMs?: number;
-      button?: MouseButton;
-      modifiers?: KeyboardModifier[];
-      clickCount?: number;
-      position?: { x: number; y: number };
-    },
+    options?: LocatorClickOptions,
   ): Promise<ActionResult>;
   fill(
     ref: ElementRef,
     text: string,
-    options?: { timeoutMs?: number },
+    options?: LocatorFillOptions,
   ): Promise<ActionResult>;
   press(
     key: string,
@@ -874,6 +1256,7 @@ export interface Tab {
   selectOption(
     ref: ElementRef,
     values: SelectOptionInput | SelectOptionInput[],
+    options?: LocatorSelectOptionOptions,
   ): Promise<ActionResult>;
   scroll(options: {
     x?: number;
@@ -924,15 +1307,15 @@ export interface Tab {
   cdp: CdpCapability;
 }
 export interface Frame {
-  snapshot(options?: { maxBytes?: number }): Promise<PageSnapshot>;
+  snapshot(options?: FrameSnapshotOptions): Promise<PageSnapshot>;
   click(
     ref: ElementRef,
-    options?: { timeoutMs?: number },
+    options?: LocatorClickOptions,
   ): Promise<ActionResult>;
   fill(
     ref: ElementRef,
     text: string,
-    options?: { timeoutMs?: number },
+    options?: LocatorFillOptions,
   ): Promise<ActionResult>;
   locator(selector: string): PlaywrightLocator;
   frameLocator(frameSelector: string): PlaywrightFrameLocator;
@@ -985,7 +1368,94 @@ export interface BrowserInfo {
     browserVersion?: string;
     extensionVersion: string;
     versionSource: "clientHints" | "userAgent" | "unknown";
+    agentId?: string;
+    agentProfile?: "production" | "development";
+    connectionMode?: "local" | "remote";
+    credentialId?: string;
+    externalEnvironmentId?: string;
   };
+}
+export interface BrowserRemoteStatus {
+  agent: { id: string; profile: "production" | "development" };
+  enabled: boolean;
+  /** Normalized external URL at the beginning of the configured port range. */
+  publicUrl: string | null;
+  /** Normalized external starting URLs, in configured order. */
+  publicUrls: string[];
+  portStart: number;
+  portEnd: number;
+  portCount: number;
+  /** Actual listening port and its mapped external URL, or null while no listener is active. */
+  port: number | null;
+  activeUrl: string | null;
+  /** URLs mapped to the actual listening port; empty while no listener is active. */
+  activeUrls: string[];
+  publicPortEnd: number | null;
+  listening: boolean;
+  connectedBrowsers: number;
+  credentialCount: number;
+  installation?: BrowserRemoteInstallation;
+  error?: "REMOTE_CONFIGURATION_UNAVAILABLE" | "REMOTE_LISTENER_UNAVAILABLE";
+}
+export type BrowserRemoteConfiguration =
+  | { enabled: true; publicUrl: string; endpoints?: never; port?: number; portCount?: number }
+  | { enabled: true; publicUrl?: never; endpoints: string[]; port?: number; portCount?: number }
+  | { enabled: false; publicUrl?: string; endpoints?: never; port?: number; portCount?: number }
+  | { enabled: false; publicUrl?: never; endpoints?: string[]; port?: number; portCount?: number };
+export interface BrowserRemoteCredentialRegistration {
+  id: string;
+  /** SHA-256 verifier of a separately generated Browser Access Token; never an Agent Token. */
+  verifier: string;
+  browserProfileId: string;
+  label?: string;
+  externalEnvironmentId?: string;
+}
+export interface BrowserRemoteCredential {
+  id: string;
+  browserProfileId: string;
+  label?: string;
+  externalEnvironmentId?: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  revokedAt?: string;
+}
+export interface BrowserRemoteCredentialRevocation {
+  id: string;
+  revoked: boolean;
+  /** Matching peers asked to close; this count is not proof that physical closure completed. */
+  closingBrowsers: number;
+  unconfirmedControls: boolean;
+}
+/** Safe metadata only: the installation Token and verifier are never returned. */
+export interface BrowserRemoteInstallation {
+  id: string;
+  scope: "installation";
+  agent: { id: string; profile: "production" | "development" };
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  revokedAt?: string;
+  endpoints: string[];
+  portCount: number;
+  enabled: boolean;
+  port: number;
+  endpointMode: "automatic" | "configured";
+}
+export interface BrowserRemoteInstallationAPI {
+  /** Invalidates old copies, refreshes the private installation directory, then requires the user to reload it. */
+  reset(): Promise<BrowserRemoteInstallation>;
+}
+export interface BrowserRemoteCredentialsAPI {
+  register(input: BrowserRemoteCredentialRegistration): Promise<BrowserRemoteCredential>;
+  list(): Promise<(BrowserRemoteCredential | BrowserRemoteInstallation)[]>;
+  revoke(id: string): Promise<BrowserRemoteCredentialRevocation>;
+}
+export interface BrowserRemoteAPI {
+  status(): Promise<BrowserRemoteStatus>;
+  configure(input: BrowserRemoteConfiguration): Promise<BrowserRemoteStatus>;
+  credentials: BrowserRemoteCredentialsAPI;
+  installation: BrowserRemoteInstallationAPI;
 }
 export type TextMatcherData =
   | { kind: "text"; value: string; exact?: boolean }
@@ -1065,6 +1535,7 @@ export interface VisibleDomTree {
 
 export interface BrowserClient {
   browsers: Browsers;
+  remote: BrowserRemoteAPI;
 }
 
 export interface Browsers {
@@ -1077,6 +1548,7 @@ export interface Browsers {
 export interface Browser {
   browserId: string;
   capabilities: BrowserCapabilityCollection;
+  cookies: BrowserCookiesAPI;
   downloads: {
     list(options?: { limit?: number; id?: number }): Promise<BrowserDownloadRecord[]>;
   };
@@ -1111,6 +1583,12 @@ export interface Tab {
   cua: CUAAPI;
   dev: TabDevAPI;
   dom: DomCUAAPI;
+  network: TabNetworkAPI;
+  storage: { local: StorageAreaAPI; session: StorageAreaAPI };
+  diagnostics: TabDiagnosticsAPI;
+  visual: TabVisualAPI;
+  performance: TabPerformanceAPI;
+  audit: TabAuditAPI;
   id: string;
   playwright: PlaywrightAPI;
   goBack(options?: NavigationOptions): Promise<ActionResult>;
@@ -1263,13 +1741,14 @@ export interface PlaywrightFrameLocator {
     text: TextMatcher,
     options?: { exact?: boolean },
   ): PlaywrightLocator;
-  locator(selector: string): PlaywrightLocator;
+  locator(selector: string | LocatorData): PlaywrightLocator;
 }
 
 export interface PlaywrightLocator {
   all(): Promise<Array<PlaywrightLocator>>;
   allTextContents(options?: { timeoutMs?: number }): Promise<Array<string>>;
   and(locator: PlaywrightLocator): PlaywrightLocator;
+  check(options: LocatorCheckOptions & { expect: ActionExpectation }): Promise<WaitResult>;
   check(options?: LocatorCheckOptions): Promise<void>;
   click(options: LocatorClickOptions & { expect: WaitCondition }): Promise<WaitResult>;
   click(options?: LocatorClickOptions): Promise<void>;
@@ -1289,7 +1768,8 @@ export interface PlaywrightLocator {
     arg?: TArg,
     options?: PlaywrightEvaluateOptions,
   ): Promise<TResult>;
-  fill(value: string, options?: { timeoutMs?: number }): Promise<void>;
+  fill(value: string, options: LocatorFillOptions & { expect: ActionExpectation }): Promise<WaitResult>;
+  fill(value: string, options?: LocatorFillOptions): Promise<void>;
   filter(options: LocatorFilterOptions): PlaywrightLocator;
   first(): PlaywrightLocator;
   getAttribute(
@@ -1330,14 +1810,20 @@ export interface PlaywrightLocator {
   ): Promise<void>;
   selectOption(
     value: SelectOptionInput | Array<SelectOptionInput>,
-    options?: { timeoutMs?: number },
+    options: LocatorSelectOptionOptions & { expect: ActionExpectation },
+  ): Promise<WaitResult>;
+  selectOption(
+    value: SelectOptionInput | Array<SelectOptionInput>,
+    options?: LocatorSelectOptionOptions,
   ): Promise<void>;
+  setChecked(checked: boolean, options: LocatorCheckOptions & { expect: ActionExpectation }): Promise<WaitResult>;
   setChecked(checked: boolean, options?: LocatorCheckOptions): Promise<void>;
   textContent(options?: { timeoutMs?: number }): Promise<null | string>;
   type(
     value: string,
     options?: { timeoutMs?: number; delayMs?: number },
   ): Promise<void>;
+  uncheck(options: LocatorCheckOptions & { expect: ActionExpectation }): Promise<WaitResult>;
   uncheck(options?: LocatorCheckOptions): Promise<void>;
   waitFor(options: LocatorWaitForOptions): Promise<void>;
 }

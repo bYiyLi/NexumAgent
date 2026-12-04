@@ -69,7 +69,7 @@ func TestMaterialsDevelopmentLoopbackSSH(t *testing.T) {
 	if closeErr := file.Close(); closeErr != nil {
 		t.Fatal("could not finalize the development fixture")
 	}
-	const origin = "https://nexum-dev.y2l.top"
+	const origin = "https://nexum.dev.y2l.top"
 	command := exec.Command(filepath.Join(root, "bin", "nexum-agent"), "desktop", "observe", "--profile", "development", "--server", origin)
 	data, err := command.Output()
 	if err != nil {

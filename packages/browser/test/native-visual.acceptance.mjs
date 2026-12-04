@@ -48,6 +48,8 @@ return {observed,actual,selectedId,originalId:tab.id};`,
     assert.equal(data.observed.visibility, "hidden");
     assert.equal(data.actual.visibility, "hidden");
     assert.equal(data.selectedId, data.originalId);
+    // The managed evaluate is a new active operation. It marks the retained
+    // position as thinking instead of preserving the preceding move's phase.
     assert.equal(data.actual.state, "thinking");
     assert.match(data.actual.transform, /180px/);
     assert.match(data.actual.transform, /140px/);
@@ -57,11 +59,8 @@ return {observed,actual,selectedId,originalId:tab.id};`,
       ),
     );
     const nativePath = data.actual.moves.filter((move) => move.trusted);
-    assert.ok(nativePath.length >= 3, "the actual page must receive intermediate native mousemove events");
-    assert.ok(
-      nativePath.slice(0, -1).some((move) => move.x !== 180 || move.y !== 140),
-      "the real pointer must travel to the destination rather than teleport",
-    );
+    assert.equal(nativePath.length, 1, "a background move sends only the native destination");
+    assert.ok(data.actual.moves.every(move => move.trusted), "native events remain trusted");
     assert.deepEqual(
       { x: nativePath.at(-1).x, y: nativePath.at(-1).y },
       { x: 180, y: 140 },
@@ -84,11 +83,14 @@ test(
       html: "<!doctype html><title>Visual identity lifecycle</title><h1>Owned test page</h1>",
     });
     let tabId;
+    let retainedUntil = 0;
+    const moveScript = select +
+      `await tab.cua.move({x:42,y:64});return {tabId:tab.id,pointer:await tab.evaluate("!!document.querySelector('[data-nexum-visual-layer]')")};`;
     for (let i = 0; i < 4; i++) {
       const result = await f.run(
-        select +
-          `await tab.cua.move({x:42,y:64});return {tabId:tab.id,pointer:await tab.evaluate("!!document.querySelector('[data-nexum-visual-layer]')")};`,
+        moveScript,
         { base: f.base },
+        { timeoutMs: 5000 },
       );
       assert.deepEqual(result.run.cleanup.unconfirmed, []);
       assert.equal(
@@ -98,15 +100,26 @@ test(
       );
       if (tabId === undefined) tabId = result.result.data.tabId;
       assert.equal(result.result.data.tabId, tabId);
-      if (i < 3) await delay(350);
+      assert.ok(Number.isFinite(result.run.deadlineAt), "The real Run deadline must bound delayed visual work.");
+      retainedUntil = Math.max(retainedUntil, result.run.deadlineAt, result.run.endedAt + 250);
     }
+    // Closed identities protect late work until its actual dispatch deadline.
+    // Wait out these short real Run budgets, then use a new operation to prune;
+    // reading diagnostics alone must not mutate or artificially expire them.
+    await delay(Math.max(0, retainedUntil - Date.now()) + 25);
+    assert.ok(Date.now() >= retainedUntil);
+    const pruned = await f.run(moveScript, { base: f.base }, { timeoutMs: 5000 });
+    assert.deepEqual(pruned.run.cleanup.unconfirmed, []);
+    assert.equal(pruned.result.data.tabId, tabId);
+    assert.equal(pruned.result.data.pointer, true);
     const facts = await f.cleanupFacts({ visualTabId: tabId });
     assert.deepEqual(facts.owned, [], JSON.stringify(facts));
     assert.equal(facts.visual?.hasCurrent, false, JSON.stringify(facts));
     assert.equal(typeof facts.visual?.closed, "number", JSON.stringify(facts));
     assert.ok(facts.visual.closed <= 1, JSON.stringify(facts));
+    assert.deepEqual(facts.visual.position, { x: 42, y: 64 }, JSON.stringify(facts));
     t.diagnostic(
-      JSON.stringify({ retainedVisualIdentities: facts.visual.closed }),
+      JSON.stringify({ retainedVisualIdentities: facts.visual.closed, retainedUntil, position: facts.visual.position }),
     );
   },
 );
@@ -159,8 +172,10 @@ test("native visual feedback preserves user groups and keeps AI markers after ru
       await selected.visibility.set(true);
       await other.cua.move({x:42,y:64});
       const followed=await selected.tabs.selected();
+      await selected.tabs.select(other.id);
+      const explicitlySelected=await selected.tabs.selected();
       await other.markDeliverable();
-      return {pointer,moveStarted,moveCompleted,stationary:stationary.id,followed:followed.id,ownGroup,preserved,inventory};`,
+      return {pointer,moveStarted,moveCompleted,stationary:stationary.id,followed:followed.id,explicitlySelected:explicitlySelected.id,ownGroup,preserved,inventory};`,
     { base: f.base, ...ids },
     { timeoutMs: 120000 },
   );
@@ -179,7 +194,8 @@ test("native visual feedback preserves user groups and keeps AI markers after ru
     );
   }
   assert.equal(data.stationary, ids.originalId);
-  assert.equal(data.followed, ids.otherId);
+  assert.equal(data.followed, ids.originalId);
+  assert.equal(data.explicitlySelected, ids.otherId);
   assert.deepEqual(
     { ...data.pointer, icon: undefined },
     {
@@ -229,6 +245,9 @@ test("native visual feedback preserves user groups and keeps AI markers after ru
   assert.equal(latest().icon, true);
   assert.equal(latest().layer, true);
   assert.match(latest().original, /^data:image\/svg\+xml,/);
+  f.recordFeature("virtualCursor", { exists: data.pointer.exists, width: parseFloat(data.pointer.width), height: parseFloat(data.pointer.height), passiveHitTest: data.pointer.pointerEvents === "none", retained: latest().layer });
+  f.recordFeature("taskTabGroup", { priorTaskPreserved: data.ownGroup.id === ids.priorOtherGroup.id, brandBlue: data.ownGroup.color === "blue", userGroupPreserved: data.preserved.color === "green" });
+  f.recordFeature("faviconActiveAndResult", { activeIcon: /^data:image\/png;base64,/.test(data.pointer.icon), resultChanged: latest().href !== data.pointer.icon, retained: latest().icon });
 });
 
 test("native explicit window and group layout survives visual follow and later runs", {timeout: 120000}, async(t)=>{

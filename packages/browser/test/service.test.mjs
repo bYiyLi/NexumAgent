@@ -9,10 +9,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { once } from "node:events";
+import { createServer } from "node:net";
+import { randomBytes, createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import WebSocket from "ws";
 import { BrowserService } from "../dist/extension/service.js";
+import { RemoteAccess, remoteSocketPath } from "../dist/extension/remote-access.js";
+import { InstallationBootstrapStore } from "../dist/extension/installation-bootstrap.js";
 import { pack, frames } from "../dist/extension/protocol.js";
 const extensionId = "a".repeat(32);
 const assetRevision = "b".repeat(64);
@@ -21,6 +25,7 @@ async function fixture(t) {
     mkdtempSync(path.join(tmpdir(), "nexum-browser-service-")),
   );
   const service = new BrowserService({
+    agentId: "service-fixture-agent",
     work,
     port: 0,
     profile: "development",
@@ -48,11 +53,14 @@ async function connect(
     pluginVersion = "0.1.0",
     pluginRevision = assetRevision,
     protocol = { min: 1, max: 1 },
+    remoteToken,
   } = {},
 ) {
+  const endpoint = remoteToken ? new URL(f.service.remoteStatus().activeUrl) : undefined;
   const socket = new WebSocket(
-    `ws://127.0.0.1:${f.service.address.port}/nexum-browser/v1`,
-    { origin: `chrome-extension://${extensionId}` },
+    `ws://127.0.0.1:${endpoint ? f.service.remoteStatus().port : f.service.address.port}${endpoint ? remoteSocketPath : "/nexum-browser/v1"}`,
+    { origin: `chrome-extension://${extensionId}`,
+      ...(endpoint ? { headers: { Host: endpoint.host, ...(endpoint.protocol === "wss:" ? { "X-Forwarded-Proto": "https" } : {}) } } : {}) },
   );
   f.sockets.push(socket);
   socket.on("error", () => {});
@@ -85,6 +93,12 @@ async function connect(
     });
   };
   await once(socket, "open");
+  if (remoteToken) {
+    const greeting = await next("remote_agent");
+    assert.deepEqual(greeting.agent, { id: f.service.options.agentId, profile });
+    assert.equal(greeting.extensionId, extensionId);
+    assert.equal(greeting.assetRevision, assetRevision);
+  }
   socket.send(
     JSON.stringify({
       v: 1,
@@ -99,6 +113,7 @@ async function connect(
       clientInstanceId: client,
       attemptSequence: attempt,
       metadata: { name: "Native fixture", versionSource: "unknown" },
+      ...(remoteToken ? { authentication: { token: remoteToken } } : {}),
     }),
   );
   return {
@@ -286,6 +301,81 @@ test("screenshot stage diagnostics belong only to the current in-flight action",
   ready.send({ ...message, sequence: 10, stage: "complete" });
   await until(() => browser.sequence === 10);
   assert.equal(diagnostics.length, 2, "a late event must not log against a completed action");
+});
+
+test("interaction receipts require the live action identity and bounded factual timeline", async (t) => {
+  const f = await fixture(t);
+  await f.service.start(new AbortController().signal);
+  const peer = await connect(f), ready = await peer.ready();
+  snapshot(peer, ready);
+  await until(() => f.service.get(ready.browserId).tabsReady);
+  ready.target.controlEpoch = "current-control";
+  const browser = f.service.get(ready.browserId);
+  const opening = f.service.openLease(browser, {
+    id: "lease", runId: "run-one", operationId: "operation-one",
+    target: ready.target, signal: new AbortController().signal, onClosed() {},
+  });
+  const open = await peer.next("lease_open");
+  ready.send({ type: "lease_opened", leaseId: open.leaseId,
+    runId: open.runId, operationId: open.operationId });
+  await opening;
+  const diagnostics = [], publicEvents = [];
+  f.service.on("interaction-diagnostic", (entry) => diagnostics.push(entry));
+  f.service.on("browser-event", (_peer, entry) => publicEvents.push(entry));
+  const pending = action(f.service, ready, { budgetMs: 10000 });
+  const request = await peer.next("action");
+  const timeline = [
+    { stage: "target-resolved", elapsedMs: 0 },
+    { stage: "native-dispatched", elapsedMs: 5 },
+    { stage: "native-acknowledged", elapsedMs: 10 },
+    { stage: "click-confirmed", elapsedMs: 12 },
+  ];
+  const message = {
+    type: "event", event: "interaction_receipt", leaseId: "lease",
+    runId: "run-one", operationId: "operation-one", target: ready.target,
+    timeline, nativeEvents: 3, outcome: "confirmed",
+  };
+  const rejected = [
+    { leaseId: "another-lease" }, { runId: "another-run" },
+    { operationId: "another-operation" },
+    { target: { ...ready.target, bootId: "old-boot" } },
+    { target: { ...ready.target, browserSessionId: "old-session" } },
+    { target: { ...ready.target, generation: ready.target.generation + 1 } },
+    { target: { ...ready.target, tabId: "2" } },
+    { target: { ...ready.target, controlEpoch: "old-control" } },
+    { target: { ...ready.target, pageVersion: 2 } },
+    { timeline: [{ stage: "https://private.test/secret", elapsedMs: 0 }] },
+    { timeline: [{ stage: "typing", elapsedMs: -1 }] },
+    { timeline: [{ stage: "typing", elapsedMs: 0.5 }] },
+    { timeline: [{ stage: "typing", elapsedMs: 2147483648 }] },
+    { timeline: [{ stage: "typing", elapsedMs: 5 }, { stage: "typing", elapsedMs: 4 }] },
+    { timeline: Array.from({ length: 65 }, () => ({ stage: "drag", elapsedMs: 0 })) },
+    { nativeEvents: -1 }, { nativeEvents: 0.5 }, { nativeEvents: 2147483648 },
+    { outcome: "private-page-value" },
+  ];
+  let sequence = 0;
+  for (const invalid of rejected) ready.send({ ...message, ...invalid, sequence: ++sequence });
+  await until(() => browser.sequence === sequence);
+  assert.deepEqual(diagnostics, []);
+  ready.send({ ...message, sequence: ++sequence, url: "https://private.test/secret",
+    timeline: timeline.map((entry) => ({ ...entry, value: "private-page-value" })) });
+  await until(() => diagnostics.length === 1);
+  assert.deepEqual(diagnostics[0], {
+    browserId: ready.browserId, generation: ready.generation,
+    leaseId: "lease", runId: "run-one", operationId: "operation-one", tabId: "1",
+    timeline, nativeEvents: 3, outcome: "confirmed",
+  });
+  ready.send({ ...message, sequence: ++sequence });
+  await until(() => browser.sequence === sequence);
+  assert.equal(diagnostics.length, 1, "duplicate receipts must not create duplicate diagnostics");
+  ready.send({ type: "action_result", actionId: request.actionId,
+    operationId: request.operationId, ok: true, value: null });
+  assert.equal(await pending, null);
+  ready.send({ ...message, sequence: ++sequence });
+  await until(() => browser.sequence === sequence);
+  assert.equal(diagnostics.length, 1, "completed actions must reject late diagnostics");
+  assert.deepEqual(publicEvents, []);
+  assert.doesNotMatch(JSON.stringify(diagnostics), /private|https?:/);
 });
 
 test("visual diagnostics correlate only a live lease and never log untrusted event data", async (t) => {
@@ -805,4 +895,108 @@ test("cancelled lease readiness does not wait for a stalled send or fabricate na
     ready.send({type:"lease_closed",leaseId:request.leaseId,runId:request.runId,operationId:request.operationId,originalGeneration:ready.generation});
     await until(()=>closed===1);
   } finally {release?.();socket.send=send;}
+});
+
+async function installationFixture(t, refreshInstallation) {
+  const work = realpathSync.native(mkdtempSync(path.join(tmpdir(), "nexum-browser-installation-service-")));
+  const installation = new InstallationBootstrapStore(work, "service-fixture-agent", "development");
+  const authorize = () => {};
+  await installation.prepare({ endpoints: [`wss://browser.example.test:42000${remoteSocketPath}`], portCount: 1 }, authorize, new AbortController().signal);
+  const reservation = createServer(); reservation.listen(0, "127.0.0.1");
+  await once(reservation, "listening");
+  const port = reservation.address().port;
+  await new Promise(resolve => reservation.close(resolve));
+  await installation.configure({ enabled: true, port }, authorize, new AbortController().signal);
+  const remote = new RemoteAccess(work, "service-fixture-agent", "development", installation);
+  await remote.load(authorize, new AbortController().signal);
+  const service = new BrowserService({ agentId: "service-fixture-agent", work, port: 0, profile: "development",
+    extensionId, extensionVersion: "0.1.0", assetRevision, remote, installation, refreshInstallation });
+  const sockets = [];
+  t.after(async () => {
+    for (const socket of sockets) socket.terminate();
+    await service.dispose(); await service.closed;
+    rmSync(work, { recursive: true, force: true });
+  });
+  await service.start(new AbortController().signal);
+  return { work, installation, remote, service, sockets };
+}
+
+function legacyCredential(profile = "legacy-profile") {
+  const id = randomBytes(16).toString("hex"), token = `nxbt1.${id}.${randomBytes(32).toString("base64url")}`;
+  return { token, registration: { id, verifier: createHash("sha256").update(token).digest("hex"), browserProfileId: profile } };
+}
+
+test("Installation metadata and public endpoint lists exclude private credential material", async t => {
+  const f = await installationFixture(t), token = f.installation.privateBootstrap().credential.token;
+  const legacy = legacyCredential();
+  await f.service.registerRemoteCredential(legacy.registration, () => {}, new AbortController().signal);
+  const status = f.service.remoteStatus(), credentials = f.service.listRemoteCredentials();
+  assert.deepEqual(status.publicUrls, [status.publicUrl]);
+  assert.deepEqual(status.activeUrls, [status.activeUrl]);
+  assert.deepEqual(status.installation, f.installation.metadata());
+  assert.equal(credentials.length, 2);
+  assert.equal(credentials.filter(value => value.scope === "installation").length, 1);
+  const publicJSON = JSON.stringify({ status, credentials });
+  for (const secret of [token, legacy.token, legacy.registration.verifier]) assert.equal(publicJSON.includes(secret), false);
+});
+
+test("Installation revoke closes only its credential even when the private file refresh fails", async t => {
+  let currentAuthorize, refreshCalls = 0;
+  const f = await installationFixture(t, async (authorize) => {
+    assert.equal(authorize, currentAuthorize); refreshCalls++;
+    throw Error("Private material must never be forwarded: " + f.installation.privateBootstrap().credential.id);
+  });
+  const installation = f.installation.metadata(), privateToken = f.installation.privateBootstrap().credential.token;
+  const peer = await connect(f, { remoteToken: privateToken, profileId: "installation-a" }); await peer.ready();
+  const legacy = legacyCredential();
+  await f.service.registerRemoteCredential(legacy.registration, () => {}, new AbortController().signal);
+  const other = await connect(f, { remoteToken: legacy.token, profileId: legacy.registration.browserProfileId, client: "legacy-worker" });
+  const otherReady = await other.ready();
+  currentAuthorize = () => {};
+  await assert.rejects(f.service.revokeRemoteCredential(installation.id, currentAuthorize, new AbortController().signal), error =>
+    error.code === "INSTALLATION_REFRESH_FAILED" && error.dispatched === true && error.effect === "confirmed" && !error.message.includes(installation.id));
+  await until(() => peer.socket.readyState === WebSocket.CLOSED);
+  assert.equal(refreshCalls, 1);
+  assert.ok(f.installation.metadata().revokedAt);
+  assert.equal(f.service.get(otherReady.browserId).connectionMode, "remote");
+  assert.equal(other.socket.readyState, WebSocket.OPEN);
+  assert.equal(JSON.stringify(f.service.listRemoteCredentials()).includes(privateToken), false);
+});
+
+test("Installation reset keeps the committed new identity and unknown action when refresh fails", async t => {
+  let expectedAuthorize;
+  const f = await installationFixture(t, async authorize => {
+    assert.equal(authorize, expectedAuthorize); throw Error("Do not leak private bootstrap bytes");
+  });
+  const before = f.installation.metadata(), token = f.installation.privateBootstrap().credential.token;
+  const peer = await connect(f, { remoteToken: token, profileId: "reset-profile" }), ready = await peer.ready();
+  snapshot(peer, ready);
+  await until(() => f.service.get(ready.browserId).tabsReady);
+  const pending = action(f.service, ready);
+  const rejected = assert.rejects(pending, error => error.code === "UNKNOWN_RESULT" && error.effect === "unknown" && error.dispatched === true);
+  await peer.next("action");
+  expectedAuthorize = () => {};
+  await assert.rejects(f.service.resetRemoteInstallation(expectedAuthorize, new AbortController().signal), { code: "INSTALLATION_REFRESH_FAILED", effect: "confirmed", dispatched: true });
+  await rejected;
+  const after = f.installation.metadata();
+  assert.notEqual(after.id, before.id);
+  assert.ok(after.revision > before.revision);
+  assert.equal(f.remote.authenticate(token, "reset-profile"), undefined);
+  assert.equal(f.service.list().length, 0);
+  assert.equal(JSON.stringify({ status: f.service.remoteStatus(), list: f.service.listRemoteCredentials() }).includes(f.installation.privateBootstrap().credential.token), false);
+});
+
+test("Secondary installation endpoints invalidate the original connection before a failed refresh", async t => {
+  let expectedAuthorize;
+  const f = await installationFixture(t, async authorize => { assert.equal(authorize, expectedAuthorize); throw Error("Refresh failed"); });
+  const token = f.installation.privateBootstrap().credential.token;
+  const peer = await connect(f, { remoteToken: token, profileId: "endpoint-profile" }); await peer.ready();
+  const before = f.service.remoteStatus(), changed = [before.publicUrl, `wss://second.example.test:42000${remoteSocketPath}`];
+  expectedAuthorize = () => {};
+  await assert.rejects(f.service.configureRemote({ enabled: true, endpoints: changed }, expectedAuthorize, new AbortController().signal), { code: "INSTALLATION_REFRESH_FAILED", effect: "confirmed" });
+  assert.deepEqual(f.service.remoteStatus().publicUrls, changed);
+  assert.equal(f.service.remoteStatus().publicUrl, before.publicUrl);
+  await until(() => peer.socket.readyState === WebSocket.CLOSED);
+  assert.equal(f.service.list().length, 0);
+  assert.deepEqual(f.installation.configuration.endpoints, changed);
 });

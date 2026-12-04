@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/vercel-labs/agent-desktop.git",
+  "tag": "v1.4.0",
+  "commit": "43d839c169979447d3f2773193fc99e41ee7fcde",
+  "license": "Apache-2.0",
+  "rust": "1.89.0",
+  "abiMajor": 7,
+  "patchVersion": 1,
+  "patches": ["patches/0001-shared-runtime-and-hosted-ffi.patch"]
+}

@@ -1,5 +1,6 @@
 /** Serialized by chrome.scripting into the extension's isolated page world. No outer closure is used. */
-export async function pageCommand(input) {
+export async function pageCommand(input, ...nativeNodes) {
+  let inputDispatched = false;
   const failure = (code, message, reason) => {
     throw Object.assign(new Error(message), { code, reason });
   };
@@ -191,6 +192,10 @@ export async function pageCommand(input) {
       y:r.y+(node.clientTop+parseFloat(style.paddingTop || "0"))*scaleY,scaleX,scaleY};
   };
   try {
+    if (input.command === "pointerEnvironment") return { ok: true, value: {
+      visibility: document.visibilityState,
+      focused: document.hasFocus?.() === true,
+    } };
     // Native frame traversal calls this exact resolver in the parent's
     // isolated world. These commands do not initialize or replace refs.
     if (input.command === "frameOwner") {
@@ -656,7 +661,10 @@ export async function pageCommand(input) {
     const setValue = (node, value) => {
       check(typeof value === "string");
       check(!node.readOnly, "INVALID_TARGET", "The element is readonly.");
-      if (node.isContentEditable) node.textContent = value;
+      if (node.isContentEditable) {
+        inputDispatched = true;
+        node.textContent = value;
+      }
       else {
         check(
           ["INPUT", "TEXTAREA"].includes(node.tagName),
@@ -667,10 +675,24 @@ export async function pageCommand(input) {
           node.tagName === "INPUT"
             ? HTMLInputElement.prototype
             : HTMLTextAreaElement.prototype;
+        inputDispatched = true;
         Object.getOwnPropertyDescriptor(proto, "value").set.call(node, value);
       }
       node.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       node.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const selectedOptions = (node) => {
+      check(node.tagName === "SELECT", "INVALID_TARGET", "The target is not a select element.");
+      const requested = input.values ?? input.value;
+      const values = Array.isArray(requested) ? requested : [requested];
+      check(node.multiple || values.length <= 1);
+      const matches = values.map(item => [...node.options].find((option, index) =>
+        typeof item === "string" ? option.value === item :
+          (item.value === undefined || option.value === item.value) &&
+          (item.label === undefined || option.label === item.label) &&
+          (item.index === undefined || index === item.index)));
+      check(matches.every(Boolean), "INVALID_TARGET", "A requested select option is missing.");
+      return matches;
     };
     let value;
     switch (input.command) {
@@ -752,6 +774,33 @@ export async function pageCommand(input) {
         break;
       }
       // Core-only native bridge: the caller retains the actual remote Node(s), never serializes them.
+      case "captureRefs": {
+        check(
+          nativeNodes.length > 0 && nativeNodes.length <= 32,
+          "INVALID_ARGUMENT",
+          "A semantic reference batch must contain between 1 and 32 native elements.",
+        );
+        let exhausted = false;
+        value = nativeNodes.map((node) => {
+          if (
+            !node ||
+            node.nodeType !== 1 ||
+            node.ownerDocument !== document ||
+            !visible(node) ||
+            owned(node)
+          )
+            return { reason: "node_unavailable" };
+          if (exhausted) return { reason: "reference_budget_exhausted" };
+          try {
+            return { ref: makeRef(node) };
+          } catch (cause) {
+            if (cause?.code !== "QUEUE_FULL") throw cause;
+            exhausted = true;
+            return { reason: "reference_budget_exhausted" };
+          }
+        });
+        break;
+      }
       case "nativeNodes":
         return input.multiple ? all() : unique();
       case "scroll": {
@@ -809,6 +858,74 @@ export async function pageCommand(input) {
       case "readyState":
         value = document.readyState;
         break;
+      case "keyboardTarget": {
+        // This observation must not focus, scroll, or dispatch pointer input.
+        // The normal keyboard route remains responsible for its own preflight.
+        const explicit = !!(input.locator || input.query || input.ref || input.nodeId);
+        const node = explicit ? unique() : deepActive(root);
+        if (!node || !visible(node) || !enabled(node) || !structuralExposure(node) || owned(node)) {
+          value = null;
+          break;
+        }
+        if (!explicit && ["IFRAME", "FRAME"].includes(node.tagName)) {
+          const quote = (text) => '"' + String(text).replace(/[\0-\x1f\x7f"\\]/g,
+            character => "\\" + character.codePointAt(0).toString(16) + " ") + '"';
+          const candidates = [];
+          for (const name of ["id", "name", "data-testid"]) {
+            const attribute = node.getAttribute(name);
+            if (attribute) candidates.push(`${node.tagName.toLowerCase()}[${name}=${quote(attribute)}]`);
+          }
+          const path = [];
+          for (let current = node; current?.nodeType === 1; current = current.parentElement) {
+            const tag = current.tagName.toLowerCase();
+            const siblings = [...(current.parentElement?.children ?? current.getRootNode()?.children ?? [])]
+              .filter(sibling => sibling.tagName === current.tagName);
+            path.unshift(`${tag}${siblings.length > 1 ? `:nth-of-type(${siblings.indexOf(current) + 1})` : ""}`);
+          }
+          if (path.length) candidates.push(path.join(" > "));
+          const frameSelector = candidates.find(selector => {
+            if (selector.length > 8192) return false;
+            try {
+              const matches = selectCSS(root, selector);
+              return matches.length === 1 && matches[0] === node;
+            } catch { return false; }
+          });
+          value = frameSelector ? { frameSelector, ref: makeRef(node), documentToken: state.token } : null;
+          break;
+        }
+        if (!explicit && !(node.isContentEditable ||
+          ["INPUT", "TEXTAREA"].includes(node.tagName) && !node.readOnly &&
+          !["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color", "hidden"].includes(node.type))) {
+          value = null;
+          break;
+        }
+        const bounds = rect(node);
+        const viewport = root.defaultView ?? globalThis;
+        const right = Math.min(bounds.x + bounds.width, viewport.innerWidth ?? Infinity);
+        const bottom = Math.min(bounds.y + bounds.height, viewport.innerHeight ?? Infinity);
+        const left = Math.max(0, bounds.x), top = Math.max(0, bounds.y);
+        const point = { x: (left + right) / 2, y: (top + bottom) / 2 };
+        if (input.requireFullBounds === true && (left !== bounds.x || top !== bounds.y ||
+            right !== bounds.x + bounds.width || bottom !== bounds.y + bounds.height)) {
+          value = null;
+          break;
+        }
+        if (input.requireFullBounds === true) {
+          // Native hit tests cover a pixel area. Stay one CSS pixel inside
+          // fractional edges so an adjacent element cannot win that area.
+          const insetX = Math.min(1, bounds.width / 4), insetY = Math.min(1, bounds.height / 4);
+          const corners = [
+            [left + insetX, top + insetY], [right - insetX, top + insetY],
+            [left + insetX, bottom - insetY], [right - insetX, bottom - insetY],
+          ];
+          if (!corners.every(([x, y]) => hits(node, x, y))) { value = null; break; }
+        }
+        value = Object.values(bounds).every(Number.isFinite) && right > left && bottom > top &&
+          hits(node, point.x, point.y)
+          ? { ref: makeRef(node), documentToken: state.token, point, rect: bounds }
+          : null;
+        break;
+      }
       case "devicePixelRatio":
         value = globalThis.devicePixelRatio;
         break;
@@ -867,12 +984,37 @@ export async function pageCommand(input) {
         break;
       }
       case "snapshot": {
-        const nodes = elements(root)
+        check(!(input.scope !== undefined && input.root !== undefined), "INVALID_ARGUMENT", "A snapshot cannot combine scope and root.");
+        check(input.maxDepth === undefined || Number.isInteger(input.maxDepth) && input.maxDepth >= 0 && input.maxDepth <= 64);
+        let scope = input.root === undefined || input.root === "document" ? root : getRef(input.root);
+        if (input.scope !== undefined) {
+          check(typeof input.scope === "string" && input.scope.length > 0 && input.scope.length <= 8192);
+          const matches = selectCSS(root, input.scope);
+          check(matches.length === 1, matches.length > 1 ? "AMBIGUOUS_TARGET" : "INVALID_TARGET", "A snapshot scope must identify one element.");
+          scope = matches[0];
+        }
+        const candidates = [...(scope.nodeType === 1 ? [scope] : []), ...elements(scope)]
           .filter(
             (n) =>
               visible(n) && (role(n) !== "generic" || n.children.length === 0),
-          )
-          .map(describe);
+          );
+        const parents = new Map(), depths = new Map(), allowed = new Set();
+        const interactiveRoles = new Set(["button", "link", "textbox", "searchbox", "checkbox", "radio", "switch", "combobox", "listbox", "slider", "spinbutton", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "treeitem"]);
+        for (const node of candidates) {
+          let parent = composedParent(node);
+          while (parent && !depths.has(parent) && parent !== scope) parent = composedParent(parent);
+          const depth = node === scope ? 1 : (depths.get(parent) ?? 0) + 1;
+          parents.set(node, depths.has(parent) ? parent : undefined);
+          depths.set(node, depth);
+          if (depth > (input.maxDepth ?? Infinity)) continue;
+          const interesting = input.interactiveOnly
+            ? structuralExposure(node) && (interactiveRoles.has(role(node)) || node.isContentEditable || node.matches?.("input,select,textarea,button,summary,a[href],label[for]"))
+            : !input.compact || role(node) !== "generic" || !!name(node);
+          if (interesting) {
+            for (let current = node; current; current = parents.get(current)) allowed.add(current);
+          }
+        }
+        const nodes = [];
         value = {
           url: location.href,
           title: document.title,
@@ -884,6 +1026,23 @@ export async function pageCommand(input) {
           },
           truncated: false,
         };
+        // Count actual JSON bytes before allocating more references. A
+        // bounded prefix retains the existing flat PageSnapshot shape.
+        let size = encodeSize(value);
+        for (const node of candidates) {
+          if (!allowed.has(node)) continue;
+          let description;
+          try { description = describe(node); }
+          catch (error) {
+            if (error.code !== "QUEUE_FULL") throw error;
+            value.truncated = true;
+            break;
+          }
+          const nextSize = size + encodeSize(description) + (nodes.length ? 1 : 0);
+          if (nextSize > maxBytes) { value.truncated = true; break; }
+          nodes.push(description);
+          size = nextSize;
+        }
         bounded(value);
         break;
       }
@@ -962,16 +1121,46 @@ export async function pageCommand(input) {
           : input.reportPendingReason && !node ? { pendingReason: "element_not_found" } : null;
         break;
       }
+      case "writeTarget": {
+        const node = unique(true);
+        let condition;
+        if (input.writeKind === "fill") {
+          check(!node.readOnly && (node.isContentEditable || ["INPUT", "TEXTAREA"].includes(node.tagName)),
+            "INVALID_TARGET", "The target is not an editable text control.");
+          const value = input.value ?? input.text;
+          check(typeof value === "string");
+          condition = { kind: "value", value };
+        } else if (input.writeKind === "selectOption") {
+          condition = { kind: "selected", values: [...new Set(selectedOptions(node))].map(option => option.value) };
+        } else failure("INVALID_ARGUMENT", "The write target has an unknown operation.");
+        value = { ref: makeRef(node), documentToken: state.token, condition };
+        break;
+      }
+      case "postcondition": {
+        const node = unique(), condition = input.condition;
+        check(state.token === input.expectedDocumentToken, "STALE_REF", "The original action document changed.");
+        if (condition.kind === "value") {
+          value = (node.isContentEditable ? node.textContent : node.value) === condition.value;
+        } else if (condition.kind === "checked") {
+          value = typeof node.checked === "boolean" && node.checked === condition.checked;
+        } else if (condition.kind === "selected") {
+          check(node.tagName === "SELECT", "INVALID_TARGET", "The original select target changed.");
+          const actual = [...node.selectedOptions].map(option => option.value).sort();
+          const expected = [...condition.values].sort();
+          value = actual.length === expected.length && actual.every((entry, index) => entry === expected[index]);
+        } else failure("INVALID_ARGUMENT", "The element postcondition is unknown.");
+        break;
+      }
       case "fill": {
         const node = unique(true),
           expected = input.value ?? input.text;
         setValue(node, expected);
         check(
           (node.isContentEditable ? node.textContent : node.value) === expected,
-          "INVALID_TARGET",
+          "INPUT_UNCONFIRMED",
           "The input did not retain the requested value.",
         );
-        value = null;
+        value = input.captureReceipt ? { verified: true } : null;
         break;
       }
       case "focus": {
@@ -990,29 +1179,8 @@ export async function pageCommand(input) {
       }
       case "selectOption": {
         const node = unique(true);
-        check(
-          node.tagName === "SELECT",
-          "INVALID_TARGET",
-          "The target is not a select element.",
-        );
-        const values = Array.isArray(input.values ?? input.value)
-          ? (input.values ?? input.value)
-          : [input.values ?? input.value];
-        check(node.multiple || values.length <= 1);
-        const matches = values.map((item) =>
-          [...node.options].find((o, index) =>
-            typeof item === "string"
-              ? o.value === item
-              : (item.value === undefined || o.value === item.value) &&
-                (item.label === undefined || o.label === item.label) &&
-                (item.index === undefined || index === item.index),
-          ),
-        );
-        check(
-          matches.every(Boolean),
-          "INVALID_TARGET",
-          "A requested select option is missing.",
-        );
+        const matches = selectedOptions(node);
+        inputDispatched = true;
         for (const option of node.options)
           option.selected = matches.includes(option);
         node.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
@@ -1022,9 +1190,10 @@ export async function pageCommand(input) {
         check(
           actual.length === value.length &&
             actual.every((item) => value.includes(item)),
-          "INVALID_TARGET",
+          "INPUT_UNCONFIRMED",
           "The select did not retain the requested option values.",
         );
+        if (input.captureReceipt) value = { verified: true, values: value };
         break;
       }
       case "checked": {
@@ -1134,12 +1303,14 @@ export async function pageCommand(input) {
     return {
       ok: false,
       error: {
-        code: typeof cause?.code === "string" ? cause.code : "INVALID_ARGUMENT",
+        code: inputDispatched ? "INPUT_UNCONFIRMED" : typeof cause?.code === "string" ? cause.code : "INVALID_ARGUMENT",
         message:
           typeof cause?.code === "string"
             ? cause.message
             : "The page command could not be completed.",
         ...(typeof cause?.reason === "string" ? { reason: cause.reason } : {}),
+        dispatched: inputDispatched,
+        effect: inputDispatched ? "unknown" : "none",
       },
     };
   }

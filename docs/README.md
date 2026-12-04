@@ -17,4 +17,11 @@ Skill 私有 scripts/ 不注册成 agent.scripts，不能按 scriptName 直接�
 
 [Nexum Android](../packages/android/README.md) 是 Android 专用的可选控制包；普通 Client 与受管 Extension 共用 Node.js ADB Driver 和自有 Android 应用 Nexum Link。实现、真实设备验收及发行分别记录，不默认安装。
 
+
+[Nexum Agent Desktop](agent-desktop/README.md) 是官方可选的原生桌面自动化 Extension，采用 Koffi 直接调用 Rust FFI；包含完整 CLI/C ABI 能力矩阵、六平台 Native/Helper、SDK、Session/Worker 生命周期与验收合同。它不默认安装，不新增 MCP Server 或独立 Daemon。
+
 第三方原始参考资料仅作本地开发参考，不随公开仓库分发；当前设计、来源说明和实际实现状态分别维护。
+
+## Agent Desktop Automation
+
+[Agent Desktop Automation](agent-desktop/README.md)：@nexum-hub/agent-desktop 的完整上游能力继承、Rust C ABI/Koffi、Native API、AI SDK、Node 生命周期与跨平台验收文档。它与本仓库的 Wails Desktop 客户端分离；当前仅完成设计与计划。

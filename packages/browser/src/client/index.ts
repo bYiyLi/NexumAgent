@@ -115,6 +115,12 @@ class Router {
         "A screenshot cannot combine fullPage with an explicit clip.",
       );
     }
+    if (["tab.snapshot", "frame.snapshot"].includes(path)) {
+      const o = value.options as { scope?: string; root?: string } | undefined;
+      requireArgument(!(o?.scope !== undefined && o.root !== undefined), "A snapshot cannot combine scope and root.");
+    }
+    if (["tab.semanticSnapshot", "tab.writeObservation"].includes(path))
+      requireArgument(value.annotate !== true || value.screenshot === true, "Annotated observation requires screenshot:true.");
     const target = (value.target ??
       (value.locator as { target?: unknown } | undefined)?.target) as
       t.BrowserTarget | undefined;
@@ -288,16 +294,16 @@ function locatorObject(
         options: opts("dblclick", value),
       }),
     check: (value?: t.LocatorCheckOptions) =>
-      invoke<void>("check", { options: opts("check", value) }),
+      invoke<void | t.WaitResult>("check", { options: opts("check", value) }),
     uncheck: (value?: t.LocatorCheckOptions) =>
-      invoke<void>("uncheck", { options: opts("uncheck", value) }),
+      invoke<void | t.WaitResult>("uncheck", { options: opts("uncheck", value) }),
     setChecked: (checked: boolean, value?: t.LocatorCheckOptions) =>
-      invoke<void>("setChecked", {
+      invoke<void | t.WaitResult>("setChecked", {
         checked,
         options: opts("setChecked", value),
       }),
-    fill: (value: string, o?: { timeoutMs?: number }) =>
-      invoke<void>("fill", { value, options: opts("fill", o) }),
+    fill: (value: string, o?: t.LocatorFillOptions) =>
+      invoke<void | t.WaitResult>("fill", { value, options: opts("fill", o) }),
     press: (
       value: string,
       o?: { timeoutMs?: number; modifiers?: t.KeyboardModifier[] },
@@ -311,9 +317,9 @@ function locatorObject(
       invoke<void>("type", { value, options: opts("type", o) }),
     selectOption: (
       value: t.SelectOptionInput | t.SelectOptionInput[],
-      o?: { timeoutMs?: number },
+      o?: t.LocatorSelectOptionOptions,
     ) =>
-      invoke<void>("selectOption", { value, options: opts("selectOption", o) }),
+      invoke<void | t.WaitResult>("selectOption", { value, options: opts("selectOption", o) }),
     getAttribute: (name: string, o?: { timeoutMs?: number }) =>
       invoke<string | null>("getAttribute", {
         name,
@@ -413,10 +419,16 @@ function frameLocator(
     "At most eight nested frame selectors are allowed.",
   );
   const path = freeze([...framePath]);
+  const create = (query: t.LocatorData) =>
+    locatorObject(router, { target, framePath: path, query });
   return freeze({
-    ...queryMethods((query) =>
-      locatorObject(router, { target, framePath: path, query }),
-    ),
+    ...queryMethods(create),
+    locator: (selector: string | t.LocatorData) =>
+      create(
+        typeof selector === "string"
+          ? { kind: "selector", selector }
+          : selector,
+      ),
     frameLocator: (selector: string) =>
       frameLocator(router, target, [...path, selector]),
   });
@@ -442,20 +454,20 @@ function makeFrame(
   const path = freeze([...input.framePath]);
   return freeze({
     ...frameLocator(router, target, path),
-    snapshot: (value?: { maxBytes?: number }) =>
+    snapshot: (value?: t.FrameSnapshotOptions) =>
       router.call<t.PageSnapshot>("frame.snapshot", {
         target,
         framePath: path,
         options: router.option("frame.snapshot", value),
       }),
-    click: (ref: string, value?: { timeoutMs?: number }) =>
+    click: (ref: string, value?: t.LocatorClickOptions) =>
       router.call<t.ActionResult>("frame.click", {
         target,
         framePath: path,
         ref,
         options: router.option("frame.click", value),
       }),
-    fill: (ref: string, text: string, value?: { timeoutMs?: number }) =>
+    fill: (ref: string, text: string, value?: t.LocatorFillOptions) =>
       router.call<t.ActionResult>("frame.fill", {
         target,
         framePath: path,
@@ -816,6 +828,17 @@ function makeBrowser(router: Router, value: t.BrowserInfo): t.Browser {
         options: router.option("tabs.content", options),
       }),
   };
+  const cookies = freeze({
+    async list(value: t.StorageReadOptions & { tabId: string }) {
+      const o = dataObject(value, ["tabId", "origin", "cursor", "limit", "maxBytes"]);
+      requireArgument(typeof o.tabId === "string" && o.tabId.length > 0, "Cookie metadata requires an explicit authorized Tab.");
+      const { tabId, ...options } = o;
+      const descriptor = await router.call<t.TabDescriptor>("tabs.get", { target, id: tabId });
+      tabFrom(descriptor);
+      const cookieTarget = queryTarget(dataObject(descriptor).target as t.BrowserTarget, true);
+      return await router.call<t.CookieMetadataItems>("cookies.list", { target: cookieTarget, options });
+    },
+  });
   const user = {
     openTabs: () =>
       router.call<t.BrowserUserTabInfo[]>("user.openTabs", { target }),
@@ -835,6 +858,7 @@ function makeBrowser(router: Router, value: t.BrowserInfo): t.Browser {
     type: "extension" as const,
     profileName: info.profileName,
     downloads,
+    cookies,
     tabs,
     user,
     capabilities,
@@ -885,6 +909,60 @@ function makeTab(
   const queries = queryMethods((query) =>
     locatorObject(router, { target, framePath: [], query }),
   );
+  const network = freeze({
+    requests: (value?: t.NetworkRequestsOptions) =>
+      call<t.NetworkRequests>("network.requests", { options: opts("network.requests", value) }),
+    request: (id: string, value?: { requestBody?: boolean; responseBody?: boolean; maxBytes?: number }) =>
+      call<t.NetworkRequest>("network.request", { id, options: opts("network.request", value) }),
+    route: (matcher: t.NetworkRouteMatcher, action: t.NetworkRouteAction) =>
+      call<{ id: string }>("network.route", { matcher, action }),
+    unroute: (id: string) => call<{ removed: boolean }>("network.unroute", { id }),
+    har: {
+      start: (value?: { maxEntries?: number; maxBytes?: number; maxDurationMs?: number }) =>
+        call<{ id: string }>("network.har.start", { options: opts("network.har.start", value) }),
+      stop: () => call<t.BrowserArtifact>("network.har.stop"),
+    },
+  });
+  const storageArea = (area: "local" | "session") => freeze({
+    keys: (value?: t.StorageReadOptions) =>
+      call<t.StorageItems<string>>("storage.keys", { area, options: opts("storage.keys", value) }),
+    entries: (value?: t.StorageReadOptions) =>
+      call<t.StorageItems<t.StorageEntry>>("storage.entries", { area, options: opts("storage.entries", value) }),
+    get: (key: string, value?: Pick<t.StorageReadOptions, "origin" | "maxBytes">) =>
+      call<t.StorageValue>("storage.get", { area, key, options: opts("storage.get", value) }),
+  });
+  const storage = freeze({ local: storageArea("local"), session: storageArea("session") });
+  const diagnostics = freeze({
+    console: (value?: t.DiagnosticReadOptions & { levels?: t.DiagnosticLevel[] }) =>
+      call<t.DiagnosticEntries<t.DiagnosticConsoleEntry>>("diagnostics.console", { options: opts("diagnostics.console", value) }),
+    errors: (value?: t.DiagnosticReadOptions) =>
+      call<t.DiagnosticEntries<t.DiagnosticErrorEntry>>("diagnostics.errors", { options: opts("diagnostics.errors", value) }),
+    trace: {
+      start: (value?: t.DiagnosticTraceOptions) =>
+        call<t.DiagnosticTrace>("diagnostics.trace.start", { options: opts("diagnostics.trace.start", value) }),
+      stop: () => call<t.BrowserArtifact>("diagnostics.trace.stop"),
+    },
+  });
+  const visual = freeze({
+    capture: (value?: { maxEdgePx?: number }) =>
+      call<t.VisualCapture>("visual.capture", { options: opts("visual.capture", value) }),
+    diff: (id: string, value?: { image?: boolean; threshold?: number }) =>
+      call<t.VisualDifference>("visual.diff", { id, options: opts("visual.diff", value) }),
+    recording: {
+      start: (value?: t.VisualRecordingOptions) =>
+        call<t.VisualRecording>("visual.recording.start", { options: opts("visual.recording.start", value) }),
+      stop: (id: string) => call<t.VisualRecordingResult>("visual.recording.stop", { id }),
+    },
+  });
+  const performance = freeze({
+    timing: (value?: { limit?: number; maxBytes?: number }) =>
+      call<t.PerformanceTiming>("performance.timing", { options: opts("performance.timing", value) }),
+    metrics: () => call<t.PerformanceMetrics>("performance.metrics"),
+  });
+  const audit = freeze({
+    accessibility: (value?: t.AccessibilityAuditOptions) =>
+      call<t.AccessibilityAudit>("audit.accessibility", { options: opts("audit.accessibility", value) }),
+  });
   const cancelWaiter = async (id: string, primaryFailed: boolean) => {
     try {
       await router.call("waiters.cancel", { id }, false);
@@ -1226,6 +1304,12 @@ function makeTab(
     assets,
     cdp,
     webmcp,
+    network,
+    storage,
+    diagnostics,
+    visual,
+    performance,
+    audit,
     capabilities,
     goBack: (options?: t.NavigationOptions) =>
       call<t.ActionResult>("tab.goBack", {
@@ -1270,11 +1354,11 @@ function makeTab(
       }) satisfies t.PageObservation;
     },
     semanticSnapshot: (options?: t.SemanticObservationOptions) => {
-      const o = options === undefined ? {} : dataObject(options, ["screenshot"]);
+      const o = options === undefined ? {} : dataObject(options, ["screenshot", "annotate", "diff", "interactiveOnly", "compact", "maxDepth", "maxBytes", "scope"]);
       return call<t.SemanticPageObservation>("tab.semanticSnapshot", o);
     },
     writeObservation: (options?: t.SemanticObservationOptions) => {
-      const o = options === undefined ? {} : dataObject(options, ["screenshot"]);
+      const o = options === undefined ? {} : dataObject(options, ["screenshot", "annotate", "diff", "interactiveOnly", "compact", "maxDepth", "maxBytes", "scope"]);
       return call<t.OutputIntent>("tab.writeObservation", o);
     },
     screenshot: (options?: t.ScreenshotOptions) =>
@@ -1294,11 +1378,7 @@ function makeTab(
         ? undefined
         : makeDialog(router, value, target);
     },
-    snapshot: (options?: {
-      maxBytes?: number;
-      root?: string;
-      frame?: string;
-    }) =>
+    snapshot: (options?: t.TabSnapshotOptions) =>
       call<t.PageSnapshot>("tab.snapshot", {
         options: opts("tab.snapshot", options),
       }),
@@ -1307,7 +1387,7 @@ function makeTab(
         ref,
         options: opts("tab.click", options),
       }),
-    fill: (ref: string, text: string, options?: { timeoutMs?: number }) =>
+    fill: (ref: string, text: string, options?: t.LocatorFillOptions) =>
       call<t.ActionResult>("tab.fill", {
         ref,
         text,
@@ -1324,7 +1404,8 @@ function makeTab(
     selectOption: (
       ref: string,
       values: t.SelectOptionInput | t.SelectOptionInput[],
-    ) => call<t.ActionResult>("tab.selectOption", { ref, values }),
+      options?: t.LocatorSelectOptionOptions,
+    ) => call<t.ActionResult>("tab.selectOption", { ref, values, options: opts("tab.selectOption", options) }),
     scroll: (options: Parameters<t.Tab["scroll"]>[0]) =>
       call<t.ActionResult>("tab.scroll", {
         options: opts("tab.scroll", options),
@@ -1415,6 +1496,23 @@ export function createBrowserClient(
           router,
           await router.call<t.BrowserInfo>("browsers.getForUrl", { url }),
         ),
+    },
+    remote: {
+      status: () => router.call<t.BrowserRemoteStatus>("remote.status", {}),
+      configure: async (input: t.BrowserRemoteConfiguration) =>
+        router.call<t.BrowserRemoteStatus>("remote.configure",
+          dataObject(input, ["enabled", "publicUrl", "endpoints", "port", "portCount"])),
+      credentials: {
+        register: async (input: t.BrowserRemoteCredentialRegistration) =>
+          router.call<t.BrowserRemoteCredential>("remote.credentials.register",
+            dataObject(input, ["id", "verifier", "browserProfileId", "label", "externalEnvironmentId"])),
+        list: () => router.call<(t.BrowserRemoteCredential | t.BrowserRemoteInstallation)[]>("remote.credentials.list", {}),
+        revoke: (id: string) =>
+          router.call<t.BrowserRemoteCredentialRevocation>("remote.credentials.revoke", { id }),
+      },
+      installation: {
+        reset: () => router.call<t.BrowserRemoteInstallation>("remote.installation.reset", {}),
+      },
     },
   });
 }

@@ -1,0 +1,224 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 85a4b82..302378b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -54,6 +54,7 @@ dependencies = [
+ name = "agent-desktop-ffi"
+ version = "1.4.0"
+ dependencies = [
++ "agent-desktop",
+  "agent-desktop-core",
+  "agent-desktop-linux",
+  "agent-desktop-macos",
+diff --git a/crates/ffi/Cargo.toml b/crates/ffi/Cargo.toml
+index 6148d08..88939ac 100644
+--- a/crates/ffi/Cargo.toml
++++ b/crates/ffi/Cargo.toml
+@@ -13,6 +13,7 @@ panic-injection = []
+ crate-type = ["cdylib", "rlib"]
+ 
+ [dependencies]
++agent-desktop = { path = "../../src" }
+ smallvec.workspace = true
+ serde_json.workspace = true
+ tracing.workspace = true
+diff --git a/crates/ffi/tests/command_runtime_link_poc.rs b/crates/ffi/tests/command_runtime_link_poc.rs
+new file mode 100644
+index 0000000..87c3476
+--- /dev/null
++++ b/crates/ffi/tests/command_runtime_link_poc.rs
+@@ -0,0 +1,4 @@
++#[test]
++fn ffi_can_link_cli_package_as_shared_runtime_library_without_cycle() {
++    assert_eq!(agent_desktop::nexum_poc_runtime_link(), "1.4.0");
++}
+diff --git a/crates/macos/src/bin/agent-desktop-macos-helper.rs b/crates/macos/src/bin/agent-desktop-macos-helper.rs
+index de5666f..0b98ce0 100644
+--- a/crates/macos/src/bin/agent-desktop-macos-helper.rs
++++ b/crates/macos/src/bin/agent-desktop-macos-helper.rs
+@@ -1,3 +1,37 @@
++use agent_desktop_core::SystemOps;
++use agent_desktop_macos::MacOSAdapter;
++use std::io::Write;
++
+ fn main() {
++    // POC-only sentinel: proves the launched image is the helper binary, not Node Host.
++    if std::env::var_os("NEXUM_POC_HELPER_PROBE").is_some() {
++        match std::env::current_exe() {
++            Ok(path) => println!("{}", path.display()),
++            Err(error) => {
++                eprintln!("current_exe: {error}");
++                std::process::exit(3);
++            }
++        }
++        return;
++    }
++
++    let adapter = MacOSAdapter::new();
++    if let Some(result) = adapter.run_cursor_overlay_child() {
++        std::process::exit(if result.is_ok() { 0 } else { 1 });
++    }
++
++    if let Some((code, response)) = agent_desktop_macos::permission_prompt_helper_from_env() {
++        let stdout = std::io::stdout();
++        let mut writer = stdout.lock();
++        if writer.write_all(response.as_bytes()).and_then(|_| writer.write_all(b"\n")).and_then(|_| writer.flush()).is_err() {
++            std::process::exit(3);
++        }
++        std::process::exit(i32::from(code));
++    }
++
++    if let Some(code) = agent_desktop_macos::permission_guide_from_env() {
++        std::process::exit(i32::from(code));
++    }
++
+     std::process::exit(agent_desktop_macos::clipboard_helper_from_env());
+ }
+diff --git a/crates/macos/src/input/clipboard/clipboard_helper_identity_tests.rs b/crates/macos/src/input/clipboard/clipboard_helper_identity_tests.rs
+index 15972d0..5863b60 100644
+--- a/crates/macos/src/input/clipboard/clipboard_helper_identity_tests.rs
++++ b/crates/macos/src/input/clipboard/clipboard_helper_identity_tests.rs
+@@ -131,3 +131,43 @@ fn helper_identity_accepts_current_user_acl_on_helper_and_ancestor() {
+     std::fs::remove_file(helper).unwrap();
+     std::fs::remove_dir(root).unwrap();
+ }
++
++
++#[test]
++fn nexum_poc_explicit_helper_path_is_resolved_and_revalidated() {
++    let helper = std::env::var_os("NEXUM_POC_HELPER_PATH")
++        .map(std::path::PathBuf::from)
++        .expect("POC helper path");
++    let previous = std::env::var_os("AGENT_DESKTOP_MACOS_HELPER_PATH");
++    unsafe { std::env::set_var("AGENT_DESKTOP_MACOS_HELPER_PATH", &helper); }
++    let identity = HelperIdentity::discover().expect("explicit helper path must pass identity checks");
++    assert_eq!(identity.path, helper.canonicalize().expect("canonical helper path"));
++    identity.revalidate().expect("helper identity must remain stable");
++    match previous {
++        Some(value) => unsafe { std::env::set_var("AGENT_DESKTOP_MACOS_HELPER_PATH", value); },
++        None => unsafe { std::env::remove_var("AGENT_DESKTOP_MACOS_HELPER_PATH"); },
++    }
++}
++
++
++#[test]
++fn nexum_poc_shared_resolver_spawns_helper_not_node_host() {
++    let helper = std::env::var_os("NEXUM_POC_HELPER_PATH")
++        .map(std::path::PathBuf::from)
++        .expect("POC helper path");
++    let previous = std::env::var_os("AGENT_DESKTOP_MACOS_HELPER_PATH");
++    unsafe { std::env::set_var("AGENT_DESKTOP_MACOS_HELPER_PATH", &helper); }
++    let identity = crate::input::HelperIdentity::discover().expect("helper identity");
++    identity.revalidate().expect("helper identity revalidation");
++    let output = std::process::Command::new(&identity.path)
++        .env("NEXUM_POC_HELPER_PROBE", "1")
++        .output()
++        .expect("launch helper-only process");
++    assert!(output.status.success());
++    let reported = String::from_utf8(output.stdout).expect("helper path output");
++    assert_eq!(reported.trim(), identity.path.to_string_lossy());
++    match previous {
++        Some(value) => unsafe { std::env::set_var("AGENT_DESKTOP_MACOS_HELPER_PATH", value); },
++        None => unsafe { std::env::remove_var("AGENT_DESKTOP_MACOS_HELPER_PATH"); },
++    }
++}
+diff --git a/crates/macos/src/input/clipboard/mod.rs b/crates/macos/src/input/clipboard/mod.rs
+index 0b11d86..b04879e 100644
+--- a/crates/macos/src/input/clipboard/mod.rs
++++ b/crates/macos/src/input/clipboard/mod.rs
+@@ -40,6 +40,7 @@ mod clipboard_helper_dl;
+ #[cfg(target_os = "macos")]
+ #[path = "clipboard_helper_identity.rs"]
+ mod clipboard_helper_identity;
++pub(crate) use clipboard_helper_identity::HelperIdentity;
+ 
+ #[cfg(target_os = "macos")]
+ #[path = "clipboard_helper_process.rs"]
+diff --git a/crates/macos/src/input/mod.rs b/crates/macos/src/input/mod.rs
+index 7284dfc..10155e3 100644
+--- a/crates/macos/src/input/mod.rs
++++ b/crates/macos/src/input/mod.rs
+@@ -1,6 +1,7 @@
+ mod adapter;
+ pub(crate) mod blocked_combo;
+ pub(crate) mod clipboard;
++pub(crate) use clipboard::HelperIdentity;
+ #[cfg(all(test, target_os = "macos", feature = "interactive-tests"))]
+ mod interactive_test;
+ pub(crate) mod keyboard;
+diff --git a/crates/macos/src/system/cursor_overlay/spawn.rs b/crates/macos/src/system/cursor_overlay/spawn.rs
+index 31a838a..b1f3906 100644
+--- a/crates/macos/src/system/cursor_overlay/spawn.rs
++++ b/crates/macos/src/system/cursor_overlay/spawn.rs
+@@ -85,13 +85,9 @@ fn spawn(
+             "Cursor overlay startup deadline elapsed",
+         ));
+     }
+-    let executable = std::env::current_exe().map_err(|error| {
+-        AdapterError::internal("Could not locate the cursor overlay executable")
+-            .with_platform_detail(error.to_string())
+-    })?;
+-    if executable.file_stem().and_then(|name| name.to_str()) != Some("agent-desktop") {
+-        return Ok(());
+-    }
++    let helper = crate::input::HelperIdentity::discover()?;
++    helper.revalidate()?;
++    let executable = helper.path;
+     let payload = serde_json::to_vec(control).map_err(|error| {
+         AdapterError::internal("Could not encode macOS cursor overlay control")
+             .with_platform_detail(error.to_string())
+diff --git a/crates/macos/src/system/permissions/permission_guide.rs b/crates/macos/src/system/permissions/permission_guide.rs
+index 7cb55ad..dedf300 100644
+--- a/crates/macos/src/system/permissions/permission_guide.rs
++++ b/crates/macos/src/system/permissions/permission_guide.rs
+@@ -35,10 +35,9 @@ pub(crate) fn start() -> Result<&'static str, AdapterError> {
+             );
+         }
+     };
+-    let executable = std::env::current_exe().map_err(|error| {
+-        AdapterError::internal("Could not locate the agent-desktop executable")
+-            .with_platform_detail(error.to_string())
+-    })?;
++    let helper = crate::input::HelperIdentity::discover()?;
++    helper.revalidate()?;
++    let executable = helper.path;
+     let host = host_app().unwrap_or_else(|| executable.clone());
+     let mut command = Command::new(&executable);
+     hand_over(&mut command, &lock);
+@@ -86,9 +85,13 @@ fn run_child(steps: &str) -> bool {
+ /// Each poll runs in a fresh process, because a long-lived process keeps the
+ /// Screen Recording answer it read at launch.
+ extern "C" fn granted(step: u8) -> bool {
+-    let Ok(executable) = std::env::current_exe() else {
++    let Ok(helper) = crate::input::HelperIdentity::discover() else {
+         return false;
+     };
++    if helper.revalidate().is_err() {
++        return false;
++    }
++    let executable = helper.path;
+     let mut command = Command::new(executable);
+     command
+         .env_remove(STEPS_ENV)
+diff --git a/crates/macos/src/system/permissions/permission_helper.rs b/crates/macos/src/system/permissions/permission_helper.rs
+index 4aab69e..79bf9f6 100644
+--- a/crates/macos/src/system/permissions/permission_helper.rs
++++ b/crates/macos/src/system/permissions/permission_helper.rs
+@@ -32,7 +32,9 @@ pub(crate) fn request(
+     deadline: Deadline,
+ ) -> Result<bool, AdapterError> {
+     deadline.ensure_remaining()?;
+-    let executable = canonical_current_executable()?;
++    let helper = crate::input::HelperIdentity::discover()?;
++    helper.revalidate()?;
++    let executable = helper.path;
+     let executable_text = executable.to_str().ok_or_else(|| {
+         AdapterError::internal("Permission helper executable path is not valid UTF-8")
+     })?;
+diff --git a/src/src/lib.rs b/src/src/lib.rs
+new file mode 100644
+index 0000000..a511b02
+--- /dev/null
++++ b/src/src/lib.rs
+@@ -0,0 +1 @@
++pub fn nexum_poc_runtime_link() -> &'static str { env!("CARGO_PKG_VERSION") }

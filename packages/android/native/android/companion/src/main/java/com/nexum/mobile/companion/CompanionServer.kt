@@ -156,7 +156,7 @@ internal class CompanionServer {
             val notificationComponent = android.content.ComponentName(CompanionRuntime.context, MobileNotificationListener::class.java).flattenToString()
             val notificationGranted = android.provider.Settings.Secure.getString(CompanionRuntime.context.contentResolver,
                 "enabled_notification_listeners")?.split(':')?.contains(notificationComponent) == true
-            val capabilities = mutableListOf("events.poll", "events.ack", "events.lease", "events.system", "media.prepare", "media.status", "media.download", "screen.phoneState")
+            val capabilities = mutableListOf("events.poll", "events.ack", "events.lease", "events.system", "media.prepare", "media.status", "media.download", "screen.phoneState", "sms.capabilities")
             capabilities.addAll(NativeDeviceControls.capabilities())
             if (CompanionRuntime.notificationListenerConnected) capabilities.add("events.notifications")
             if (CompanionRuntime.accessibility != null) capabilities.addAll(listOf("ui.tree", "actions.tapNode", "actions.type",
@@ -197,6 +197,8 @@ internal class CompanionServer {
             return if (route == "events/lease/renew") CompanionRuntime.renewEventLease(session, streamId, leaseId, guard)
                 else CompanionRuntime.releaseEventLease(session, streamId, leaseId, guard)
         }
+        NativeSmsGateway.handle(route, session, input, guard)?.let { return it }
+        NativeSystemControls.handle(route, session, input, guard)?.let { return it }
         NativeDeviceControls.handle(route, session, input, guard)?.let { return it }
         val service = CompanionRuntime.accessibility
             ?: throw ProtocolFailure("MOBILE_PERMISSION_REQUIRED", "Enable the Nexum Accessibility Service in Android Settings.", 403)

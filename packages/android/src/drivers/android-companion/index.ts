@@ -37,6 +37,7 @@ import {
 } from "../android-adb/process.js";
 import { companionProtocol, CompanionTransport } from "./transport.js";
 import { receiveCompanionRecording } from "./media.js";
+import { AndroidSystemControls, type SystemProxyInput } from "../../system/index.js";
 import {
   eventInput,
   eventUuid,
@@ -631,6 +632,21 @@ export class AndroidCompanionSession implements MobileSession {
     this.#authorize(context, "read");
     return await this.#call("device", {}, context);
   }
+
+  async smsCapabilities(context?: MobileCallContext): Promise<Record<string, unknown>> {
+    return await this.#call("sms/capabilities", {}, context);
+  }
+
+  #systemControls() {
+    return new AndroidSystemControls(this.#device.id, (endpoint, input, context, sideEffect) =>
+      this.#call(endpoint, input, this.#context(context), sideEffect));
+  }
+  systemStatus(context?: MobileCallContext) { return this.#systemControls().status(this.#context(context)); }
+  setSystemTimezone(input: { id: string }, context?: MobileCallContext) { return this.#systemControls().setTimezone(input, this.#context(context)); }
+  connectSystemProxy(input: SystemProxyInput, context?: MobileCallContext) { return this.#systemControls().connectProxy(input, this.#context(context)); }
+  disconnectSystemProxy(context?: MobileCallContext) { return this.#systemControls().disconnectProxy(this.#context(context)); }
+  enableSystemKiosk(context?: MobileCallContext) { return this.#systemControls().enableKiosk(this.#context(context)); }
+  disableSystemKiosk(context?: MobileCallContext) { return this.#systemControls().disableKiosk(this.#context(context)); }
 
   async eventSourceIdentity(
     context?: MobileCallContext,

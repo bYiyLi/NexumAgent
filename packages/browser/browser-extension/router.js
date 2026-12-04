@@ -10,13 +10,23 @@ import {
 } from "./errors.js";
 import { pageCommand } from "./page.js";
 import { observeSemantic } from "./semantic-observation.js";
+import { humanPointerPath } from "./pointer-path.js";
+import { createNetworkController } from "./network.js";
+import { createDiagnosticsController, diagnosticText } from "./diagnostics.js";
+import { createVisualDebuggingController } from "./visual-debugging.js";
+import { createPerformanceController } from "./performance.js";
+import { auditAccessibility } from "./accessibility-audit.js";
+import { createStorageController } from "./storage.js";
+export { humanPointerPath } from "./pointer-path.js";
 import {
   chord,
-  keyDescription,
+  heldModifiers,
   keyDown,
+  nativePlatformOS,
   keyToken,
   keyUp,
   pressKeys,
+  resolveKeys,
 } from "./keyboard.js";
 import { nativeNodeCommand } from "./native-node.js";
 import {
@@ -41,6 +51,11 @@ const maxEventBytes = 1024 * 1024;
 const now = () => Date.now();
 const targetFields = ["bootId", "browserId", "browserSessionId", "generation"];
 const options = (args) => args.options ?? args;
+const verifiedInputMethods = new Set([
+  "locator.click", "locator.dblclick", "tab.click", "frame.click", "dom.click", "dom.doubleClick",
+  "locator.fill", "tab.fill", "frame.fill", "dom.fill", "locator.selectOption", "tab.selectOption",
+  "locator.check", "locator.uncheck", "locator.setChecked",
+]);
 
 // Preserve the original download request. Only an explicitly awaited,
 // attachment response on the controlled tab receives this unique filename.
@@ -369,13 +384,15 @@ route("tabs.get", async (ctx, args) =>
 route(
   "tabs.new",
   async (ctx, args) => {
+    ctx.router.assertControlUrl(args.url);
     const tab = await ctx.chrome.tabs.create({
       ...(args.url === undefined ? {} : { url: args.url === "about:blank" ? "about:blank" : httpUrl(args.url) }),
-      active: options(args).active ?? true,
+      active: options(args).active ?? false,
     });
     const info = tabInfo(ctx, tab);
     // Bind the actual newly created native identity before returning it.
-    ctx.router.claim(ctx.lease, nativeId(info.id));
+    await ctx.router.claim(ctx.lease, nativeId(info.id));
+    (ctx.lease.createdTabs ??= new Set()).add(tab.id);
     await ctx.router.trackVisualTab({ ...ctx, target: info.target });
     return info;
   },
@@ -392,7 +409,7 @@ route(
   "tabs.select",
   async (ctx, args) => {
     const id = tabIdOf(ctx, args);
-    ctx.router.claim(ctx.lease, id);
+    await ctx.router.claim(ctx.lease, id);
     await ctx.chrome.tabs.update(id, { active: true });
     await ctx.router.trackVisualTab({
       ...ctx,
@@ -435,8 +452,10 @@ for (const [method, api] of [
 }
 route(
   "tab.navigate",
-  (ctx, args) =>
-    ctx.router.navigate(ctx, "navigate", httpUrl(args.url), options(args)),
+  (ctx, args) => {
+    ctx.router.assertControlUrl(args.url);
+    return ctx.router.navigate(ctx, "navigate", httpUrl(args.url), options(args));
+  },
   { needsTab: true, mutating: true },
 );
 route("user.openTabs", async (ctx) =>
@@ -454,7 +473,7 @@ route(
     const id = nativeId(
       typeof args.tab === "string" ? args.tab : (args.tab?.id ?? args.id),
     );
-    ctx.router.claim(ctx.lease, id);
+    await ctx.router.claim(ctx.lease, id);
     return tabInfo(ctx, await ctx.chrome.tabs.get(id));
   },
   { mutating: true },
@@ -561,8 +580,10 @@ route("management.windows.getAll", async (ctx, args) =>
 );
 route(
   "management.windows.create",
-  async (ctx, args) =>
-    nativeWindow(
+  async (ctx, args) => {
+    const input = options(args);
+    if (input.tabId !== undefined) await ctx.router.claim(ctx.lease, nativeId(input.tabId));
+    return nativeWindow(
       ctx,
       await ctx.chrome.windows.create(
         mappedOptions(
@@ -571,7 +592,8 @@ route(
           ["tabId"],
         ),
       ),
-    ),
+    );
+  },
   { mutating: true },
 );
 route(
@@ -611,7 +633,7 @@ route(
   "management.tabs.move",
   async (ctx, args) => {
     const id = tabIdOf(ctx, args);
-    ctx.router.claim(ctx.lease, id);
+    await ctx.router.claim(ctx.lease, id);
     const value = await ctx.chrome.tabs.move(
       id,
       mappedOptions(args, ["index", "windowId"], ["windowId"]),
@@ -624,7 +646,7 @@ route(
   "management.tabs.update",
   async (ctx, args) => {
     const id = tabIdOf(ctx, args);
-    ctx.router.claim(ctx.lease, id);
+    await ctx.router.claim(ctx.lease, id);
     const input = options(args);
     return nativeTab(
       ctx,
@@ -659,7 +681,7 @@ route(
       requireValue(decimal(input.createProperties.windowId) === windowId,
         "INVALID_TARGET", "The new group must belong to the tabs' current window.");
     for (const id of ids) ctx.router.canClaim(ctx.lease, id);
-    for (const id of ids) ctx.router.claim(ctx.lease, id);
+    for (const id of ids) await ctx.router.claim(ctx.lease, id);
     const id = await ctx.chrome.tabs.group({
       tabIds: ids,
       ...(input.groupId === undefined
@@ -682,7 +704,7 @@ route(
   async (ctx, args) => {
     const ids = arrayIds(args.ids ?? args.tabIds);
     for (const id of ids) ctx.router.canClaim(ctx.lease, id);
-    for (const id of ids) ctx.router.claim(ctx.lease, id);
+    for (const id of ids) await ctx.router.claim(ctx.lease, id);
     await ctx.chrome.tabs.ungroup(ids);
     return null;
   },
@@ -692,7 +714,7 @@ route(
   "management.tabs.close",
   async (ctx, args) => {
     const id = tabIdOf(ctx, args);
-    ctx.router.claim(ctx.lease, id);
+    await ctx.router.claim(ctx.lease, id);
     await ctx.router.closeNativeTab(ctx, id);
     return null;
   },
@@ -785,6 +807,67 @@ route("management.getAuditTrail", async (ctx, args) =>
 
 const pageRoute = (command) => async (ctx, args) =>
   ctx.router.page(ctx, { ...args, ...options(args), command });
+const elementConditions = new Set(["value", "checked", "selected"]);
+async function verifyWrite(ctx, args, exact, localCondition, mutate, changed = true) {
+  const expect = options(args).expect;
+  const framePath = exact.framePath;
+  requireValue(!(expect?.kind === "navigation" && framePath.length), "INVALID_ARGUMENT",
+    "For a nested frame, wait for its URL or a frame-local page condition.");
+  let navigation;
+  if (expect?.kind === "navigation")
+    navigation = await ctx.router.armWaiter(ctx, {
+      event: "navigation", url: expect.url, waitUntil: expect.waitUntil ?? "load",
+      timeoutMs: expect.timeoutMs ?? Math.min(15000, requireBudget(ctx)),
+    });
+  const read = condition => ctx.router.page(ctx, { ...exact, command: "postcondition", condition });
+  const unconfirmed = (code, message) => new BrowserActionError(code, message, {
+    dispatched: changed, effect: changed ? "unknown" : "none",
+  });
+  try {
+    const originalVersion = ctx.router.version(ctx.target.tabId);
+    const receipt = await mutate();
+    ctx.signal?.throwIfAborted();
+    try {
+      requireValue(await read(localCondition), "INPUT_UNCONFIRMED", "The original control did not retain the requested state.");
+    } catch (cause) {
+      ctx.signal?.throwIfAborted();
+      if (!(navigation && receipt?.verified === true && ctx.router.version(ctx.target.tabId) !== originalVersion)) {
+        if (!changed) throw cause;
+        throw unconfirmed("INPUT_UNCONFIRMED", "The original control did not confirm the requested state; observe before taking further action.");
+      }
+    }
+    if (!expect) return receipt?.values ?? null;
+    try {
+      if (elementConditions.has(expect.kind)) {
+        await ctx.router.poll(ctx, () => read(expect));
+      } else if (navigation) {
+        await ctx.router.getWaiter(ctx, navigation.id);
+      } else {
+        const result = await ctx.router.waitForCondition(ctx, { condition: expect, framePath });
+        ctx.router.feedback(ctx, "effect-confirmed");
+        return result;
+      }
+      const snapshot = await ctx.router.page(ctx, { command: "snapshot", framePath });
+      ctx.router.feedback(ctx, "effect-confirmed");
+      return { matched: true, snapshot: { ...ctx.router.target(ctx.target.tabId, ctx.lease), ...snapshot } };
+    } catch (cause) {
+      ctx.signal?.throwIfAborted();
+      if (cause instanceof BrowserActionError && ["TIMEOUT", "STALE_REF", "INVALID_TARGET", "WAITER_GONE"].includes(cause.code))
+        throw unconfirmed("EXPECTATION_UNCONFIRMED", "The page did not confirm the expected result; observe before taking further action.");
+      throw cause;
+    }
+  } finally {
+    if (navigation) await ctx.router.cancelWaiter(ctx, navigation.id).catch(() => {});
+  }
+}
+async function writeControl(ctx, args, command) {
+  const prepared = await ctx.router.page(ctx, { ...args, command: "writeTarget", writeKind: command });
+  const exact = { ref: prepared.ref, expectedDocumentToken: prepared.documentToken,
+    framePath: args.locator?.framePath ?? args.framePath ?? [], expectedFrameId: prepared.frameId };
+  if (command === "fill") await ctx.router.prepareKeyboardPointer(ctx, exact);
+  return verifyWrite(ctx, args, exact, prepared.condition, () =>
+    ctx.router.page(ctx, { ...args, ...exact, locator: undefined, query: undefined, command, captureReceipt: true }));
+}
 for (const method of [
   "count",
   "allTextContents",
@@ -805,13 +888,13 @@ route(
     })),
   { needsTab: true },
 );
-route("locator.fill", pageRoute("fill"), { needsTab: true, mutating: true });
-route("locator.selectOption", pageRoute("selectOption"), {
+route("locator.fill", (ctx, args) => writeControl(ctx, args, "fill"), { needsTab: true, mutating: true });
+route("locator.selectOption", (ctx, args) => writeControl(ctx, args, "selectOption"), {
   needsTab: true,
   mutating: true,
 });
 route("playwright.domSnapshot", pageRoute("domSnapshot"), { needsTab: true });
-route("tab.semanticSnapshot", (ctx, args) => observeSemantic(ctx, args.screenshot === true), { needsTab: true });
+route("tab.semanticSnapshot", (ctx, args) => observeSemantic(ctx, args), { needsTab: true });
 route(
   "dom.getVisibleTree",
   async (ctx, args) => ({
@@ -843,6 +926,7 @@ aliases(
       ...args,
       ...options(args),
       command: "snapshot",
+      framePath: args.framePath ?? (options(args).frame ? [options(args).frame] : []),
     })),
   }),
   { needsTab: true },
@@ -851,12 +935,7 @@ route("playwright.elementInfo", pageRoute("elementInfo"), { needsTab: true });
 route(
   "dom.fill",
   async (ctx, args) => {
-    await ctx.router.page(ctx, {
-      ...args,
-      nodeId: args.nodeId ?? args.node_id,
-      command: "fill",
-      value: args.text,
-    });
+    await writeControl(ctx, { ...args, nodeId: args.nodeId ?? args.node_id, value: args.text }, "fill");
     return ctx.router.actionResult(ctx);
   },
   { needsTab: true, mutating: true },
@@ -864,7 +943,7 @@ route(
 aliases(
   ["tab.fill", "frame.fill"],
   async (ctx, args) => {
-    await ctx.router.page(ctx, { ...args, command: "fill", value: args.text });
+    await writeControl(ctx, { ...args, value: args.text }, "fill");
     return ctx.router.actionResult(ctx);
   },
   { needsTab: true, mutating: true },
@@ -872,6 +951,7 @@ aliases(
 route(
   "tab.focus",
   async (ctx, args) => {
+    await ctx.router.prepareKeyboardPointer(ctx, args, "aiming");
     await ctx.router.page(ctx, { ...args, command: "focus" });
     return ctx.router.actionResult(ctx);
   },
@@ -880,7 +960,7 @@ route(
 route(
   "tab.selectOption",
   async (ctx, args) => {
-    await ctx.router.page(ctx, { ...args, command: "selectOption" });
+    await writeControl(ctx, args, "selectOption");
     return ctx.router.actionResult(ctx);
   },
   { needsTab: true, mutating: true },
@@ -1122,19 +1202,9 @@ const buttons = {
   4: "back",
   5: "forward",
 };
-const modifierMask = (keys = []) =>
-  keys.reduce(
-    (mask, key) =>
-      mask |
-      ({
-        Alt: 1,
-        Control: 2,
-        Meta: 4,
-        Shift: 8,
-        ControlOrMeta: /Mac/.test(globalThis.navigator?.platform ?? "") ? 4 : 2,
-      }[key] ?? 0),
-    0,
-  );
+const modifierMask = async (ctx, keys = []) =>
+  (await resolveKeys(ctx, keys.filter(key => ["Alt", "Control", "Meta", "Shift", "ControlOrMeta"].includes(key))))
+    .reduce((mask, key) => mask | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8 }[key.key] ?? 0), 0);
 async function point(ctx, args) {
   requireValue(Number.isFinite(args.x) && Number.isFinite(args.y));
   return { x: args.x, y: args.y };
@@ -1161,37 +1231,15 @@ async function readyForInput(ctx, framePath = []) {
   }
 }
 
-// Build the points for real Chrome Input.dispatchMouseEvent calls, not a
-// decorative animation that runs independently of the actual input.
-export function humanPointerPath(from, to, maxSteps = 28) {
-  const dx = to.x - from.x,
-    dy = to.y - from.y,
-    distance = Math.hypot(dx, dy);
-  if (distance < 12) return [{ x: to.x, y: to.y, delayMs: 0 }];
-  const steps = Math.min(maxSteps, Math.max(3, Math.ceil(distance / 28))),
-    durationMs = Math.min(420, Math.max(110, 85 + distance * 0.35)),
-    bend = Math.min(18, distance * 0.08) *
-      (Math.sin(from.x * 0.013 + to.y * 0.017) < 0 ? -1 : 1);
-  const points = [];
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps,
-      eased = t * t * (3 - 2 * t),
-      arc = Math.sin(Math.PI * t) * bend;
-    points.push({
-      x: i === steps ? to.x : from.x + dx * eased - (dy / distance) * arc,
-      y: i === steps ? to.y : from.y + dy * eased + (dx / distance) * arc,
-      delayMs: i === steps ? 0 : durationMs / steps,
-    });
-  }
-  return points;
-}
 async function click(ctx, args, double = false) {
+  const modifiers = await modifierMask(ctx, args.modifiers ?? args.keypress);
   if (!args.resolvedTarget) await readyForInput(ctx);
   let p = await point(ctx, args);
   const button = buttons[args.button ?? "left"];
   requireValue(button);
   const count = double ? 2 : (args.clickCount ?? 1);
   requireValue(Number.isInteger(count) && count >= 1 && count <= 3);
+  await ctx.router.prepareMousePress(ctx);
   const framePath = args.framePath ?? [];
   const originalVersion = ctx.router.version(ctx.target.tabId);
   const originalDialog = ctx.router.dialog(ctx)?.dialogId;
@@ -1205,6 +1253,7 @@ async function click(ctx, args, double = false) {
       type: "mouseMoved",
       ...p,
       button: "none",
+      ...(modifiers ? { modifiers } : {}),
     });
     let framePoint = args.framePoint;
     if (args.expectedRef) {
@@ -1278,7 +1327,7 @@ async function click(ctx, args, double = false) {
         ...p,
         button,
         clickCount: i,
-        modifiers: modifierMask(args.modifiers ?? args.keypress),
+        modifiers,
       });
       if (args.duration > 0) await ctx.router.delay(ctx, args.duration * 1000);
       await ctx.router.send({ ...ctx, observeClickDialog: true }, "Input.dispatchMouseEvent", {
@@ -1286,7 +1335,7 @@ async function click(ctx, args, double = false) {
         ...p,
         button,
         clickCount: i,
-        modifiers: modifierMask(args.modifiers ?? args.keypress),
+        modifiers,
       });
       if (openedDialog()) {
         if (i < count)
@@ -1340,6 +1389,7 @@ async function click(ctx, args, double = false) {
         "Native pointer delivery returned, but the target document did not confirm the expected trusted click event.",
         { dispatched: true, effect: "unknown" },
       );
+    ctx.router.feedback(ctx, "click-confirmed");
     // Let the browser process the resulting task/render turn before the next
     // input, without misrepresenting arbitrary asynchronous business work.
     const remaining = remainingBudget(ctx);
@@ -1369,7 +1419,7 @@ route(
     await ctx.router.send(ctx, "Input.dispatchMouseEvent", {
       type: "mouseMoved",
       ...(await point(ctx, input)),
-      modifiers: modifierMask(input.keys),
+      modifiers: await modifierMask(ctx, input.keys),
     });
     return null;
   },
@@ -1379,6 +1429,7 @@ route(
   "cua.scroll",
   async (ctx, args) => {
     const input = options(args);
+    const modifiers = await modifierMask(ctx, input.keypress);
     requireValue(
       Number.isFinite(input.scrollX) && Number.isFinite(input.scrollY),
     );
@@ -1387,14 +1438,14 @@ route(
     await ctx.router.send(ctx, "Input.dispatchMouseEvent", {
       type: "mouseMoved",
       ...(await point(ctx, input)),
-      modifiers: modifierMask(input.keypress),
+      modifiers,
     });
     await ctx.router.send(ctx, "Input.dispatchMouseEvent", {
       type: "mouseWheel",
       ...(await point(ctx, input)),
       deltaX: input.scrollX,
       deltaY: input.scrollY,
-      modifiers: modifierMask(input.keypress),
+      modifiers,
     });
     return null;
   },
@@ -1404,6 +1455,8 @@ aliases(
   ["cua.type", "dom.type"],
   async (ctx, args) => {
     stringData(options(args).text);
+    await ctx.router.prepareInputFocus(ctx);
+    await ctx.router.prepareKeyboardPointer(ctx);
     await ctx.router.send(ctx, "Input.insertText", {
       text: options(args).text,
     });
@@ -1414,7 +1467,12 @@ aliases(
 aliases(
   ["cua.keypress", "dom.keypress"],
   async (ctx, args) => {
-    await pressKeys(ctx, options(args).keys, options(args).duration ?? 0);
+    const keys = options(args).keys;
+    await resolveKeys(ctx, keys);
+    await ctx.router.prepareInputFocus(ctx);
+    if (!(heldModifiers(ctx) & 7) && keys.length === 1 && !/^(?:Control|ControlOrMeta|Meta|Alt|Shift|Tab|Escape|F\d+)$/.test(keys[0]))
+      await ctx.router.prepareKeyboardPointer(ctx);
+    await pressKeys(ctx, keys, options(args).duration ?? 0);
     return null;
   },
   { needsTab: true, mutating: true },
@@ -1438,7 +1496,12 @@ route(
 route(
   "tab.press",
   async (ctx, args) => {
-    await pressKeys(ctx, chord(args.key, options(args).modifiers));
+    const keys = chord(args.key, options(args).modifiers);
+    await resolveKeys(ctx, keys);
+    await ctx.router.prepareInputFocus(ctx);
+    if (!(heldModifiers(ctx) & 7) && keys.length === 1 && !/^(?:Control|ControlOrMeta|Meta|Alt|Shift|Tab|Escape|F\d+)$/.test(keys[0]))
+      await ctx.router.prepareKeyboardPointer(ctx);
+    await pressKeys(ctx, keys);
     return ctx.router.actionResult(ctx);
   },
   { needsTab: true, mutating: true },
@@ -1446,8 +1509,10 @@ route(
 // Keep keyboard input bound to the exact focused node, not a re-query of
 // the original selector that might now match a replacement input.
 async function focusLocator(ctx,args) {
-  await ctx.router.attach(ctx);
+  await ctx.router.prepareInputFocus(ctx);
   const receipt = await ctx.router.page(ctx,{...args,command:"focus"});
+  await ctx.router.prepareKeyboardPointer(ctx, { ref: receipt.ref, expectedDocumentToken: receipt.documentToken,
+    framePath: args.locator?.framePath ?? args.framePath ?? [], expectedFrameId: receipt.frameId });
   return async () => {
     ctx.signal?.throwIfAborted();
     await ctx.router.page(ctx,{command:"assertFocus",ref:receipt.ref,expectedDocumentToken:receipt.documentToken,
@@ -1457,9 +1522,11 @@ async function focusLocator(ctx,args) {
 route(
   "locator.press",
   async (ctx, args) => {
+    const keys = chord(args.value, options(args).modifiers);
+    await resolveKeys(ctx, keys);
     const verifyFocus = await focusLocator(ctx,args);
     await verifyFocus();
-    await pressKeys(ctx, chord(args.value, options(args).modifiers));
+    await pressKeys(ctx, keys);
     return null;
   },
   { needsTab: true, mutating: true },
@@ -1485,21 +1552,25 @@ route(
   "cua.drag",
   async (ctx, args) => {
     const input = options(args);
+    const modifiers = await modifierMask(ctx, input.keys);
     requireValue(
       Array.isArray(input.path) &&
         input.path.length >= 2 &&
         input.path.length <= 1000,
     );
     const first = await point(ctx, input.path[0]);
+    await ctx.router.prepareMousePress(ctx);
     await ctx.router.send(ctx, "Input.dispatchMouseEvent", {
       type: "mouseMoved",
       ...first,
+      ...(modifiers ? { modifiers } : {}),
     });
     await ctx.router.send(ctx, "Input.dispatchMouseEvent", {
       type: "mousePressed",
       ...first,
       button: "left",
       clickCount: 1,
+      ...(modifiers ? { modifiers } : {}),
     });
     for (const p of input.path.slice(1))
       await ctx.router.send(ctx, "Input.dispatchMouseEvent", {
@@ -1507,7 +1578,7 @@ route(
         ...(await point(ctx, p)),
         button: "left",
         buttons: 1,
-        modifiers: modifierMask(input.keys),
+        modifiers,
       });
     const last = input.path.at(-1);
     await ctx.router.send(ctx, "Input.dispatchMouseEvent", {
@@ -1515,6 +1586,7 @@ route(
       ...last,
       button: "left",
       clickCount: 1,
+      ...(modifiers ? { modifiers } : {}),
     });
     return null;
   },
@@ -1576,6 +1648,7 @@ async function resolveActionTarget(ctx, args) {
     }
     throw cause;
   }
+  ctx.router.recordInteraction(ctx, "target-resolved");
   return found;
 }
 async function locatorClick(ctx, args, double = false) {
@@ -1627,10 +1700,12 @@ async function locatorClick(ctx, args, double = false) {
           },
         };
       }
-      return await ctx.router.waitForCondition(ctx, {
+      const result = await ctx.router.waitForCondition(ctx, {
         condition: expect,
         framePath,
       });
+      ctx.router.feedback(ctx, "effect-confirmed");
+      return result;
     } catch (cause) {
       ctx.signal?.throwIfAborted();
       if (
@@ -1679,6 +1754,7 @@ route(
       type: "mouseMoved",
       ...node.point,
     });
+    ctx.router.feedback(ctx, "hover");
     return ctx.router.actionResult(ctx);
   },
   { needsTab: true, mutating: true },
@@ -1694,15 +1770,15 @@ for (const [method, desired] of [
       const wanted = desired ?? args.checked;
       requireValue(typeof wanted === "boolean");
       const observed = await ctx.router.page(ctx,{...args,command:"checked",captureRef:true});
-      if (observed.checked !== wanted) {
-        const exact = {ref:observed.ref,framePath:args.locator?.framePath ?? args.framePath ?? [],expectedFrameId:observed.frameId};
+      const changed = observed.checked !== wanted;
+      const exact = {ref:observed.ref,expectedDocumentToken:observed.documentToken,
+        framePath:args.locator?.framePath ?? args.framePath ?? [],expectedFrameId:observed.frameId};
+      return verifyWrite(ctx, args, exact, {kind:"checked",checked:wanted}, async () => {
+        if (!changed) return;
         // Resolve, actuate and confirm the same original checkable element.
         // A matching replacement must not be mistaken for its result.
-        await locatorClick(ctx,{...exact,options:args.options});
-        requireValue(await ctx.router.page(ctx,{...exact,command:"checked"}) === wanted,
-          "INVALID_TARGET","The requested checked state was not observed on the original element.");
-      }
-      return null;
+        await locatorClick(ctx,{...exact,options:{...args.options,expect:undefined}});
+      }, changed);
     },
     { needsTab: true, mutating: true },
   );
@@ -1759,19 +1835,19 @@ route("ax.get", (ctx, args) => ctx.router.axState(ctx, args), {
 route(
   "ax.click",
   async (ctx, args) => {
-    const p = await ctx.router.axPoint(ctx, args.element),
-      input = options(args);
+    const input = options(args);
     const duration = input.duration ?? 0;
     requireValue(Number.isFinite(duration) && duration >= 0 && duration <= 30);
     const keys = input.key ? chord(input.key) : [];
+    const descriptions = await resolveKeys(ctx, keys);
+    const p = await ctx.router.axPoint(ctx, args.element);
+    await ctx.router.prepareMousePress(ctx);
     const acquired = [];
     let failure;
     try {
-      keys.forEach(keyDescription);
-      for (const key of keys) {
-        const description = keyDescription(key);
+      for (const description of descriptions) {
         if (!ctx.router.heldKey(ctx, description)) acquired.push(description);
-        await keyDown(ctx, key);
+        await keyDown(ctx, description.key);
       }
       await click(ctx, {
         ...p,
@@ -1842,9 +1918,11 @@ route(
 route(
   "ax.pressKey",
   async (ctx, args) => {
+    const keys = chord(args.key);
+    await resolveKeys(ctx, keys);
     if (args.elementIndex !== null)
       await ctx.router.axFocus(ctx, args.elementIndex);
-    await pressKeys(ctx, chord(args.key), options(args).duration ?? 0);
+    await pressKeys(ctx, keys, options(args).duration ?? 0);
     return null;
   },
   { needsTab: true, mutating: true },
@@ -1855,6 +1933,7 @@ route(
     stringData(args.text);
     if (args.elementIndex !== null)
       await ctx.router.axFocus(ctx, args.elementIndex);
+    else await ctx.router.prepareKeyboardPointer(ctx);
     await ctx.router.send(ctx, "Input.insertText", { text: args.text });
     return null;
   },
@@ -1864,6 +1943,7 @@ route(
   "ax.setValue",
   async (ctx, args) => {
     stringData(args.value);
+    await ctx.router.prepareAxKeyboardPointer(ctx, args.elementIndex);
     return ctx.router.axNodeCommand(ctx, args.elementIndex, {
       command: "setValue",
       value: args.value,
@@ -1906,8 +1986,10 @@ route(
       "CAPABILITY_NOT_ALLOWED",
       "Markdown paste requires the approved Markdown rendering adapter.",
     );
+    await resolveKeys(ctx, ["ControlOrMeta", "v"]);
     if (args.elementIndex !== null)
       await ctx.router.axFocus(ctx, args.elementIndex);
+    else await ctx.router.prepareKeyboardPointer(ctx);
     const entries =
       format === "text"
         ? [{ mimeType: "text/plain", text: args.text }]
@@ -2006,6 +2088,30 @@ for (const level of ["browser", "tab"]) {
     { needsTab: level === "tab" },
   );
 }
+const diagnosticContext = (ctx) => ({ ...ctx, target: ctx.router.target(ctx.target.tabId, ctx.lease) });
+for (const [name, handler, mutating] of [
+  ["network.requests", (ctx, args) => ctx.router.network.requests(diagnosticContext(ctx), args.options ?? {}), true],
+  ["network.request", (ctx, args) => ctx.router.network.request(diagnosticContext(ctx), args.id, args.options ?? {}), false],
+  ["network.route", (ctx, args) => ctx.router.network.route(diagnosticContext(ctx), args.matcher, args.action), true],
+  ["network.unroute", (ctx, args) => ctx.router.network.unroute(diagnosticContext(ctx), args.id), true],
+  ["network.har.start", (ctx, args) => ctx.router.network.harStart(diagnosticContext(ctx), args.options ?? {}), true],
+  ["network.har.stop", (ctx) => ctx.router.network.harStop(diagnosticContext(ctx)), true],
+  ["storage.keys", (ctx, args) => ctx.router.storage.read(diagnosticContext(ctx), args.area, "keys", args.options ?? {}), false],
+  ["storage.entries", (ctx, args) => ctx.router.storage.read(diagnosticContext(ctx), args.area, "entries", args.options ?? {}), false],
+  ["storage.get", (ctx, args) => ctx.router.storage.read(diagnosticContext(ctx), args.area, "get", { ...args.options, key: args.key }), false],
+  ["cookies.list", (ctx, args) => ctx.router.storage.cookies(diagnosticContext(ctx), args.options ?? {}), false],
+  ["diagnostics.console", (ctx, args) => ctx.router.diagnostics.console(diagnosticContext(ctx), args.options ?? {}), true],
+  ["diagnostics.errors", (ctx, args) => ctx.router.diagnostics.errors(diagnosticContext(ctx), args.options ?? {}), true],
+  ["diagnostics.trace.start", (ctx, args) => ctx.router.diagnostics.traceStart(diagnosticContext(ctx), args.options ?? {}), true],
+  ["diagnostics.trace.stop", (ctx) => ctx.router.diagnostics.traceStop(diagnosticContext(ctx)), true],
+  ["visual.capture", (ctx, args) => ctx.router.visualDebugging.capture(diagnosticContext(ctx), args.options ?? {}), false],
+  ["visual.diff", (ctx, args) => ctx.router.visualDebugging.diff(diagnosticContext(ctx), args.id, args.options ?? {}), false],
+  ["visual.recording.start", (ctx, args) => ctx.router.visualDebugging.start(diagnosticContext(ctx), args.options ?? {}), true],
+  ["visual.recording.stop", (ctx, args) => ctx.router.visualDebugging.stop(diagnosticContext(ctx), args.id), true],
+  ["performance.timing", (ctx, args) => ctx.router.performance.timing(diagnosticContext(ctx), args.options ?? {}), false],
+  ["performance.metrics", (ctx) => ctx.router.performance.metrics(diagnosticContext(ctx)), true],
+  ["audit.accessibility", (ctx, args) => ctx.router.auditAccessibility(diagnosticContext(ctx), args.options ?? {}), true],
+]) route(name, handler, { needsTab: true, mutating });
 export const routeDefinitions = Object.freeze(Object.values(routes));
 
 export function createBrowserRouter(
@@ -2058,6 +2164,22 @@ export function createBrowserRouter(
         }),
   });
   const version = (id) => versions.get(String(id)) ?? 1;
+  const webMcpIdentityError = () => new BrowserActionError(
+    "UNKNOWN_RESULT",
+    "The original WebMCP document or control identity changed before completion.",
+    { dispatched: true, effect: "unknown" },
+  );
+  const invalidateWebMcpPending = (lease, tabId) => {
+    const current = target(String(tabId), lease);
+    for (const pending of webMcpPending.values())
+      if (pending.leaseId === lease.id && pending.tabId === tabId &&
+          (pending.pageVersion !== current.pageVersion || pending.controlEpoch !== current.controlEpoch))
+        pending.reject(webMcpIdentityError());
+    for (const [id, early] of webMcpEarly)
+      if (early.leaseId === lease.id && early.tabId === tabId &&
+          (early.pageVersion !== current.pageVersion || early.controlEpoch !== current.controlEpoch))
+        webMcpEarly.delete(id);
+  };
   const on = (event, fn) => {
     if (!event?.addListener) return;
     event.addListener(fn);
@@ -2135,6 +2257,25 @@ export function createBrowserRouter(
       "USER_TAKEOVER",
       "The user ended this run's browser control.",
     );
+  };
+  const assertControlUrl = (value) => {
+    if (typeof value !== "string") return;
+    let url;
+    try { url = new URL(value); } catch { return; }
+    // Blob documents created by an extension retain that extension's origin.
+    if (url.protocol === "blob:") {
+      try { url = new URL(url.pathname); } catch { return; }
+    }
+    requireValue(url.protocol !== "chrome-extension:" || url.hostname.toLowerCase() !== chrome.runtime.id,
+      "CAPABILITY_NOT_ALLOWED", "This Browser extension's own pages cannot be controlled.");
+  };
+  const assertControlTab = async (id) => {
+    const tab = await chrome.tabs.get(id);
+    // pendingUrl fences a navigation before its new document commits. Never
+    // trust a caller's cached target or the URL observed when it was claimed.
+    assertControlUrl(tab.url);
+    assertControlUrl(tab.pendingUrl);
+    return tab;
   };
   const canClaim = (lease, id) => {
     active(lease);
@@ -2246,7 +2387,7 @@ export function createBrowserRouter(
           uncertain.delete(tabId);
           lease.downloadRequests?.delete(tabId);
         }
-        const wanted =
+        const downloadsWanted =
           !lease.ended &&
           !lease.revoked &&
           !lease.rawFetch?.has(tabId) &&
@@ -2257,16 +2398,21 @@ export function createBrowserRouter(
               waiter.event === "download" &&
               !waiter.settled,
           );
-        if (wanted === managed.has(tabId)) return;
+        const networkWanted = !lease.ended && !lease.revoked && !lease.rawFetch?.has(tabId) && router.network?.hasRoutes(lease, tabId);
+        const wanted = downloadsWanted || networkWanted;
+        const signature = downloadsWanted ? "downloads" : networkWanted ? "network" : "none";
+        const signatures = (lease.fetchPatternSignatures ??= new Map());
+        if (wanted === managed.has(tabId) && (!wanted || signatures.get(tabId) === signature)) return;
         if (wanted) {
           managed.add(tabId);
           try {
             await chrome.debugger.sendCommand({ tabId }, "Fetch.enable", {
-              patterns: [
+              patterns: downloadsWanted ? [
                 { urlPattern: "*", requestStage: "Request" },
                 { urlPattern: "*", requestStage: "Response" },
-              ],
+              ] : router.network.patterns(lease, tabId),
             });
+            signatures.set(tabId, signature);
           } catch (cause) {
             uncertain.add(tabId);
             throw cause;
@@ -2282,6 +2428,7 @@ export function createBrowserRouter(
             throw cause;
           }
           managed.delete(tabId);
+          signatures.delete(tabId);
           lease.downloadRequests?.delete(tabId);
         }
       });
@@ -2600,6 +2747,7 @@ export function createBrowserRouter(
       [
         ...new Set([
           ...lease.intents,
+          ...(lease.focusEmulations ?? []),
           ...(lease.temporaryTabs ?? []),
           ...[...(lease.clipboardStages?.values() ?? [])].map((stage) =>
             nativeId(stage.tabId),
@@ -2611,6 +2759,9 @@ export function createBrowserRouter(
         keys: [...(lease.keys.get(tabId)?.values() ?? [])],
         buttons: [...(lease.buttons.get(tabId)?.values() ?? [])],
         viewport: lease.viewports.has(tabId),
+        ...(lease.focusEmulations?.has(tabId) ? { focusEmulation: true } : {}),
+        ...(lease.screenRecordingTabs?.has(tabId) ? { screenRecording: true } : {}),
+        ...(lease.diagnosticIntents?.has(tabId) ? { diagnostics: lease.diagnosticIntents.get(tabId) } : {}),
         externallyDetached: lease.externallyDetached.has(tabId),
         streams: [...(lease.nativeStreams?.get(tabId) ?? [])],
         temporary: lease.temporaryTabs?.has(tabId) ?? false,
@@ -2672,6 +2823,36 @@ export function createBrowserRouter(
       signal.removeEventListener("abort", onAbort);
     }
   };
+  const optionalKeyboardProbe = async (ctx, read) => {
+    // Optional coordinates and platform edit hints leave most of the action's
+    // remaining budget to its original focus/fill/key behavior.
+    const probe = narrowerBudget(ctx, Math.min(200, requireBudget(ctx) / 4));
+    const stop = new AbortController();
+    probe.signal = ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal;
+    const timer = deadlineTimer(probe.started + probe.budgetMs,
+      () => stop.abort(timeoutError("The keyboard pointer observation did not finish in time.")));
+    wakeups.add(timer.wake);
+    try { return await nativeWithStop(probe.signal, () => read(probe)); }
+    finally {
+      timer.clear();
+      wakeups.delete(timer.wake);
+      stop.abort();
+    }
+  };
+  const clearFocusEmulation = async (lease, tabId) => {
+    if (!lease.focusEmulations?.has(tabId)) return;
+    requireValue(!lease.externallyDetached.has(tabId), "CDP_DISCONNECTED",
+      "The background input focus override could not confirm restoration.");
+    try {
+      await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: false });
+    } catch {
+      throw new BrowserActionError("CDP_DISCONNECTED",
+        "The background input focus override could not confirm restoration.",
+        { dispatched: true, effect: "unknown" });
+    }
+    lease.focusEmulations.delete(tabId);
+    await persist();
+  };
   const releaseControl = async (
     lease,
     tabId,
@@ -2694,19 +2875,22 @@ export function createBrowserRouter(
       if (dialogs.get(String(tabId)) === dialog)
         dialogs.delete(String(tabId));
     }
-    await stopLocalDownloadClick(lease, tabId);
-    if (lease.attached.has(tabId)) await syncDownloadIntercept(lease, tabId);
     if (!lease.attached.has(tabId) && !lease.externallyDetached.has(tabId)) {
       const targets = await chrome.debugger.getTargets();
       if (!targets.some((item) => item.tabId === tabId && item.attached))
         lease.externallyDetached.add(tabId);
     }
+    await router.releaseDiagnostics(lease, tabId);
+    await stopLocalDownloadClick(lease, tabId);
+    if (lease.attached.has(tabId)) await syncDownloadIntercept(lease, tabId);
     if (lease.externallyDetached.has(tabId)) {
       if (
         lease.keys.get(tabId)?.size ||
         lease.buttons.get(tabId)?.size ||
         lease.viewports.has(tabId) ||
-        lease.nativeStreams?.get(tabId)?.size
+        lease.focusEmulations?.has(tabId) ||
+        lease.nativeStreams?.get(tabId)?.size ||
+        lease.screenRecordingTabs?.has(tabId)
       )
         lease.unconfirmedControls = true;
     } else {
@@ -2732,6 +2916,9 @@ export function createBrowserRouter(
           "Input.dispatchKeyEvent",
           { type: "keyUp", ...entry.params, modifiers: 0 },
         );
+      // Hidden documents still need the scoped focus override while their
+      // held native buttons and keys are being physically released.
+      await clearFocusEmulation(lease, tabId);
       if (lease.viewports.has(tabId))
         await chrome.debugger.sendCommand(
           { tabId },
@@ -2767,11 +2954,16 @@ export function createBrowserRouter(
     lease.buttons.delete(tabId);
     lease.keys.delete(tabId);
     lease.viewports.delete(tabId);
+    lease.focusEmulations?.delete(tabId);
+    lease.rawFocusEmulations?.delete(tabId);
     lease.fileChoosers.delete(tabId);
     lease.downloadIntercept?.delete(tabId);
     lease.downloadUncertain?.delete(tabId);
     lease.downloadRequests?.delete(tabId);
     lease.rawFetch?.delete(tabId);
+    lease.rawNetwork?.delete(tabId);
+    lease.rawScreenRecording?.delete(tabId);
+    lease.fetchPatternSignatures?.delete(tabId);
     for (const [marker, mark] of downloadMarks)
       if (mark.leaseId === lease.id && mark.tabId === tabId)
         downloadMarks.delete(marker);
@@ -2916,11 +3108,57 @@ export function createBrowserRouter(
     return entry;
   };
   const router = {
-    followSessionTab: true,
+    followSessionTab: false,
+    async nativePlatform(ctx, optional = false) {
+      if (optional) {
+        try { return await optionalKeyboardProbe(ctx, probe => router.nativePlatform(probe)); }
+        catch { ctx.signal?.throwIfAborted(); return undefined; }
+      }
+      requireBudget(ctx);
+      const expired = Promise.withResolvers();
+      const timer = deadlineTimer(ctx.started + ctx.budgetMs, () => expired.reject(timeoutError()));
+      wakeups.add(timer.wake);
+      try {
+        const os = await nativeWithStop(ctx.signal, () => Promise.race([nativePlatformOS(chrome.runtime), expired.promise]));
+        requireBudget(ctx);
+        return os;
+      } finally { timer.clear(); wakeups.delete(timer.wake); }
+    },
     target,
     version,
-    claim,
+    async claim(lease, id) {
+      await assertControlTab(id);
+      claim(lease, id);
+    },
+    assertControlUrl,
     canClaim,
+    async releaseDocumentDiagnostics(lease, tabId) {
+      router.storage.release(lease, tabId);
+      await router.network.navigation(lease, tabId);
+      await router.visualDebugging.release(lease, tabId);
+    },
+    async releaseDiagnostics(lease, tabId) {
+      router.storage.release(lease, tabId);
+      if (lease.externallyDetached.has(tabId)) {
+        router.abandonDiagnostics(lease, tabId);
+        await router.network.release(lease, tabId);
+        await router.diagnostics.release(lease, tabId);
+        return;
+      }
+      await router.network.release(lease, tabId);
+      await router.diagnostics.release(lease, tabId);
+      if (lease.recoveredDiagnosticControls) {
+        await router.visualDebugging.recover(lease, tabId);
+      }
+      await router.visualDebugging.release(lease, tabId);
+    },
+    abandonDiagnostics(lease, tabId) {
+      if (lease.screenRecordingTabs?.has(tabId) || lease.nativeStreams?.get(tabId)?.size)
+        lease.unconfirmedControls = true;
+      router.visualDebugging.abandon(lease, tabId);
+      router.storage.release(lease, tabId);
+    },
+    auditAccessibility(ctx, args) { return auditAccessibility(ctx, args, ctx.chrome); },
     wake() {
       for (const wake of [...wakeups]) wake();
       for (const waiter of [...waiters.values()]) if (!waiter.settled) waiter.timer?.wake();
@@ -2939,8 +3177,19 @@ export function createBrowserRouter(
         const id = String(details.tabId);
         if (documents.get(id) !== details.documentId || !details.documentId) {
           documents.set(id, details.documentId);
+          pointerPositions.delete(details.tabId);
           versions.set(id, version(id) + 1);
           dialogs.delete(id);
+          const lease = leases.get(owners.get(details.tabId));
+          if (lease) {
+            // Chrome need not send toolResponded after destroying its document.
+            // Settle that original await without claiming its page effect is known.
+            invalidateWebMcpPending(lease, details.tabId);
+            router.visualDebugging?.navigation(details.tabId);
+            const task = router.releaseDocumentDiagnostics(lease, details.tabId);
+            lease.pending.set(task, { tabId: id, actionId: `navigation_diagnostics_${crypto.randomUUID()}` });
+            void task.finally(() => lease.pending.delete(task)).catch(() => { lease.unconfirmedControls = true; });
+          }
         }
         finishNavigation(details, "commit");
         emit({
@@ -2959,6 +3208,12 @@ export function createBrowserRouter(
       on(chrome.webNavigation?.onHistoryStateUpdated, finishSameDocumentNavigation);
       on(chrome.webNavigation?.onReferenceFragmentUpdated, finishSameDocumentNavigation);
       on(chrome.tabs.onRemoved, (id) => {
+        const lease = leases.get(owners.get(id));
+        if (lease) {
+          lease.attached.delete(id);
+          lease.externallyDetached.add(id);
+          router.abandonDiagnostics(lease, id);
+        }
         pointerPositions.delete(id);
         versions.set(String(id), version(id) + 1);
         dialogs.delete(String(id));
@@ -2970,8 +3225,11 @@ export function createBrowserRouter(
         emit({ type: "tabs_changed" });
       });
       on(chrome.tabs.onUpdated, (id, change) => {
-        if (!chrome.webNavigation?.onCommitted && change.status === "loading")
+        if (!chrome.webNavigation?.onCommitted && change.status === "loading") {
           versions.set(String(id), version(id) + 1);
+          const lease = leases.get(owners.get(id));
+          if (lease) invalidateWebMcpPending(lease, id);
+        }
         emit({ type: "tabs_changed" });
       });
       on(chrome.tabs.onCreated, () => emit({ type: "tabs_changed" }));
@@ -2980,6 +3238,17 @@ export function createBrowserRouter(
         const owner = owners.get(source.tabId),
           lease = owner && leases.get(owner);
         if (!lease?.attached.has(source.tabId)) return;
+        router.network.event(lease, source, method, params);
+        router.diagnostics.event(lease, source, method, params, target(String(source.tabId), lease));
+        if (!source.sessionId && method === "Fetch.requestPaused" && router.network.hasRoutes(lease, source.tabId)) {
+          // A failed terminal command is unknown. Never fall through and send a second terminal action.
+          void router.network.paused(lease, source, params).then(async handled => {
+            if (handled || lease.ended || lease.revoked || !lease.attached.has(source.tabId)) return;
+            if (lease.downloadIntercept?.has(source.tabId)) await continueDownloadResponse(lease, source.tabId, params);
+            else await chrome.debugger.sendCommand(source, "Fetch.continueRequest", { requestId: params.requestId });
+          }).catch(() => { lease.unconfirmedControls = true; });
+          return;
+        }
         if (
           !source.sessionId &&
           method === "Fetch.requestPaused" &&
@@ -3110,8 +3379,12 @@ export function createBrowserRouter(
             pending &&
             pending.leaseId === lease.id &&
             pending.tabId === source.tabId
-          )
-            pending.resolve(params);
+          ) {
+            const current = target(String(source.tabId), lease);
+            if (pending.pageVersion !== current.pageVersion || pending.controlEpoch !== current.controlEpoch)
+              pending.reject(webMcpIdentityError());
+            else pending.resolve(params);
+          }
           else if (
             typeof params.invocationId === "string" &&
             params.invocationId.length <= 512 &&
@@ -3120,6 +3393,8 @@ export function createBrowserRouter(
             webMcpEarly.set(params.invocationId, {
               leaseId: lease.id,
               tabId: source.tabId,
+              pageVersion: version(source.tabId),
+              controlEpoch: target(String(source.tabId), lease).controlEpoch,
               params,
               expiresAt: clock() + 5000,
             });
@@ -3131,6 +3406,7 @@ export function createBrowserRouter(
           const child = {
             tabId: source.tabId,
             targetId: params.targetInfo?.targetId,
+            url: params.targetInfo?.url,
             leaseId: lease.id,
             active: true,
           };
@@ -3290,16 +3566,17 @@ export function createBrowserRouter(
                 .catch((cause) => settleWaiter(waiter, undefined, cause));
             }
         if (method === "Runtime.consoleAPICalled") {
-          const message = (params.args ?? [])
+          const message = diagnosticText((params.args ?? [])
             .map((arg) =>
               typeof arg.value === "string"
                 ? arg.value
-                : (arg.description ?? ""),
+                : `[${typeof arg.type === "string" ? arg.type : "unknown"}]`,
             )
-            .join(" ")
-            .slice(0, 16384);
+            .join(" "));
           logs.push({
             tabId: source.tabId,
+            leaseId: lease.id,
+            controlEpoch: lease.epochs?.get(source.tabId),
             level:
               params.type === "warning"
                 ? "warn"
@@ -3325,10 +3602,14 @@ export function createBrowserRouter(
         lease.attached.delete(source.tabId);
         if (!lease.detaching.has(source.tabId)) {
           lease.externallyDetached.add(source.tabId);
+          router.abandonDiagnostics(lease, source.tabId);
           if (
             lease.keys.get(source.tabId)?.size ||
             lease.buttons.get(source.tabId)?.size ||
-            lease.viewports.has(source.tabId)
+            lease.viewports.has(source.tabId) ||
+            lease.focusEmulations?.has(source.tabId) ||
+            lease.screenRecordingTabs?.has(source.tabId) ||
+            lease.nativeStreams?.get(source.tabId)?.size
           )
             lease.unconfirmedControls = true;
           void persist().catch(() => {});
@@ -3516,6 +3797,19 @@ export function createBrowserRouter(
             ),
           );
         const tempErrors = [];
+        for (const tabId of new Set([...lease.attached, ...lease.intents])) {
+          // A renderer modal can pause pending page work and native diagnostic
+          // cleanup. Dismiss this lease's observed dialog before awaiting either.
+          const dialog = dialogs.get(String(tabId));
+          if (dialog) {
+            try {
+              await chrome.debugger.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept: false });
+              if (dialogs.get(String(tabId)) === dialog) dialogs.delete(String(tabId));
+            } catch (cause) { tempErrors.push(cause); }
+          }
+          try { if (lease.attached.has(tabId) || lease.externallyDetached.has(tabId)) await router.releaseDiagnostics(lease, tabId); }
+          catch (cause) { tempErrors.push(cause); }
+        }
         for (const tabId of lease.temporaryTabs ?? [])
           try {
             await router.closeTemporary(lease, tabId);
@@ -3682,6 +3976,10 @@ export function createBrowserRouter(
         managementDispatched = false,
         managementSnapshot = {},
         managementEntry;
+      const notifyDispatch = (inputEffect = false) => {
+        requireBudget(ctx);
+        if (!verifiedInputMethods.has(input.method) || inputEffect) onDispatch();
+      };
       const observedChrome = new Proxy(chrome, {
         get(source, key) {
           const value = Reflect.get(source, key);
@@ -3694,6 +3992,19 @@ export function createBrowserRouter(
                   const member = Reflect.get(namespace, method);
                   return typeof member === "function"
                     ? (...args) => {
+                        // Some typed readers (for example storage observation)
+                        // inject directly instead of going through router.page.
+                        if (key === "scripting" && method === "executeScript")
+                          return (async () => {
+                            await assertControlTab(args[0]?.target?.tabId);
+                            requireBudget(ctx);
+                            notifyDispatch();
+                            return Reflect.apply(member, namespace, args);
+                          })();
+                        if (key === "tabs" && method === "create")
+                          assertControlUrl(args[0]?.url);
+                        if (key === "tabs" && method === "update")
+                          assertControlUrl(args[1]?.url);
                         const nativeMutation =
                           audited &&
                           managementHandling &&
@@ -3703,7 +4014,7 @@ export function createBrowserRouter(
                               ? "remove"
                               : managementMethod);
                         requireBudget(ctx);
-                        onDispatch();
+                        notifyDispatch();
                         if (nativeMutation) {
                           actionSignal.throwIfAborted();
                           managementEntry ??= appendAudit(
@@ -3731,7 +4042,7 @@ export function createBrowserRouter(
       });
       const ctx = {
         chrome: observedChrome,
-        dispatched: () => { requireBudget(ctx); onDispatch(); },
+        dispatched: (inputEffect = false) => notifyDispatch(inputEffect),
         router,
         lease,
         target: input.target,
@@ -3743,11 +4054,18 @@ export function createBrowserRouter(
         budgetMs: input.budgetMs,
         started: startedAt,
         pendingInfo: { tabId: input.target.tabId, actionId: input.actionId },
+        interaction: { timeline: [], nativeEvents: 0, outcome: "failed" },
       };
       const nativeNavigation = input.method === "tab.navigate";
       const perform = async () => {
         active(lease);
         requireBudget(ctx);
+        const metadataOnly = ["tabs.get", "tabs.list", "tabs.selected", "user.openTabs",
+          "tab.title", "tab.url", "management.tabs.get", "management.tabs.query",
+          "management.windows.list", "management.windows.getAll", "waiters.get"].includes(input.method);
+        const cleanupOnly = ["tab.markHandoff", "tabs.closeTemporary"].includes(input.method);
+        if (input.target.tabId !== undefined && !metadataOnly && !cleanupOnly)
+          await assertControlTab(nativeId(input.target.tabId));
         let before = {},
           value;
         try {
@@ -3767,31 +4085,24 @@ export function createBrowserRouter(
               before = managementSnapshot = await managementBefore(ctx, input.args ?? {});
             }
           }
-          if (
-            definition.mutating &&
-            ![
-              "tab.markHandoff",
-              "tabs.createTemporary",
-              "tabs.closeTemporary",
-            ].includes(input.method) &&
-            !lease.temporaryTabs?.has(nativeId(input.target.tabId ?? "0")) &&
-            !nativeNavigation &&
-            router.followSessionTab &&
-            input.target.tabId !== undefined
-          ) {
-            // Native tab following is part of input preparation, not an
-            // optional visual decoration. A degraded marker must not leave
-            // the actual input target inactive.
+          if (definition.mutating && input.target.tabId !== undefined &&
+              !input.method.startsWith("management.") && !nativeNavigation &&
+              !["tab.markHandoff", "tab.resumeUserControl", "tabs.closeTemporary"].includes(input.method)) {
             const id = nativeId(input.target.tabId);
-            if (!(await chrome.tabs.get(id)).active)
+            const tab = await chrome.tabs.get(id);
+            if (!tab.active && (tab.frozen || tab.discarded)) {
+              requireValue(router.followSessionTab && lease.createdTabs?.has(id) && owners.get(id) === lease.id,
+                "CAPABILITY_NOT_ALLOWED", "The background document is suspended; explicitly select the target before input.", "background_document_suspended");
               await observedChrome.tabs.update(id, { active: true });
-            actionSignal.throwIfAborted();
+              actionSignal.throwIfAborted();
+            }
           }
           if (
             visual &&
             !nativeNavigation &&
             definition.mutating &&
             input.target.tabId !== undefined &&
+            !router.dialog(ctx) &&
             !lease.temporaryTabs?.has(nativeId(input.target.tabId)) &&
             ![
               "tab.markHandoff",
@@ -3804,20 +4115,32 @@ export function createBrowserRouter(
             visual &&
             definition.needsTab &&
             !definition.mutating &&
+            !metadataOnly &&
             input.method !== "waiters.get" &&
             input.target.tabId !== undefined &&
+            !router.dialog(ctx) &&
             !lease.temporaryTabs?.has(nativeId(input.target.tabId))
           )
             await router.trackVisualTab(ctx);
           actionSignal.throwIfAborted();
           requireBudget(ctx);
+          if (input.target.tabId !== undefined && !metadataOnly && !cleanupOnly)
+            await assertControlTab(nativeId(input.target.tabId));
           managementHandling = true;
           value = await definition.handle(ctx, input.args ?? {});
+          if (ctx.lastVisualPoint && visual?.afterAction && !router.dialog(ctx)) {
+            try { await visual.afterAction(router.visualContext(ctx)); }
+            catch { actionSignal.throwIfAborted(); }
+            actionSignal.throwIfAborted();
+          }
+          ctx.interaction.outcome = "confirmed";
           // Native navigation is allowed from protected new-tab documents.
           // Decorate only the resulting document, never gate it on injection
           // into the previous one.
           if (visual && nativeNavigation) await router.trackVisualTab(ctx);
         } catch (cause) {
+          if (ctx.interaction.nativeEvents > 0 || ctx.interaction.mutationDispatched)
+            ctx.interaction.outcome = "unknown";
           if (audited)
             appendAudit(
               ctx,
@@ -3829,6 +4152,21 @@ export function createBrowserRouter(
           throw cause;
         } finally {
           managementHandling = false;
+          let focusCleanupError;
+          // A synchronous modal can suspend focus-emulation acknowledgement.
+          // Leave its durable intent for handleDialog or terminating cleanup,
+          // so this click can return the actual dialog to its caller first.
+          if (ctx.focusEmulationApplied && !router.dialog(ctx)) {
+            try { await clearFocusEmulation(lease, nativeId(ctx.target.tabId)); }
+            catch (cause) { focusCleanupError = cause; ctx.interaction.outcome = "unknown"; }
+          }
+          if (ctx.interaction.timeline.length) emit({
+            type: "event", event: "interaction_receipt", leaseId: lease.id,
+            runId: ctx.runId, operationId: ctx.operationId, target: ctx.target,
+            timeline: ctx.interaction.timeline, nativeEvents: ctx.interaction.nativeEvents,
+            outcome: ctx.interaction.outcome,
+          });
+          if (focusCleanupError) throw focusCleanupError;
         }
         if (audited)
           appendAudit(ctx, before, value, "confirmed", managementEntry);
@@ -3918,7 +4256,7 @@ export function createBrowserRouter(
         );
         id = String(selected[0].id);
       }
-      const tab = await ctx.chrome.tabs.get(nativeId(id));
+      const tab = await assertControlTab(nativeId(id));
       requireValue(
         !tab.incognito,
         "CAPABILITY_NOT_ALLOWED",
@@ -3932,6 +4270,7 @@ export function createBrowserRouter(
       return ctx.target;
     },
     async createTemporary(ctx, args) {
+      assertControlUrl(args.url);
       const url = httpUrl(args.url);
       ctx.signal?.throwIfAborted();
       const tab = await ctx.chrome.tabs.create({ url, active: false });
@@ -3998,6 +4337,7 @@ export function createBrowserRouter(
       let removed = false;
       try {
         try {
+          await assertControlTab(id);
           await ctx.chrome.tabs.remove(id);
           removed = true;
         } catch (cause) {
@@ -4139,7 +4479,11 @@ export function createBrowserRouter(
         active(ctx.lease);
         ctx.signal?.throwIfAborted();
       }
-      if (!cleanup) ctx.dispatched();
+      if (!cleanup) {
+        await assertControlTab(nativeId(tabId));
+        requireBudget(ctx);
+        ctx.dispatched();
+      }
       const responses = await chrome.scripting.executeScript({
         target: { tabId: nativeId(tabId) },
         world: "ISOLATED",
@@ -4167,6 +4511,7 @@ export function createBrowserRouter(
     },
     async page(ctx, payload) {
       requireBudget(ctx);
+      await assertControlTab(nativeId(ctx.target.tabId));
       const input = {
         ...payload,
         pageVersion: version(ctx.target.tabId),
@@ -4184,10 +4529,13 @@ export function createBrowserRouter(
           "The fixed reference belongs to another document.",
         );
       const framePath = payload.locator?.framePath ?? payload.framePath ?? [];
+      if (ctx.interaction && ["fill", "focus", "selectOption"].includes(payload.command))
+        ctx.interaction.mutationDispatched = true;
       if (framePath.length > 0) return framePage(ctx, payload, framePath);
-      const result = await nativeWithStop(ctx.signal, () => {
+      const result = await nativeWithStop(ctx.signal, async () => {
+        await assertControlTab(nativeId(ctx.target.tabId));
         requireBudget(ctx);
-        ctx.dispatched();
+        ctx.dispatched(["fill", "selectOption", "focus"].includes(payload.command));
         return chrome.scripting.executeScript({
           target: { tabId: nativeId(ctx.target.tabId) },
           world: "ISOLATED",
@@ -4208,12 +4556,23 @@ export function createBrowserRouter(
         "The page execution did not produce one main-frame result.",
       );
       if (!result[0].result.ok)
-        throw new BrowserActionError(
-          result[0].result.error.code,
-          result[0].result.error.message,
-          { reason: result[0].result.error.reason },
-        );
+        throw router.pageError(ctx, result[0].result.error, payload.command);
       return result[0].result.value;
+    },
+    pageError(ctx, error, command) {
+      const precise = verifiedInputMethods.has(ctx.method);
+      if (precise && error.dispatched === false && ["fill", "selectOption"].includes(command) &&
+          ctx.interaction && !ctx.interaction.nativeEvents)
+        ctx.interaction.mutationDispatched = false;
+      const failure = new BrowserActionError(error.code, error.message, {
+        reason: error.reason, dispatched: error.dispatched, effect: error.effect,
+      });
+      // Only an actual response from our isolated resolver can prove that
+      // validation finished before this operation sent any business input.
+      if (precise && error.dispatched === false && !ctx.interaction?.nativeEvents &&
+          !ctx.interaction?.mutationDispatched)
+        failure.confirmedUndispatched = true;
+      return failure;
     },
     referenceLease(ctx) {
       const epoch = ctx.lease.epochs?.get(nativeId(ctx.target.tabId));
@@ -4372,9 +4731,11 @@ export function createBrowserRouter(
       requireBudget(ctx);
       const id = nativeId(ctx.target.tabId);
       active(ctx.lease);
+      await assertControlTab(id);
       if (ctx.lease.attached.has(id)) return;
       if (ctx.lease.attaching.has(id)) {
         await nativeWithStop(ctx.signal,() => ctx.lease.attaching.get(id));
+        await assertControlTab(id);
         requireBudget(ctx);
         return;
       }
@@ -4383,6 +4744,7 @@ export function createBrowserRouter(
         try {
           await persist();
           active(ctx.lease);
+          await assertControlTab(id);
           ctx.dispatched();
         } catch (cause) {
           ctx.lease.intents.delete(id);
@@ -4397,7 +4759,8 @@ export function createBrowserRouter(
         try {
           requireBudget(ctx);
           active(ctx.lease);
-          await nativeWithStop(ctx.signal, () => {
+          await nativeWithStop(ctx.signal, async () => {
+            await assertControlTab(id);
             requireBudget(ctx);
             return chrome.debugger.sendCommand({ tabId: id }, "Page.enable", {});
           });
@@ -4451,9 +4814,79 @@ export function createBrowserRouter(
           clickDialogWaiters.delete(tabId);
       }
     },
+    async prepareInputFocus(ctx) {
+      if (ctx.background !== undefined) return;
+      await router.attach(ctx);
+      const tabId = nativeId(ctx.target.tabId);
+      const tab = await chrome.tabs.get(tabId);
+      const environment = await router.page(ctx, { command: "pointerEnvironment" });
+      ctx.background = !tab.active || environment?.visibility !== "visible";
+      if ((!ctx.background && environment?.focused === true) || ctx.lease.rawFocusEmulations?.has(tabId)) return;
+      requireValue(!ctx.lease.focusEmulations?.has(tabId), "CDP_DISCONNECTED",
+        "A previous background input override has not confirmed restoration.");
+      (ctx.lease.focusEmulations ??= new Set()).add(tabId);
+      try { await persist(); }
+      catch (cause) { ctx.lease.focusEmulations.delete(tabId); throw cause; }
+      ctx.focusEmulationApplied = true;
+      active(ctx.lease);
+      requireBudget(ctx);
+      // This is a document-scoped Chromium input override. It does not select
+      // a browser tab or move an operating-system window or pointer.
+      await assertControlTab(tabId);
+      requireBudget(ctx);
+      await chrome.debugger.sendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", { enabled: true });
+      active(ctx.lease);
+      requireBudget(ctx);
+    },
+    async prepareMousePress(ctx) {
+      active(ctx.lease);
+      requireBudget(ctx);
+      let focused;
+      try {
+        focused = await optionalKeyboardProbe(ctx, async probe => {
+          const tab = await chrome.tabs.get(nativeId(ctx.target.tabId));
+          requireBudget(probe);
+          if (!Number.isInteger(tab.windowId)) return undefined;
+          const window = typeof chrome.windows?.get === "function"
+            ? await chrome.windows.get(tab.windowId, { populate: false })
+            : (await chrome.windows?.getAll({ populate: false }))?.find(value => value.id === tab.windowId);
+          requireBudget(probe);
+          return window?.id === tab.windowId ? window.focused : undefined;
+        });
+      } catch { ctx.signal?.throwIfAborted(); }
+      active(ctx.lease);
+      requireBudget(ctx);
+      // Native window focus is independent of document focus emulation and
+      // tab activation. A focused window is safe without an OS guess.
+      if (focused === true) return;
+      let os;
+      try { os = await router.nativePlatform(ctx); }
+      catch (cause) {
+        ctx.signal?.throwIfAborted();
+        requireBudget(ctx);
+        if (cause?.code === "TIMEOUT") throw cause;
+      }
+      active(ctx.lease);
+      requireBudget(ctx);
+      if (os && os !== "linux") return;
+      throw new BrowserActionError("CAPABILITY_NOT_ALLOWED",
+        os === "linux"
+          ? "Native background mouse presses are unavailable for an unfocused or unconfirmed Linux browser window."
+          : "Native background mouse input availability cannot be confirmed.",
+        { reason: "background_input_unavailable" });
+    },
     async send(ctx, method, params, child, nativePointerStep = false) {
       active(ctx.lease);
       requireBudget(ctx);
+      // Persistent/new-document execution would survive the URL check and run
+      // before a later navigation event can protect this extension's Options.
+      requireValue(!["Page.addScriptToEvaluateOnNewDocument", "Page.addScriptToEvaluateOnLoad"].includes(method) &&
+        !(method === "Page.reload" && params.scriptToEvaluateOnLoad !== undefined),
+      "CAPABILITY_NOT_ALLOWED", "Deferred document scripts are outside this Browser control scope.");
+      if (["Page.navigate", "Target.createTarget"].includes(method)) assertControlUrl(params.url);
+      await assertControlTab(nativeId(ctx.target.tabId));
+      if (ctx.method !== "cdp.send" && method.startsWith("Input."))
+        await router.prepareInputFocus(ctx);
       // Every high-level mouse move, click, hover and drag shares the same
       // physical trajectory. Raw cdp.send remains exact and unmodified.
       if (
@@ -4467,13 +4900,11 @@ export function createBrowserRouter(
       ) {
         const tabId = nativeId(ctx.target.tabId),
           previous = pointerPositions.get(tabId) ?? { x: 32, y: 72 };
-        // Chromium can heavily throttle input acknowledgement in an inactive
-        // tab. Keep a real multi-point native trajectory, but bound its steps
-        // so one background move cannot outlive the original SDK request.
-        const tab = await chrome.tabs.get(tabId);
-        const clickMove = /(^|\.)(click|dblclick|doubleClick)$/.test(ctx.method);
-        const maxSteps = tab.active ? 28 : clickMove ? 2 : 3;
+        const dragging = params.buttons === 1 || params.button === "left";
+        const foreground = ctx.background === false;
+        const maxSteps = foreground || dragging ? 28 : 1;
         const path = humanPointerPath(previous, { x: params.x, y: params.y }, maxSteps);
+        await router.preparePointer(ctx, { x: params.x, y: params.y }, dragging ? "drag" : "moving");
         let result;
         for (const step of path) {
           result = await router.send(
@@ -4483,21 +4914,11 @@ export function createBrowserRouter(
             child,
             true,
           );
-          if (step.delayMs > 0) await router.delay(ctx, step.delayMs);
+          if (foreground && step.delayMs > 0) await router.delay(ctx, step.delayMs);
         }
         return result;
       }
       await router.attach(ctx);
-      requireBudget(ctx);
-      if (
-        visual &&
-        method === "Input.dispatchMouseEvent" &&
-        !child &&
-        Number.isFinite(params.x) &&
-        Number.isFinite(params.y) &&
-        !ctx.lease.temporaryTabs?.has(nativeId(ctx.target.tabId))
-      )
-        await router.preparePointer(ctx, { x: params.x, y: params.y });
       requireBudget(ctx);
       let source = { tabId: nativeId(ctx.target.tabId) };
       if (child) {
@@ -4514,22 +4935,44 @@ export function createBrowserRouter(
           "STALE_REF",
           "The child target is not attached to this tab.",
         );
+        assertControlUrl(value.url);
         source = { ...source, sessionId };
       }
       const tabId = nativeId(ctx.target.tabId);
+      // Recheck each press after attachment, including raw CDP. Never gate a
+      // release, and reject before creating a durable pressed-button intent.
+      if (method === "Input.dispatchMouseEvent" && params.type === "mousePressed")
+        await router.prepareMousePress(ctx);
       const rawFetch =
         ctx.method === "cdp.send" && !child && method.startsWith("Fetch.");
       if (rawFetch) {
         requireValue(
-          !ctx.lease.downloadIntercept?.has(tabId),
+          !ctx.lease.downloadIntercept?.has(tabId) && !router.network.hasRoutes(ctx.lease, tabId),
           "CAPABILITY_NOT_ALLOWED",
-          "Fetch commands cannot replace an active managed download waiter.",
+          "Fetch commands cannot replace managed download or Network interception.",
         );
         // An uncertain raw enable must not be silently replaced by our own
         // interception. A confirmed disable or detachment releases ownership.
         if (method === "Fetch.enable")
           (ctx.lease.rawFetch ??= new Set()).add(tabId);
       }
+      const rawNetwork = ctx.method === "cdp.send" && !child && ["Network.enable", "Network.disable"].includes(method);
+      if (ctx.method === "cdp.send" && !child && method === "Runtime.disable")
+        requireValue(!ctx.lease.diagnosticIntents?.get(tabId)?.runtimeEnabled, "CAPABILITY_NOT_ALLOWED",
+          "Runtime events are required by this Run's managed diagnostics subscription.");
+      if (rawNetwork) {
+        requireValue(!router.network.hasCapture(ctx.lease, tabId), "CAPABILITY_NOT_ALLOWED", "Raw Network ownership cannot replace a managed capture.");
+        if (method === "Network.enable") (ctx.lease.rawNetwork ??= new Set()).add(tabId);
+      }
+      const rawRecording = ctx.method === "cdp.send" && !child && ["Page.startScreenRecording", "Page.stopScreenRecording"].includes(method);
+      if (rawRecording) {
+        requireValue(!ctx.lease.screenRecordingTabs?.has(tabId), "CAPABILITY_NOT_ALLOWED", "Raw recording commands cannot replace a managed recording.");
+        if (method === "Page.startScreenRecording") (ctx.lease.rawScreenRecording ??= new Set()).add(tabId);
+      }
+      const rawFocus = ctx.method === "cdp.send" && !child &&
+        method === "Emulation.setFocusEmulationEnabled";
+      if (rawFocus && params.enabled === true)
+        (ctx.lease.rawFocusEmulations ??= new Set()).add(tabId);
       let inputMap,
         token,
         inputIntent = false;
@@ -4632,7 +5075,13 @@ export function createBrowserRouter(
       let result, deferredRelease = false;
       try {
         active(ctx.lease);
-        ctx.dispatched();
+        await assertControlTab(tabId);
+        requireBudget(ctx);
+        ctx.dispatched(method.startsWith("Input."));
+        if (method.startsWith("Input.")) {
+          if (ctx.interaction) ctx.interaction.nativeEvents++;
+          router.recordInteraction(ctx, "native-dispatched");
+        }
         if (method === "Network.loadNetworkResource")
           ctx.pendingInfo.nativeNetworkTabId = tabId;
         if (ctx.observeClickDialog && !child &&
@@ -4647,7 +5096,8 @@ export function createBrowserRouter(
           clickDialogWaiters.set(tabId, observer);
           const held = inputMap?.get(token);
           const downloadClick = ctx.lease.localDownloadClicks?.get(tabId);
-          const native = Promise.resolve().then(() => {
+          const native = Promise.resolve().then(async () => {
+            await assertControlTab(tabId);
             ctx.signal?.throwIfAborted();
             return chrome.debugger.sendCommand(source, method, params);
           });
@@ -4694,9 +5144,11 @@ export function createBrowserRouter(
             method === "Page.captureScreenshot" ||
             (ctx.method !== "cdp.send" && method === "Input.dispatchMouseEvent" && params.type === "mouseMoved") ||
             (method === "Network.loadNetworkResource" && ctx.method === "cdp.send")
-              ? await nativeWithStop(ctx.signal, () =>
-                  chrome.debugger.sendCommand(source, method, params),
-                )
+              ? await nativeWithStop(ctx.signal, async () => {
+                  await assertControlTab(tabId);
+                  requireBudget(ctx);
+                  return chrome.debugger.sendCommand(source, method, params);
+                })
               : await chrome.debugger.sendCommand(source, method, params);
         }
       } catch (cause) {
@@ -4708,6 +5160,12 @@ export function createBrowserRouter(
         if (watchEnd && !deferredRelease) await stopLocalDownloadClick(ctx.lease, tabId);
       }
       if (deferredRelease) return { dialogOpened: true };
+      if (rawFocus && params.enabled === false) ctx.lease.rawFocusEmulations?.delete(tabId);
+      if (method.startsWith("Input.")) router.recordInteraction(ctx, "native-acknowledged");
+      if (method === "Input.dispatchMouseEvent" && ctx.method !== "cdp.send") {
+        if (params.type === "mousePressed") router.feedback(ctx, "pressing");
+        if (params.type === "mouseReleased") router.feedback(ctx, "released");
+      }
       if (
         !child &&
         method === "Input.dispatchMouseEvent" &&
@@ -4720,6 +5178,8 @@ export function createBrowserRouter(
         ctx.lease.rawFetch?.delete(tabId);
         await syncDownloadIntercept(ctx.lease, tabId);
       }
+      if (rawNetwork && method === "Network.disable") ctx.lease.rawNetwork?.delete(tabId);
+      if (rawRecording && method === "Page.stopScreenRecording") ctx.lease.rawScreenRecording?.delete(tabId);
       if (
         (params.type === "keyUp" || params.type === "mouseReleased") &&
         inputMap
@@ -5042,8 +5502,10 @@ export function createBrowserRouter(
     },
     async axFocus(ctx, index) {
       const ref = router.axReference(ctx, index);
+      await router.prepareInputFocus(ctx);
       await router.send(ctx, "DOM.focus", { backendNodeId: ref.backendNodeId });
       router.axReference(ctx, index);
+      await router.prepareAxKeyboardPointer(ctx, index);
     },
     async axPoint(ctx, element) {
       if (typeof element !== "number") return point(ctx, element);
@@ -5471,16 +5933,26 @@ export function createBrowserRouter(
         "QUEUE_FULL",
         "The native WebMCP invocation budget is full.",
       );
+      const original = target(String(id), ctx.lease);
+      const sameIdentity = () => {
+        const current = target(String(id), ctx.lease);
+        return current.pageVersion === original.pageVersion && current.controlEpoch === original.controlEpoch;
+      };
       const response = await router.send(ctx, "WebMCP.invokeTool", {
         frameId: observed.frameId,
         ...(byName ? { toolName: args.name } : { toolId: observed.toolId }),
         input: args.args,
       });
       text(response.invocationId, 512);
+      // The native acknowledgement can cross a committed navigation. There is
+      // no valid original document left to await, even if its event arrives late.
+      if (!sameIdentity()) throw webMcpIdentityError();
       const pending = {
         ...Promise.withResolvers(),
         leaseId: ctx.lease.id,
         tabId: id,
+        pageVersion: original.pageVersion,
+        controlEpoch: original.controlEpoch,
       };
       webMcpPending.set(response.invocationId, pending);
       const early = webMcpEarly.get(response.invocationId);
@@ -5488,6 +5960,8 @@ export function createBrowserRouter(
       if (
         early?.leaseId === ctx.lease.id &&
         early.tabId === id &&
+        early.pageVersion === original.pageVersion &&
+        early.controlEpoch === original.controlEpoch &&
         early.expiresAt >= clock()
       )
         pending.resolve(early.params);
@@ -5517,6 +5991,7 @@ export function createBrowserRouter(
       try {
         const result = await Promise.race([pending.promise, aborted]);
         ctx.signal?.throwIfAborted();
+        if (!sameIdentity()) throw webMcpIdentityError();
         requireValue(
           result.status === "Completed",
           result.status === "Canceled" ? "UNKNOWN_RESULT" : "INVALID_ARGUMENT",
@@ -5836,6 +6311,7 @@ export function createBrowserRouter(
         accept,
         ...(args.text === undefined ? {} : { promptText: args.text }),
       });
+      await clearFocusEmulation(ctx.lease, nativeId(ctx.target.tabId));
       return router.actionResult(ctx);
     },
     logs(ctx, input) {
@@ -5852,13 +6328,14 @@ export function createBrowserRouter(
         .filter(
           (entry) =>
             entry.tabId === nativeId(ctx.target.tabId) &&
+            entry.leaseId === ctx.lease.id && entry.controlEpoch === ctx.target.controlEpoch &&
             (!levels || levels.includes(entry.level)) &&
             (input.since === undefined ||
               Date.parse(entry.timestamp) >= input.since) &&
             (!input.filter || entry.message.includes(input.filter)),
         )
         .slice(-limit)
-        .map(({ tabId: _, ...entry }) => entry);
+        .map(({ tabId: _, leaseId: _lease, controlEpoch: _epoch, ...entry }) => entry);
     },
     audit(input) {
       trimAudit();
@@ -5960,6 +6437,8 @@ export function createBrowserRouter(
         // The router now owns native activation. Late optional visual work
         // must not switch the user back to a previous target.
         followSessionTab: false,
+        createdByRun: ctx.lease.createdTabs?.has(nativeId(ctx.target.tabId)) === true,
+        background: ctx.background === true,
       };
       (ctx.lease.visualContexts ??= new Map()).set(nativeId(ctx.target.tabId), {
         ...result,
@@ -6001,14 +6480,68 @@ export function createBrowserRouter(
         });
       }
     },
-    async preparePointer(ctx, point) {
+    recordInteraction(ctx, stage) {
+      const timeline = ctx.interaction?.timeline;
+      if (!timeline) return;
+      if (timeline.length === 64) timeline.shift();
+      timeline.push({ stage, elapsedMs: Math.max(0, Math.floor(performance.now() - ctx.started)) });
+    },
+    feedback(ctx, phase) {
+      if (["click-confirmed", "effect-confirmed", "typing", "hover", "drag"].includes(phase))
+        router.recordInteraction(ctx, phase);
+      if (!visual?.feedback) return;
+      void visual.feedback(router.visualContext(ctx), { phase }).catch(() => {});
+    },
+    async prepareKeyboardPointer(ctx, args = {}, phase = "typing") {
+      if (!visual) return;
+      try {
+        const current = await optionalKeyboardProbe(ctx, async probe => {
+          let framePath = args.locator?.framePath ?? args.framePath ?? [], current;
+          const explicit = args.ref || args.nodeId || args.locator || args.query;
+          for (let depth = framePath.length; depth <= 8; depth++) {
+            current = await router.page(probe, { ...args, command: "keyboardTarget", framePath,
+              ...(args.locator ? { locator: { ...args.locator, framePath } } : {}) });
+            if (explicit || !current?.frameSelector) break;
+            framePath = [...framePath, current.frameSelector];
+          }
+          return current;
+        });
+        if (current?.point) {
+          await router.preparePointer(ctx, current.point, phase);
+          router.feedback(ctx, phase);
+        }
+        return current;
+      } catch {
+        ctx.signal?.throwIfAborted();
+        // A missing visual point cannot change the keyboard action's target.
+      }
+    },
+    async prepareAxKeyboardPointer(ctx, index) {
+      if (!visual) return;
+      try {
+        const point = await optionalKeyboardProbe(ctx, async probe => {
+          const ref = router.axReference(probe, index);
+          const result = await router.send(probe, "DOM.getBoxModel", { backendNodeId: ref.backendNodeId });
+          router.axReference(probe, index);
+          const quad = result.model?.border;
+          if (!Array.isArray(quad) || quad.length !== 8 || !quad.every(Number.isFinite)) return;
+          return { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4,
+            y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 };
+        });
+        if (point) {
+          await router.preparePointer(ctx, point, "typing");
+          router.feedback(ctx, "typing");
+        }
+      } catch { ctx.signal?.throwIfAborted(); }
+    },
+    async preparePointer(ctx, point, phase = "moving") {
       if (
         ctx.lastVisualPoint?.x === point.x &&
         ctx.lastVisualPoint?.y === point.y
       )
         return;
-      const first = ctx.lastVisualPoint === undefined;
       ctx.lastVisualPoint = point;
+      router.recordInteraction(ctx, "visual-start");
       ctx.lease.visualSequence = (ctx.lease.visualSequence ?? 0) + 1;
       try {
         await visual?.beforePointer({
@@ -6023,7 +6556,8 @@ export function createBrowserRouter(
             ctx.visualPreparedTarget?.controlEpoch === ctx.target.controlEpoch,
           point,
           moveSequence: ctx.lease.visualSequence,
-          wait: first,
+          wait: false,
+          phase,
         });
       } catch {
         ctx.signal?.throwIfAborted();
@@ -6115,6 +6649,7 @@ export function createBrowserRouter(
         "The target ownership changed during native resume observation.",
       );
       (lease.epochs ??= new Map()).set(id, crypto.randomUUID());
+      invalidateWebMcpPending(lease, id);
       lease.handedOff.delete(id);
       lease.externallyDetached.delete(id);
       owners.set(id, lease.id);
@@ -6136,6 +6671,7 @@ export function createBrowserRouter(
       };
     },
     async navigate(ctx, method, url, input) {
+      assertControlUrl(url);
       const id = nativeId(ctx.target.tabId),
         before = version(id);
       const stage = input.waitUntil ?? "load";
@@ -6150,12 +6686,13 @@ export function createBrowserRouter(
         // redirect. Explicit URL waiters still retain their exact URL filter.
       });
       try {
+        await assertControlTab(id);
         ctx.signal?.throwIfAborted();
         ctx.dispatched();
         if (method === "navigate")
           await chrome.tabs.update(id, {
             url,
-            ...(router.followSessionTab ? { active: true } : {}),
+
           });
         else await chrome.tabs[method](id);
         await router.getWaiter(ctx, info.id);
@@ -6624,6 +7161,19 @@ export function createBrowserRouter(
           "The saved viewport control is invalid.",
         );
         if (saved.viewport) lease.viewports.add(id);
+        requireValue(saved.focusEmulation === undefined || typeof saved.focusEmulation === "boolean",
+          "PROTOCOL_MISMATCH", "The saved background focus override is invalid.");
+        if (saved.focusEmulation) (lease.focusEmulations ??= new Set()).add(id);
+        requireValue(saved.screenRecording === undefined || typeof saved.screenRecording === "boolean",
+          "PROTOCOL_MISMATCH", "The saved screen recording intent is invalid.");
+        if (saved.screenRecording) (lease.screenRecordingTabs ??= new Set()).add(id);
+        if (saved.diagnostics !== undefined) {
+          record(saved.diagnostics, ["runtimeEnabled", "traceActive"]);
+          requireValue(typeof saved.diagnostics.runtimeEnabled === "boolean" && typeof saved.diagnostics.traceActive === "boolean",
+            "PROTOCOL_MISMATCH", "The saved diagnostics intent is invalid.");
+          (lease.diagnosticIntents ??= new Map()).set(id, { ...saved.diagnostics });
+        }
+        lease.recoveredDiagnosticControls = true;
         requireValue(
           saved.externallyDetached === undefined ||
             typeof saved.externallyDetached === "boolean",
@@ -6658,5 +7208,36 @@ export function createBrowserRouter(
       return disposing;
     },
   };
+  router.network = createNetworkController({ chrome, persist, syncFetch: syncDownloadIntercept, clock });
+  router.diagnostics = createDiagnosticsController({ persist });
+  router.storage = createStorageController();
+  router.visualDebugging = createVisualDebuggingController({ chrome, persist });
+  router.performance = createPerformanceController({
+    async send(ctx, method, params, control = {}) {
+      if (!control.cleanup) return router.send(ctx, method, params);
+      requireValue(method === "Performance.disable", "CAPABILITY_NOT_ALLOWED",
+        "Only the metrics subscription can use performance cleanup.");
+      const tabId = nativeId(ctx.target.tabId);
+      requireValue((ctx.lease.attached.has(tabId) || ctx.lease.intents.has(tabId)) && !ctx.lease.externallyDetached.has(tabId),
+        "CDP_DISCONNECTED", "The original performance attachment is unavailable for cleanup.");
+      return chrome.debugger.sendCommand({ tabId }, method, params);
+    },
+    async execute(ctx, func, args) {
+      requireBudget(ctx);
+      await router.attach(ctx);
+      const pageVersion = version(ctx.target.tabId);
+      const result = await nativeWithStop(ctx.signal, async () => {
+        await assertControlTab(nativeId(ctx.target.tabId));
+        requireBudget(ctx);
+        return chrome.scripting.executeScript({
+          target: { tabId: nativeId(ctx.target.tabId), frameIds: [0] }, world: "ISOLATED", func, args: [args],
+        });
+      });
+      requireBudget(ctx);
+      requireValue(version(ctx.target.tabId) === pageVersion && result?.length === 1 && result[0].frameId === 0 && !result[0].error,
+        "STALE_REF", "The performance document changed during observation.");
+      return result[0].result;
+    },
+  });
   return router;
 }

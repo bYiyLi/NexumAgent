@@ -304,7 +304,7 @@ func (s *Source) read(ctx context.Context, u string, max int64) ([]byte, error) 
 func CloudOrigin(profile string) (string, error) {
 	switch profile {
 	case "development":
-		return "https://nexum-dev.y2l.top", nil
+		return "https://nexum.dev.y2l.top", nil
 	case "production":
 		return "https://nexum.y2l.top", nil
 	default:

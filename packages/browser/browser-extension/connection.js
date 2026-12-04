@@ -16,6 +16,7 @@ import {
 } from "./transport.js";
 import { deadlineTimer, timeoutError } from "./deadline.js";
 import { routeDefinitions } from "./router.js";
+import { browserToken, remoteEndpoints } from "./connection-settings.js";
 
 const encode = new TextEncoder();
 const wait = (milliseconds) =>
@@ -24,7 +25,7 @@ const sameBinding = (value, ready) =>
   value.connectionId === ready.connectionId &&
   value.generation === ready.generation;
 const rejectionCodes = new Set(["PROFILE_MISMATCH", "PLUGIN_VERSION_MISMATCH",
-  "PROTOCOL_MISMATCH", "PROFILE_CONFLICT"]);
+  "PROTOCOL_MISMATCH", "PROFILE_CONFLICT", "AUTHENTICATION_FAILED"]);
 const connectionFailure = (cause, fallback = "PROTOCOL_MISMATCH") =>
   cause instanceof BrowserActionError && rejectionCodes.has(cause.code) ? cause.code : fallback;
 // These are local, fixed recovery messages, not text from a candidate endpoint.
@@ -36,6 +37,7 @@ const offlineGuidance = Object.freeze({
   HANDSHAKE_TIMEOUT: "Check that the matching Agent Browser SDK is ready, then retry the connection",
   INITIALIZATION_FAILED: "Check extension initialization and browser permissions before reloading",
   EXTENSION_OFFLINE: "Check that the matching Agent and Browser SDK are running",
+  AUTHENTICATION_FAILED: "Register the Browser connection credential with the selected Agent or replace the revoked credential",
 });
 
 /** Cold MV3 connection. Import and construction perform no storage, timer or socket I/O. */
@@ -47,6 +49,14 @@ export function createExtensionConnection({
   extensionVersion,
   assetRevision,
   url,
+  connectionMode = "local",
+  remoteUrl,
+  remoteUrls,
+  lastEndpoint,
+  portCount = 10,
+  authentication,
+  onRemoteAgent = async () => {},
+  onReady = async () => {},
   random = Math.random,
   pingMs = 20000,
   offlineMs = 60000,
@@ -61,17 +71,21 @@ export function createExtensionConnection({
     "PLUGIN_VERSION_MISMATCH",
     "The plugin has no valid build revision. Reload the matching plugin.",
   );
+  requireValue(["local", "remote"].includes(connectionMode), "INVALID_ARGUMENT", "Select a valid Browser connection mode.");
+  const remote = connectionMode === "remote";
+  const credential = remote ? browserToken(authentication?.token) : undefined;
+  requireValue(remote || authentication === undefined, "INVALID_ARGUMENT", "Local connections do not accept remote credentials.");
   const firstPort = profile === "production" ? 29040 : 29030;
   const allowedUrls = Array.from(
     { length: 10 },
     (_, index) => `ws://127.0.0.1:${firstPort + index}/nexum-browser/v1`,
   );
   requireValue(
-    url === undefined || allowedUrls.includes(url),
+    remote ? url === undefined : url === undefined || allowedUrls.includes(url),
     "PROFILE_MISMATCH",
     "The extension cannot connect outside its profile's port range.",
   );
-  const endpoints = url === undefined ? allowedUrls : [url];
+  const endpoints = remote ? remoteEndpoints(remoteUrls ?? remoteUrl, portCount) : url === undefined ? allowedUrls : [url];
   let started = false,
     stopped = false,
     socket,
@@ -81,7 +95,7 @@ export function createExtensionConnection({
     reconnectTimer,
     keepAlive,
     probeTimer,
-    preferredUrl,
+    preferredUrl = remote && endpoints.includes(lastEndpoint) ? lastEndpoint : undefined,
     socketUrl,
     scanIndex = 0,
     phase = "offline",
@@ -93,13 +107,20 @@ export function createExtensionConnection({
     lastMessage = 0,
     sequence = 0,
     snapshotPending = false,
-    snapshotDirty = false;
+    snapshotDirty = false,
+    acceptingReady,
+    acceptingGreeting,
+    remoteAgent,
+    helloSent = false,
+    disposal;
   const clientInstanceId = crypto.randomUUID(),
     inbox = new BrowserBinaryInbox(),
     actions = new Map(),
     receipts = new Map(),
     leases = new Map(),
     pendingLeaseReceipts = new Map();
+  const closingLeases = new Map();
+  const receivingMessages = new Set();
   let binaryTail = Promise.resolve(),
     leaseReceiptPersistence = Promise.resolve(),
     binaryProducers = 0;
@@ -110,14 +131,19 @@ export function createExtensionConnection({
   };
   const state = () => ({
     profile,
+    connectionMode,
     phase,
     ...(lastFailure ? { lastFailure } : {}),
     connected: !!ready && socket?.readyState === Socket.OPEN,
+    ...(ready && remote ? { endpoint: socketUrl } : {}),
     ...(ready
       ? {
           browserId: ready.browserId,
           generation: ready.generation,
           connectionId: ready.connectionId,
+          ...(ready.agent ? { agent: { id: ready.agent.id, profile: ready.agent.profile } } : {}),
+          ...(ready.credentialId ? { credentialId: ready.credentialId } : {}),
+          ...(ready.externalEnvironmentId ? { externalEnvironmentId: ready.externalEnvironmentId } : {}),
         }
       : {}),
   });
@@ -144,7 +170,7 @@ export function createExtensionConnection({
     requireValue(
       expected && expected === socket && expected.readyState === Socket.OPEN,
       "EXTENSION_OFFLINE",
-      "The loopback connection is not open.",
+      "The Browser connection is not open.",
     );
     const raw = JSON.stringify(value);
     requireValue(
@@ -333,10 +359,16 @@ export function createExtensionConnection({
         }),
       );
   };
-  const closeLease = async (lease) => {
-    const value = await router.endLease(lease.leaseId);
-    leases.delete(lease.leaseId);
-    await rememberLeaseClosed(lease, value);
+  const closeLease = (lease) => {
+    if (closingLeases.has(lease.leaseId)) return closingLeases.get(lease.leaseId);
+    const task = (async () => {
+      const value = await router.endLease(lease.leaseId);
+      await rememberLeaseClosed(lease, value);
+      leases.delete(lease.leaseId);
+    })();
+    closingLeases.set(lease.leaseId, task);
+    void task.finally(() => { if (closingLeases.get(lease.leaseId) === task) closingLeases.delete(lease.leaseId); }).catch(() => {});
+    return task;
   };
   const nextCandidate = (failureCode) => {
     if (stopped) return;
@@ -361,6 +393,9 @@ export function createExtensionConnection({
     const wasReady = Boolean(ready);
     socket = undefined;
     ready = undefined;
+    remoteAgent = undefined;
+    acceptingGreeting = undefined;
+    helloSent = false;
     clearTimeout(probeTimer);
     probeTimer = undefined;
     clearInterval(keepAlive);
@@ -572,7 +607,42 @@ export function createExtensionConnection({
     }
     const message = parseControl(event.data);
     lastMessage = Date.now();
+    if (remote && message.type === "remote_agent") {
+      requireValue(!ready && !helloSent && acceptingGreeting !== expected, "PROTOCOL_MISMATCH", "Only one Agent greeting may be accepted per connection.");
+      requireValue(message.profile === profile && message.agent?.profile === profile,
+        "PROFILE_MISMATCH", "The discovered Agent belongs to another profile.");
+      record(message.agent); text(message.agent.id, 256);
+      requireValue(!/[\u0000-\u001f\u007f]/.test(message.agent.id), "PROTOCOL_MISMATCH", "The discovered Agent identity is invalid.");
+      requireValue(message.extensionId === chrome.runtime.id && message.extensionVersion === extensionVersion && message.assetRevision === assetRevision,
+        "PLUGIN_VERSION_MISMATCH", "The discovered Agent requires another plugin build.");
+      requireValue(message.protocolVersion === 1, "PROTOCOL_MISMATCH", "The discovered Agent uses another protocol.");
+      acceptingGreeting = expected;
+      const stillCurrent = () => expected === socket && !stopped && !ready && !helloSent && acceptingGreeting === expected;
+      await onRemoteAgent(message, stillCurrent);
+      requireValue(stillCurrent(), "EXTENSION_OFFLINE", "The discovered Agent connection is no longer current.");
+      remoteAgent = { id: message.agent.id, profile: message.agent.profile };
+      sendHello(expected);
+      acceptingGreeting = undefined;
+      return;
+    }
+    if (remote && !helloSent) {
+      requireValue(message.type === "error", "PROTOCOL_MISMATCH", "The Agent must identify itself before Browser authentication.");
+      throw new BrowserActionError(rejectionCodes.has(message.code) ? message.code : "PROTOCOL_MISMATCH",
+        "The Agent rejected Browser discovery.");
+    }
     if (message.type === "ready") {
+      requireValue(!ready && acceptingReady !== expected, "PROTOCOL_MISMATCH", "Only one Ready may be accepted per connection.");
+      requireValue(message.connectionMode === connectionMode,
+        "PROFILE_MISMATCH", "The ready message belongs to another connection mode.");
+      record(message.agent);
+      text(message.agent.id, 256);
+      requireValue(!/[\u0000-\u001f\u007f]/.test(message.agent.id) && message.agent.profile === profile,
+        "PROFILE_MISMATCH", "The ready message belongs to another Agent profile.");
+      if (remote) requireValue(message.credentialId === credential.id,
+        "AUTHENTICATION_FAILED", "The Agent did not confirm this Browser credential.");
+      if (remote) requireValue(remoteAgent && message.agent.id === remoteAgent.id && message.agent.profile === remoteAgent.profile,
+        "PROFILE_CONFLICT", "The Ready Agent differs from the discovered Agent.");
+      if (message.externalEnvironmentId !== undefined) text(message.externalEnvironmentId, 256);
       requireValue(message.profile === profile, "PROFILE_MISMATCH",
         "The ready message belongs to another profile.");
       requireValue(message.assetRevision === assetRevision, "PLUGIN_VERSION_MISMATCH",
@@ -602,8 +672,13 @@ export function createExtensionConnection({
           "PROTOCOL_MISMATCH",
           "The plugin and package use incompatible wire budgets.",
         );
+      acceptingReady = expected;
+      const stillCurrent = () => expected === socket && !stopped && !ready && acceptingReady === expected;
+      await onReady(message, stillCurrent, socketUrl);
+      requireValue(stillCurrent(), "EXTENSION_OFFLINE", "The original Browser connection is no longer current.");
       router.bind(message);
       ready = Object.freeze(message);
+      acceptingReady = undefined;
       preferredUrl = socketUrl;
       scanIndex = 0;
       clearTimeout(probeTimer);
@@ -626,7 +701,7 @@ export function createExtensionConnection({
     if (message.type === "error" && !ready)
       throw new BrowserActionError(
         rejectionCodes.has(message.code) ? message.code : "PROTOCOL_MISMATCH",
-        "The local package rejected this plugin connection.",
+        "The Agent rejected this plugin connection.",
       );
     requireValue(
       ready && sameBinding(message, ready),
@@ -786,6 +861,10 @@ export function createExtensionConnection({
         throw cause;
       }
       leases.set(message.leaseId, message);
+      if (stopped || expected !== socket || !ready || !sameBinding(message, ready)) {
+        await closeLease(message);
+        return;
+      }
       send(
         bound({
           type: "lease_opened",
@@ -828,6 +907,15 @@ export function createExtensionConnection({
       "The local endpoint sent an unsupported control message.",
     );
   };
+  const sendHello = expected => {
+    requireValue(expected === socket && !stopped && !helloSent, "EXTENSION_OFFLINE", "The Browser handshake is no longer current.");
+    helloSent = true;
+    send({ v: 1, type: "hello", ...(remote ? { authentication: { token: credential.token } } : {}),
+      profile, extensionId: chrome.runtime.id, extensionVersion, assetRevision,
+      protocol: { min: 1, max: 1 }, ...identity, clientInstanceId,
+      attemptSequence: ++attemptSequence,
+      metadata: { name: "Nexum browser", extensionVersion, versionSource: "unknown" } }, expected);
+  };
   const connect = async () => {
     if (stopped || socket || reconnectTimer) return;
     await initialize;
@@ -848,6 +936,10 @@ export function createExtensionConnection({
       return;
     }
     socket = expected;
+    acceptingReady = undefined;
+    acceptingGreeting = undefined;
+    remoteAgent = undefined;
+    helloSent = false;
     probeTimer = setTimeout(() => {
       if (expected === socket && !ready && expected.readyState !== Socket.CLOSED) {
         probeFailure = "HANDSHAKE_TIMEOUT";
@@ -861,26 +953,7 @@ export function createExtensionConnection({
         return;
       }
       lastMessage = Date.now();
-      send(
-        {
-          v: 1,
-          type: "hello",
-          profile,
-          extensionId: chrome.runtime.id,
-          extensionVersion,
-          assetRevision,
-          protocol: { min: 1, max: 1 },
-          ...identity,
-          clientInstanceId,
-          attemptSequence: ++attemptSequence,
-          metadata: {
-            name: "Nexum browser",
-            extensionVersion,
-            versionSource: "unknown",
-          },
-        },
-        expected,
-      );
+      if (!remote) sendHello(expected);
       keepAlive = setInterval(() => {
         if (expected !== socket || expected.readyState !== Socket.OPEN) return;
         if (Date.now() - lastMessage >= offlineMs) {
@@ -892,12 +965,14 @@ export function createExtensionConnection({
       }, pingMs);
     });
     expected.addEventListener("message", (event) => {
-      void receive(event, expected).catch((cause) => {
+      const receiving = receive(event, expected);
+      receivingMessages.add(receiving);
+      void receiving.catch((cause) => {
         if (expected === socket) {
           probeFailure = connectionFailure(cause);
           expected.close(4002, "protocol failure");
         }
-      });
+      }).finally(() => receivingMessages.delete(receiving));
     });
     expected.addEventListener("close", () => {
       if (expected === socket) clearTimeout(probeTimer);
@@ -1001,31 +1076,36 @@ export function createExtensionConnection({
     },
     state,
     async dispose() {
-      if (stopped) return;
+      if (disposal) return disposal;
       stopped = true;
-      clearTimeout(reconnectTimer);
-      clearTimeout(probeTimer);
-      clearInterval(keepAlive);
-      for (const remove of listeners.splice(0)) remove();
-      for (const action of actions.values())
-        action.controller.abort(
-          new BrowserActionError(
-            "EXTENSION_OFFLINE",
-            "The plugin connection stopped.",
-            {
-              dispatched: action.dispatched,
-              effect: action.dispatched ? "unknown" : "none",
-            },
-          ),
-        );
-      await Promise.allSettled([...leases.values()].map(closeLease));
-      await router.dispose();
-      if (socket && socket.readyState !== Socket.CLOSED)
-        socket.close(1000, "plugin stopped");
-      ready = undefined;
-      status("offline");
-      inbox.discard();
-      await chrome.alarms?.clear?.("nexum-browser-connect");
+      disposal = (async () => {
+        clearTimeout(reconnectTimer);
+        clearTimeout(probeTimer);
+        clearInterval(keepAlive);
+        for (const remove of listeners.splice(0)) remove();
+        for (const action of actions.values()) action.controller.abort(new BrowserActionError(
+          "EXTENSION_OFFLINE", "The plugin connection stopped.",
+          { dispatched: action.dispatched, effect: action.dispatched ? "unknown" : "none" }));
+        // Lease admission/closure and Ready persistence may have yielded before
+        // stopped became visible. Let those already-admitted handlers settle
+        // before taking the final live-Lease snapshot.
+        while (receivingMessages.size) await Promise.allSettled([...receivingMessages]);
+        const results = await Promise.allSettled([...leases.values()].map(closeLease));
+        // Disconnection cleanup may already have left the live lease map while
+        // its durable receipt is still being written. Join every such write
+        // before a settings controller can archive/reset the old scope.
+        while (closingLeases.size) await Promise.allSettled([...closingLeases.values()]);
+        const failed = results.find(result => result.status === "rejected");
+        if (failed) throw failed.reason;
+        await leaseReceiptPersistence;
+        await router.dispose();
+        if (socket && socket.readyState !== Socket.CLOSED) socket.close(1000, "plugin stopped");
+        ready = undefined;
+        status("offline");
+        inbox.discard();
+        await chrome.alarms?.clear?.("nexum-browser-connect");
+      })();
+      try { return await disposal; } catch (cause) { disposal = undefined; throw cause; }
     },
   };
   return Object.freeze(api);

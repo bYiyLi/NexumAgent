@@ -6,8 +6,17 @@ import {
   type ScrollUntilInput,
 } from "../core/ui.js";
 import { MobileKnowledgeService } from "./knowledge-service.js";
+import { VideoRecordingService, type VideoPrepareInput } from "../recording/video.js";
 import type { CredentialFieldInput } from "../knowledge/credentials.js";
 import type { MemoryInput } from "../knowledge/memory.js";
+import type { AppCardProviderOptions } from "../knowledge/app-cards.js";
+import { readSmsCapabilities } from "../sms/capabilities.js";
+import { systemMethods } from "../extension/system-methods.js";
+import {
+  projectSystemStatus,
+  type SystemReadResults,
+  type SystemProxyInput,
+} from "../system/index.js";
 import { randomUUID } from "node:crypto";
 import { AndroidAdbDriver } from "../drivers/android-adb/index.js";
 import { AndroidCompanionDriver } from "../drivers/android-companion/index.js";
@@ -31,6 +40,7 @@ export interface LocalAndroidClientOptions {
   context?: MobileCallContext;
   allowedDeviceRoots?: readonly string[];
   dataDirectory?: string;
+  appCards?: AppCardProviderOptions;
 }
 
 function createLocalAndroidClient(
@@ -45,7 +55,11 @@ function createLocalAndroidClient(
     adbPath: options.adbPath,
     allowedDeviceRoots: options.allowedDeviceRoots ?? [],
   });
-  const knowledge = new MobileKnowledgeService(options.dataDirectory);
+  const knowledge = new MobileKnowledgeService(
+    options.dataDirectory,
+    options.appCards,
+  );
+  const videos = new VideoRecordingService();
   const connections = new Map<string, MobileSession>();
   const controller = new AbortController();
   const context: MobileCallContext = {
@@ -74,6 +88,14 @@ function createLocalAndroidClient(
   const target = (input: { connectionId: string }) => ({
     deviceId: session(input.connectionId).device.id,
   });
+  const systemRead = async <K extends keyof SystemReadResults>(
+    name: K,
+    input: { connectionId: string },
+  ): Promise<SystemReadResults[K]> =>
+    projectSystemStatus(
+      name,
+      await systemMethods(session(input.connectionId)).systemStatus(context),
+    );
   const client = createAndroidClient<
     MediaResult,
     { data: Uint8Array; mimeType: string; sha256: string }
@@ -133,6 +155,64 @@ function createLocalAndroidClient(
       capabilities: (input: { connectionId: string }) =>
         session(input.connectionId).capabilities(context),
     },
+    device: {
+      system: {
+        status: (input: { connectionId: string }) =>
+          systemRead("device.system.status", input),
+      },
+      language: {
+        get: (input: { connectionId: string }) =>
+          systemRead("device.language.get", input),
+      },
+      timezone: {
+        get: (input: { connectionId: string }) =>
+          systemRead("device.timezone.get", input),
+        set: (input: { connectionId: string; id: string }) => {
+          const { connectionId, ...parameters } = input;
+          return systemMethods(session(connectionId)).setSystemTimezone(
+            parameters,
+            context,
+          );
+        },
+      },
+      proxy: {
+        status: (input: { connectionId: string }) =>
+          systemRead("device.proxy.status", input),
+        connect: (input: SystemProxyInput & { connectionId: string }) => {
+          const { connectionId, ...parameters } = input;
+          return systemMethods(session(connectionId)).connectSystemProxy(
+            parameters,
+            context,
+          );
+        },
+        disconnect: (input: { connectionId: string }) =>
+          systemMethods(session(input.connectionId)).disconnectSystemProxy(
+            context,
+          ),
+      },
+      kiosk: {
+        status: (input: { connectionId: string }) =>
+          systemRead("device.kiosk.status", input),
+        enable: (input: { connectionId: string }) =>
+          systemMethods(session(input.connectionId)).enableSystemKiosk(context),
+        disable: (input: { connectionId: string }) =>
+          systemMethods(session(input.connectionId)).disableSystemKiosk(
+            context,
+          ),
+      },
+      location: {
+        status: (input: { connectionId: string }) =>
+          systemRead("device.location.status", input),
+      },
+      esim: {
+        status: (input: { connectionId: string }) =>
+          systemRead("device.esim.status", input),
+      },
+      apn: {
+        status: (input: { connectionId: string }) =>
+          systemRead("device.apn.status", input),
+      },
+    },
     events: {
       poll: (input: { connectionId: string; sinceSequence?: number }) =>
         companionMethods(session(input.connectionId)).events(
@@ -144,6 +224,10 @@ function createLocalAndroidClient(
           { sequence: input.sequence },
           context,
         ),
+    },
+    sms: {
+      capabilities: (input: { connectionId: string }) =>
+        readSmsCapabilities(session(input.connectionId), context),
     },
     screen: {
       time: (input: { connectionId: string }) =>
@@ -306,9 +390,24 @@ function createLocalAndroidClient(
     },
     credentials: {
       inputField: (input: CredentialFieldInput & { connectionId: string }) =>
-        knowledge.credential(session(input.connectionId), input, context),
+        knowledge.credential(
+          session(input.connectionId),
+          {
+            appId: input.appId,
+            credentialsPath: input.credentialsPath,
+            field: input.field,
+          },
+          context,
+        ),
     },
     recordings: {
+      video: {
+        prepare: (input: VideoPrepareInput & { connectionId: string }) => videos.prepare(session(input.connectionId), {durationMs: input.durationMs, audio: input.audio}, context),
+        status: (input: { connectionId: string; recordingId: string }) => videos.status(session(input.connectionId), input.recordingId, context),
+        stop: (input: { connectionId: string; recordingId: string }) => videos.stop(session(input.connectionId), input.recordingId, context),
+        download: (input: { connectionId: string; recordingId: string }) => videos.download(session(input.connectionId), input.recordingId, context),
+        discard: (input: { connectionId: string; recordingId: string }) => videos.discard(session(input.connectionId), input.recordingId, context),
+      },
       start: (input: {
         connectionId: string;
         includeScreenshots?: boolean;
@@ -407,7 +506,8 @@ function createLocalAndroidClient(
           await value.closed;
         }),
       );
-      if (results.some((result) => result.status === "rejected")) {
+      const videoCleanup = await Promise.allSettled([videos.dispose()]);
+      if ([...results, ...videoCleanup].some((result) => result.status === "rejected")) {
         throw new MobileError(
           "MOBILE_CLOSE_FAILED",
           "Local Android resources have not all closed.",

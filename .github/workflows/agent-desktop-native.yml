@@ -1,0 +1,63 @@
+name: Verify Agent Desktop native packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: ["codex/phase57-desktop"]
+    paths:
+      - "packages/agent-desktop/**"
+      - "docs/agent-desktop/**"
+      - ".github/workflows/agent-desktop-native.yml"
+  pull_request:
+    paths:
+      - "packages/agent-desktop/**"
+      - "docs/agent-desktop/**"
+      - ".github/workflows/agent-desktop-native.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, target: darwin-arm64 }
+          - { runner: macos-15-intel, target: darwin-x64 }
+          - { runner: windows-2025, target: win32-x64 }
+          - { runner: windows-11-arm, target: win32-arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - run: rustup toolchain install 1.89.0 --profile minimal
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:extension-api
+      - run: pnpm --dir packages/agent-desktop install --ignore-workspace --frozen-lockfile
+      - run: pnpm --dir packages/agent-desktop check
+      - name: Verify native runner architecture
+        run: node -e "if (process.platform + '-' + process.arch !== '${{ matrix.target }}') process.exit(1)"
+      - name: Build and verify the pinned Rust and Koffi artifacts
+        run: node packages/agent-desktop/tools/build-native.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          path: packages/agent-desktop/native/${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'darwin-arm64'
+        with:
+          name: agent-desktop-skills
+          path: packages/agent-desktop/upstream-skills
+          if-no-files-found: error
+          retention-days: 7

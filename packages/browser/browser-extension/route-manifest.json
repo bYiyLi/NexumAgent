@@ -808,5 +808,110 @@
     "method": "capabilities.tabGet",
     "needsTab": true,
     "mutating": false
+  },
+  {
+    "method": "network.requests",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "network.request",
+    "needsTab": true,
+    "mutating": false
+  },
+  {
+    "method": "network.route",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "network.unroute",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "network.har.start",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "network.har.stop",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "storage.keys",
+    "needsTab": true,
+    "mutating": false
+  },
+  {
+    "method": "storage.entries",
+    "needsTab": true,
+    "mutating": false
+  },
+  {
+    "method": "storage.get",
+    "needsTab": true,
+    "mutating": false
+  },
+  {
+    "method": "cookies.list",
+    "needsTab": true,
+    "mutating": false
+  },
+  {
+    "method": "diagnostics.console",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "diagnostics.errors",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "diagnostics.trace.start",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "diagnostics.trace.stop",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "visual.capture",
+    "needsTab": true,
+    "mutating": false
+  },
+  {
+    "method": "visual.diff",
+    "needsTab": true,
+    "mutating": false
+  },
+  {
+    "method": "visual.recording.start",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "visual.recording.stop",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "performance.timing",
+    "needsTab": true,
+    "mutating": false
+  },
+  {
+    "method": "performance.metrics",
+    "needsTab": true,
+    "mutating": true
+  },
+  {
+    "method": "audit.accessibility",
+    "needsTab": true,
+    "mutating": true
   }
 ]

@@ -1,13 +1,79 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { nativeFixture, select } from "./helpers/native.mjs";
+import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { nativeFixture, select, nativeConfig } from "./helpers/native.mjs";
 
 const html = `<!doctype html><html><head><title>Nexum native capabilities</title></head><body>
 <h1>Native capability acceptance</h1><button id="native-button" onclick="this.textContent='Native action applied'">Native action</button>
 </body></html>`;
 
 const dimensions = `() => ({width:innerWidth,height:innerHeight})`;
+
+/** @param {string} kind @param {unknown} facts */
+function retainViewportFacts(kind, facts) {
+  if (!nativeConfig.coverageDir) return;
+  const content = JSON.stringify({ kind, facts }, null, 2) + "\n";
+  if (Buffer.byteLength(content) > 32768) throw Error("The fixed-page viewport facts exceeded their bound.");
+  writeFileSync(path.join(nativeConfig.coverageDir, `native-viewport-${kind}-${randomUUID()}.json`), content, { mode: 0o600, flag: "wx" });
+}
+
+// A natural viewport is sampled after native attach, before any override. Read
+// one fixed document until DOM and CDP agree for three observations; never
+// substitute a new document or extend the original five-second deadline.
+const stableNaturalViewport = `async()=>{
+  const began=Date.now(),deadline=began+5000;
+  /** @type {Array<Record<string,unknown>>} */ const observations=[];
+  /** @type {{frameId:string,loaderId:string}|undefined} */ let identity;
+  let previous='',consecutive=0;
+  const remaining=()=>{const ms=deadline-Date.now();if(ms<=0)throw Error('The viewport precondition deadline expired');return ms;};
+  /** @param {string} reason */
+  const failed=reason=>({ok:false,reason,elapsedMs:Date.now()-began,identity,observations});
+  /** @param {unknown} value @returns {Record<string,any>} */
+  const object=value=>{if(value===null||typeof value!=='object'||Array.isArray(value))throw Error('Invalid native viewport response');return value;};
+  /** @param {unknown} reply */
+  const frameOf=reply=>{const frame=object(object(object(reply).frameTree).frame);if(typeof frame.id!=='string'||!frame.id.length||frame.id.length>512||typeof frame.loaderId!=='string'||!frame.loaderId.length||frame.loaderId.length>512)throw Error('Invalid native document identity');return {frameId:frame.id,loaderId:frame.loaderId};};
+  /** @param {unknown} value */
+  const positive=value=>typeof value==='number'&&Number.isFinite(value)&&value>0;
+  for(let reads=0;Date.now()<deadline&&reads<100;reads++){
+    try{
+      const current=frameOf(await tab.cdp.send('Page.getFrameTree',{}, {timeoutMs:remaining()}));
+      if(identity&&(identity.frameId!==current.frameId||identity.loaderId!==current.loaderId))return failed('original-document-changed');
+      identity??=current;
+      const metrics=object(await tab.cdp.send('Page.getLayoutMetrics',{}, {timeoutMs:remaining()}));
+      const layout=object(metrics.cssLayoutViewport??metrics.layoutViewport),visual=object(metrics.cssVisualViewport??metrics.visualViewport);
+      const reply=object(await tab.cdp.send('Runtime.evaluate',{expression:'({readyState:document.readyState,width:innerWidth,height:innerHeight,clientWidth:document.documentElement.clientWidth,clientHeight:document.documentElement.clientHeight,scrollWidth:document.documentElement.scrollWidth,scrollHeight:document.documentElement.scrollHeight,outerWidth,outerHeight,devicePixelRatio,visualViewport:visualViewport?{width:visualViewport.width,height:visualViewport.height,scale:visualViewport.scale,pageLeft:visualViewport.pageLeft,pageTop:visualViewport.pageTop}:null})',returnByValue:true,userGesture:false}, {timeoutMs:remaining()}));
+      if(reply.exceptionDetails!==undefined)return failed('native-document-observation-failed');
+      const dom=object(object(reply.result).value),domVisual=object(dom.visualViewport);
+      if(![dom.width,dom.height,dom.clientWidth,dom.clientHeight,dom.scrollWidth,dom.scrollHeight,dom.outerWidth,dom.outerHeight,dom.devicePixelRatio,domVisual.width,domVisual.height,domVisual.scale,layout.clientWidth,layout.clientHeight,visual.clientWidth,visual.clientHeight,visual.scale].every(positive))return failed('invalid-native-viewport');
+      if(![domVisual.pageLeft,domVisual.pageTop,visual.pageX,visual.pageY].every(value=>typeof value==='number'&&Number.isFinite(value)))return failed('invalid-native-viewport-coordinates');
+      if(!['loading','interactive','complete'].includes(dom.readyState))return failed('invalid-native-ready-state');
+      const facts={layout:{width:layout.clientWidth,height:layout.clientHeight},visual:{width:visual.clientWidth,height:visual.clientHeight,scale:visual.scale,x:visual.pageX,y:visual.pageY},dom:{readyState:dom.readyState,width:dom.width,height:dom.height,clientWidth:dom.clientWidth,clientHeight:dom.clientHeight,scrollWidth:dom.scrollWidth,scrollHeight:dom.scrollHeight,outerWidth:dom.outerWidth,outerHeight:dom.outerHeight,devicePixelRatio:dom.devicePixelRatio,visualViewport:{width:domVisual.width,height:domVisual.height,scale:domVisual.scale,x:domVisual.pageLeft,y:domVisual.pageTop}}};
+      // inner dimensions include classic scrollbars; client dimensions do not.
+      const coherent=dom.clientWidth===layout.clientWidth&&dom.clientHeight===layout.clientHeight&&dom.width>=dom.clientWidth&&dom.height>=dom.clientHeight&&dom.scrollWidth>=dom.clientWidth&&dom.scrollHeight>=dom.clientHeight&&domVisual.width===visual.clientWidth&&domVisual.height===visual.clientHeight&&domVisual.scale===visual.scale&&domVisual.pageLeft===visual.pageX&&domVisual.pageTop===visual.pageY;
+      const signature=JSON.stringify({identity:current,...facts});
+      consecutive=coherent&&dom.readyState==='complete'?(signature===previous?consecutive+1:1):0;
+      if(observations.length===20)observations.splice(1,1);
+      observations.push({elapsedMs:Date.now()-began,...facts,coherent,consecutive});
+      if(Date.now()>=deadline)return failed('viewport-precondition-deadline');
+      if(consecutive>=3){
+        const finalIdentity=frameOf(await tab.cdp.send('Page.getFrameTree',{}, {timeoutMs:remaining()}));
+        if(finalIdentity.frameId!==identity.frameId||finalIdentity.loaderId!==identity.loaderId)return {...failed('original-document-changed-after-native-probes'),finalIdentity};
+        if(Date.now()>=deadline)return failed('viewport-precondition-deadline');
+        return {ok:true,elapsedMs:Date.now()-began,identity,finalIdentity,baseline:{width:dom.width,height:dom.height},observations};
+      }
+      previous=signature;
+      const pause=Math.min(50,deadline-Date.now());if(pause<=0)break;
+      await new Promise(resolve=>setTimeout(resolve,pause));
+    }catch(cause){
+      const code=cause!==null&&typeof cause==='object'&&'code' in cause&&typeof cause.code==='string'?cause.code:'NATIVE_PRECONDITION_FAILED';
+      return {...failed('native-probe-failed'),errorCode:code};
+    }
+  }
+  return failed('viewport-not-stable-before-deadline');
+}`;
 const axDiffHtml =
   '<!doctype html><title>Native AX diffs</title><label for="field">Delta field</label><input id="field" value="Before_value"><button id="change">Before native action</button><p id="remove">Removed native content</p>' +
   Array.from(
@@ -650,9 +716,9 @@ test(
     // substitute for preserving the original connection and its later actions.
     await delay(21000);
     const after = await f.run(
-      select +
+      `const {createBrowserClient}=await import('@nexum-hub/browser');const client=createBrowserClient(browser),selected=await client.browsers.get(context.input.fixtureBrowserId),tab=await selected.tabs.get(context.input.tabId);` +
         `await tab.playwright.locator('#native-button').click();return {peers:await client.browsers.list(),text:await tab.playwright.locator('#native-button').innerText()};`,
-      { base: f.base },
+      { base: f.base, tabId: data.tabId },
     );
     const current = after.result.data.peers.find((item) => item.id === peer.id);
     assert.ok(
@@ -668,7 +734,7 @@ test(
 );
 
 test(
-  "native visibility follows the selected target and viewport aliases change and reset actual page dimensions",
+  "native visibility permission preserves background selection and viewport aliases change and reset actual page dimensions",
   { timeout: 180000 },
   async (t) => {
     const f = await nativeFixture(t, { html });
@@ -676,8 +742,14 @@ test(
       select +
         `
       const visibility=await selected.capabilities.get('visibility'),viewport=await selected.capabilities.get('viewport');
-      const originalVisibility=await visibility.get(),baseline=await tab.playwright.evaluate(${JSON.stringify(dimensions)});
-      const measured=async expected=>{const until=Date.now()+5000;while(true){const actual=await tab.playwright.evaluate(${JSON.stringify(dimensions)});if(actual.width===expected.width&&actual.height===expected.height)return actual;if(Date.now()>=until)throw new Error('Native viewport did not reach '+JSON.stringify(expected)+': '+JSON.stringify(actual));await tab.playwright.waitForTimeout(10);}};
+      const originalVisibility=await visibility.get(),preparation=await (${stableNaturalViewport})();
+      if(!preparation.ok||!('baseline' in preparation)||preparation.baseline===undefined)return {preparation};
+      const baseline=preparation.baseline;
+      /** @type {Array<{expected:{width:number,height:number},actual?:{width:number,height:number}}>} */
+      const measurements=[];
+      /** @param {{width:number,height:number}} expected */
+      const measured=async expected=>{const until=Date.now()+5000,entry={expected,actual:undefined};measurements.push(entry);while(true){const actual=await tab.playwright.evaluate(${JSON.stringify(dimensions)});entry.actual=actual;if(actual.width===expected.width&&actual.height===expected.height)return actual;if(Date.now()>=until)throw new Error('Native viewport did not reach '+JSON.stringify(expected)+': '+JSON.stringify(actual));await tab.playwright.waitForTimeout(10);}};
+      try{
       const explicit=await viewport.set({tabId:tab.id,width:611,height:433});
       const first=await measured({width:611,height:433});
       const alias=await tab.setViewport({width:723,height:487});
@@ -698,13 +770,20 @@ test(
       const visibleFollow=await selected.visibility.get();
       await other.playwright.getByRole('button',{name:'Native action applied',exact:true}).click();
       const followed=(await selected.tabs.selected())?.id;
+      await selected.tabs.select(other.id);
+      const explicitlySelected=(await selected.tabs.selected())?.id;
       await selected.visibility.set(originalVisibility);
-      return {tabId:tab.id,otherId:other.id,baseline,explicit,first,alias,second,aliasReset,third,fourth,reset,restored,hiddenFollow,visibleFollow,stationary,followed,changedText};
+      return {preparation,measurements,tabId:tab.id,otherId:other.id,baseline,explicit,first,alias,second,aliasReset,third,fourth,reset,restored,originalVisibility,hiddenFollow,visibleFollow,stationary,followed,explicitlySelected,changedText};
+      }catch(cause){return {preparation,baseline,measurements,actionFailure:{code:cause!==null&&typeof cause==='object'&&'code' in cause&&typeof cause.code==='string'?cause.code:'NATIVE_VIEWPORT_ASSERTION_FAILED'}};}
       `,
       { base: f.base },
       { timeoutMs: 120000 },
     );
     const data = result.result.data;
+    retainViewportFacts("aliases", { runId: result.run.runId, preparation: data.preparation,
+      baseline: data.baseline, measurements: data.measurements, actionFailure: data.actionFailure });
+    assert.equal(data.preparation.ok, true, JSON.stringify(data.preparation));
+    assert.equal(data.actionFailure, undefined, JSON.stringify(data.actionFailure));
     assert.deepEqual(data.first, { width: 611, height: 433 });
     assert.deepEqual(data.second, { width: 723, height: 487 });
     assert.deepEqual(data.third, data.baseline);
@@ -721,10 +800,13 @@ test(
       assert.ok(action.operationId.length > 0);
     }
     assert.equal(data.hiddenFollow, false);
+    assert.equal(data.originalVisibility, false);
     assert.equal(data.visibleFollow, true);
     assert.equal(data.stationary, data.tabId);
-    assert.equal(data.followed, data.otherId);
+    assert.equal(data.followed, data.tabId);
+    assert.equal(data.explicitlySelected, data.otherId);
     assert.equal(data.changedText, "Native action applied");
+    f.recordFeature("followSessionTab", { defaultBackground: data.originalVisibility === false, permissionEnabled: data.visibleFollow, selectedTabPreserved: data.followed === data.tabId, explicitSelection: data.explicitlySelected === data.otherId });
   },
 );
 
@@ -757,21 +839,45 @@ test(
         .supported,
       true,
     );
-    permitted = false;
-    const denied = await f.run(
-      select +
-        `try {await tab.setViewport({width:503,height:307});return {unexpected:true};} catch(error){return {code:error.code,message:error.message};}`,
-      { base: f.base },
-    );
+    const sampler = await f.nativeDispatchSampler("nexum-native-viewport-denied");
+    let denied, dispatchProof, restoration;
+    try {
+      await sampler.command({ action: "begin", label: "background:0", tabId: null });
+      permitted = false;
+      denied = await f.run(
+        select +
+          `try {await tab.setViewport({width:503,height:307});return {unexpected:true};} catch(cause){return {code:cause!==null&&typeof cause==='object'&&'code' in cause&&typeof cause.code==='string'?cause.code:undefined,message:cause!==null&&typeof cause==='object'&&'message' in cause&&typeof cause.message==='string'?cause.message:undefined};}`,
+        { base: f.base },
+      );
+      dispatchProof = await sampler.command({ action: "end", label: "background:0" });
+    } finally {
+      permitted = true;
+      try { restoration = await sampler.close(); }
+      finally { retainViewportFacts("permission-dispatch", { runId: denied?.run.runId,
+        deniedCode: denied?.result.data.code, dispatchProof, restoration }); }
+    }
     assert.equal(denied.result.data.code, "forbidden");
     assert.match(denied.result.data.message, /revoked/i);
-    permitted = true;
+    assert.equal(dispatchProof.installed, true);
+    assert.equal(dispatchProof.overflow, false);
+    assert.ok(Array.isArray(dispatchProof.scopes));
+    const scopes = dispatchProof.scopes.filter(scope => scope.label === "background:0");
+    assert.equal(scopes.length, 1);
+    assert.equal(scopes[0].tabId, null, "The denied Run must observe all native targets.");
+    assert.ok(Array.isArray(scopes[0].methods));
+    const overrides = scopes[0].methods.filter(item => item.method === "Emulation.setDeviceMetricsOverride");
+    assert.ok(overrides.length <= 1);
+    assert.equal(overrides[0]?.calls ?? 0, 0, "A revoked control request must send zero viewport overrides.");
+    assert.equal(restoration.restored, true, "The original native debugger API must be restored.");
+    assert.equal(restoration.overflow, false);
     const after = await f.run(
       select +
         `return await tab.playwright.evaluate(${JSON.stringify(dimensions)});`,
       { base: f.base },
     );
-    assert.deepEqual(after.result.data, before.result.data.size);
+    // Each Run releases and reattaches Chrome's debugger. Natural viewport
+    // changes across those cycles are facts, not evidence of a denied mutation.
+    retainViewportFacts("permission-natural-sizes", { before: before.result.data.size, after: after.result.data });
   },
 );
 
@@ -908,7 +1014,7 @@ test(
       const facadeDirect=await tab.webmcp.invokeTool('nexum_native_echo',{value:'facade-direct'},binding),facadeFetched=nameOnly?await reject(()=>facadeBound.invokeTool('nexum_native_echo',{value:'facade-bound'})):await facadeBound.invokeTool('nexum_native_echo',{value:'facade-bound'});
       await tab.playwright.evaluate("async() => {window.nativeWebMcpController.abort();window.nativeWebMcpController=new AbortController();await document.modelContext.registerTool({name:'nexum_native_echo',description:'A new native registration of the same name',inputSchema:{type:'object',properties:{value:{type:'string'}},required:['value'],additionalProperties:false},execute:async({value})=>{window.nativeWebMcp.calls.push('replacement:'+value);return 'native-replacement:'+value;}},{signal:window.nativeWebMcpController.signal});return true;}");
       let replaced;const replacementDeadline=Date.now()+5000;
-      do{replaced=await webmcp.listTools();if(replaced[0]?.registrationRevision!==bound.registrationRevision)break;await tab.playwright.waitForTimeout(15);}while(Date.now()<replacementDeadline);
+      do{replaced=await webmcp.listTools();const replacementTool=replaced.find(tool=>tool.name==='nexum_native_echo');if(replacementTool&&replacementTool.registrationRevision!==bound.registrationRevision)break;await tab.playwright.waitForTimeout(15);}while(Date.now()<replacementDeadline);
       const stale=await reject(()=>bound.invokeTool('nexum_native_echo',{value:'must-not-run'})),facadeStale=await reject(()=>facadeBound.invokeTool('nexum_native_echo',{value:'facade-must-not-run'}));
       const replacement=await webmcp.invokeTool('nexum_native_echo',{value:'current'},binding);
       return {mode:'native-registered',nameOnly,defaultRejection,registration,info,listed,bound:{documentRevision:bound.documentRevision,registrationRevision:bound.registrationRevision,tools:bound.tools},direct,fetched,facadeList,facadeDirect,facadeFetched,replaced,stale,facadeStale,replacement,calls:await tab.playwright.evaluate('() => window.nativeWebMcp.calls')};
@@ -918,7 +1024,7 @@ test(
     const data = result.result.data;
     assert.equal(data.info.id, "webmcp");
     assert.ok(data.info.revision.length > 0);
-    if (process.env.NEXUM_BROWSER_WEBMCP_TESTING === "1")
+    if (nativeConfig.webmcpTesting)
       assert.equal(
         data.mode,
         "native-registered",

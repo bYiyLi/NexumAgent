@@ -12,6 +12,8 @@
 
 不要以文字 `medium` 推断它是下拉选项。先从 `observe`、DOM 或属性确认元素类型。已选中的 radio 通常不能用 `uncheck()` 取消；需要选其他选项时定位同组另一项。若类型与所选方法不符，应修正方法或目标，而非刷新页面或重试。
 
+语义观察可能同时包含 label 和实际 input；填值必须选择真实 input/textarea 或可编辑控件的 Ref，不能按包含相同文字的第一个节点选择。fill、check/uncheck/setChecked、selectOption 会回读原控件的实际状态，节点被替换或值被页面改写时返回 INPUT_UNCONFIRMED，不重放输入。可选 expect 可使用页面 WaitCondition，或与动作对应的 `{kind:"value",value}`、`{kind:"checked",checked}`、`{kind:"selected",values}`。业务 expect 未满足返回 EXPECTATION_UNCONFIRMED；两种错误都要先核对实际目标。
+
 ## 可复制的最小表单示例
 
 在同一个 `agent.run.start.script` 中，先根据 [操作与交付](bootstrap.md) 取得 `tab`，下列片段才能执行：

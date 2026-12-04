@@ -570,12 +570,13 @@ async function fixture(
     async executeScript(input) {
       assert.equal(input.world, "ISOLATED");
       const command = input.args[0].command;
-      assert.ok(["readyState", "devicePixelRatio"].includes(command));
+      assert.ok(["readyState", "devicePixelRatio", "pointerEnvironment"].includes(command));
       return [{
         frameId: 0,
         result: {
           ok: true,
-          value: command === "readyState" ? "complete" : 1,
+          value: command === "pointerEnvironment" ? { visibility: "visible" }
+            : command === "readyState" ? "complete" : 1,
         },
       }];
     },
@@ -622,7 +623,7 @@ async function fixture(
   let connection;
   const router = createBrowserRouter(chrome, {
     emit: (message) => {
-      if (visualFailure || message.event === "screenshot_stage")
+      if (visualFailure || ["screenshot_stage", "interaction_receipt"].includes(message.event))
         connection?.publish(message);
     },
     ...(visualFailure
@@ -746,6 +747,90 @@ async function fixture(
 }
 const select = `const {createBrowserClient}=await import("@nexum-hub/browser");const client=createBrowserClient(browser);const selected=await client.browsers.get(context.input.fixtureBrowserId);const tabs=await selected.tabs.list();const tab=await selected.tabs.get('1');`;
 
+test("Remote Browser management uses the real SDK registry and ordinary Run path authority without returning secrets", async (t) => {
+  const policies = [], f = await fixture(t, { authorize: (policy) => policies.push(policy) });
+  const id = "c".repeat(32), verifier = "d".repeat(64);
+  const result = await f.start(`
+    const {createBrowserClient}=await import('@nexum-hub/browser');
+    const remote=createBrowserClient(browser).remote;
+    const before=await remote.status();
+    const configured=await remote.configure({enabled:false});
+    const registered=await remote.credentials.register({id:context.input.id,verifier:context.input.verifier,browserProfileId:'explicit-fixture-profile',externalEnvironmentId:'explicit-bitbrowser-environment'});
+    const listed=await remote.credentials.list();
+    const revoked=await remote.credentials.revoke(context.input.id);
+    return {before,configured,registered,listed,revoked};
+  `, { input: { id, verifier } });
+  assert.equal(result.run.status, "succeeded", JSON.stringify(result.run.error));
+  assert.deepEqual(result.run.cleanup.unconfirmed, []);
+  assert.deepEqual(result.result.data.before.agent, { id: "browser-agent", profile: "development" });
+  const installationPath = path.join(f.work, ".nexum-browser/installation.json");
+  const installation = existsSync(installationPath) ? JSON.parse(readFileSync(installationPath, "utf8")) : undefined;
+  assert.equal(result.result.data.before.listening, !!installation);
+  assert.equal(result.result.data.before.enabled, !!installation);
+  if (installation) {
+    assert.equal(result.result.data.before.installation.id, installation.credential.id);
+    assert.equal(result.result.data.before.installation.scope, "installation");
+    assert.equal(result.result.data.before.credentialCount, 1);
+    assert.ok(result.result.data.before.publicUrls.length > 0);
+    assert.ok(result.result.data.before.publicUrls.every(value => !["127.0.0.1", "[::1]"].includes(new URL(value).hostname)));
+    assert.ok(result.result.data.before.activeUrls.length > 0);
+    assert.equal(JSON.stringify(result.result.data).includes(installation.credential.token), false);
+    assert.equal(f.logs.some(entry => JSON.stringify(entry).includes(installation.credential.token)), false);
+  } else {
+    assert.equal(result.result.data.before.installation, undefined);
+    assert.deepEqual(result.result.data.before.publicUrls, []);
+  }
+  assert.equal(result.result.data.configured.enabled, false);
+  assert.equal(result.result.data.registered.id, id);
+  assert.equal(result.result.data.registered.externalEnvironmentId, "explicit-bitbrowser-environment");
+  assert.equal(result.result.data.listed.length, installation ? 2 : 1);
+  assert.equal(result.result.data.listed.find(value => value.id === id)?.browserProfileId, "explicit-fixture-profile");
+  assert.deepEqual(result.result.data.revoked, { id, revoked: true, closingBrowsers: 0, unconfirmedControls: false });
+  assert.equal(JSON.stringify(result.result.data).includes(verifier), false);
+  assert.ok(policies.some((policy) => policy.target?.type === "connection" && policy.target.value === "browser.remote" && policy.target.access === "write"));
+  assert.ok(policies.some((policy) => policy.target?.type === "path" && policy.target.value === path.join(f.work, "data/browser/remote-access.json") && policy.target.access === "write"));
+  const stored = JSON.parse(readFileSync(path.join(f.work, "data/browser/remote-access.json"), "utf8"));
+  assert.equal(stored.agentId, "browser-agent");
+  assert.equal(stored.credentials[0].verifier, verifier);
+  assert.equal(stored.credentials[0].revokedAt !== undefined, true);
+  assert.equal(f.logs.some((entry) => JSON.stringify(entry).includes(verifier)), false);
+});
+
+test("Remote Browser management cannot bypass a denied ordinary Run data write", async (t) => {
+  const f = await fixture(t, { authorize: (policy) => {
+    if (policy.target?.type === "path" && policy.target.access === "write" && policy.target.value.endsWith("data/browser/remote-access.json"))
+      throw Object.assign(new Error("The fixture denies this data write."), { code: "forbidden" });
+  } });
+  const result = await f.start(`
+    const {createBrowserClient}=await import('@nexum-hub/browser');
+    try{await createBrowserClient(browser).remote.credentials.register({id:'${"c".repeat(32)}',verifier:'${"d".repeat(64)}',browserProfileId:'explicit-fixture-profile'});return {unexpected:true};}
+    catch(error){return {code:error.code};}
+  `);
+  assert.equal(result.run.status, "succeeded", JSON.stringify(result.run.error));
+  assert.equal(result.result.data.code, "forbidden");
+  assert.equal(existsSync(path.join(f.work, "data/browser/remote-access.json")), false);
+  assert.deepEqual(result.run.cleanup.unconfirmed, []);
+});
+
+test("Remote installation metadata cannot borrow factory access to its private material", async (t) => {
+  const f = await fixture(t, { authorize: (policy) => {
+    if (policy.target?.access === "read-browser-installation")
+      throw Object.assign(new Error("The fixture denies this method's private material access."), { code: "forbidden" });
+  } });
+  const filename = path.join(f.work, ".nexum-browser/installation.json");
+  const before = existsSync(filename) ? readFileSync(filename) : undefined;
+  const result = await f.start(`
+    const {createBrowserClient}=await import('@nexum-hub/browser');
+    try{await createBrowserClient(browser).remote.status();return {unexpected:true};}
+    catch(error){return {code:error.code};}
+  `);
+  assert.equal(result.run.status, "succeeded", JSON.stringify(result.run.error));
+  assert.deepEqual(result.result.data, { code: "forbidden" });
+  if (before) assert.ok(before.equals(readFileSync(filename)), "A denied metadata call must preserve the private installation.");
+  else assert.equal(existsSync(filename), false);
+  assert.deepEqual(result.run.cleanup.unconfirmed, []);
+});
+
 test("stale Worker rejection is actionable through the isolated SDK and matching reload restores discovery",async t=>{
   const f=await fixture(t,{isolatedWorker:true,probeStaleBuild:true});
   assert.equal(f.staleDiscovery.run.status,"succeeded",JSON.stringify(f.staleDiscovery.run.error));
@@ -822,6 +907,25 @@ test("actual isolated Browser Worker handles opaque dialog objects and absent di
   `);
   assert.equal(result.run.status, "succeeded", JSON.stringify(result.run.error));
   assert.deepEqual(result.result.data, { absent: null, closed: null });
+});
+
+test("real routed pointer receipts reach extension logs with only confirmed interaction facts", async (t) => {
+  const f = await fixture(t);
+  const result = await f.start(select + 'await tab.cua.move({x:180,y:140});return {done:true};');
+  assert.equal(result.run.status, "succeeded", JSON.stringify(result.run.error));
+  const entries = f.logs.filter((entry) => entry.message === "browser.interaction");
+  assert.equal(entries.length, 1);
+  const entry = entries[0];
+  assert.equal(entry.level, "info");
+  assert.equal(entry.data.runId, result.run.runId);
+  assert.equal(entry.data.tabId, "1");
+  assert.equal(entry.data.outcome, "confirmed");
+  assert.ok(entry.data.nativeEvents > 0);
+  assert.ok(entry.data.timeline.some((item) => item.stage === "native-dispatched"));
+  assert.ok(entry.data.timeline.some((item) => item.stage === "native-acknowledged"));
+  assert.ok(result.operations.items.some((item) => item.operationId === entry.data.operationId));
+  assert.doesNotMatch(JSON.stringify(entry), /https?:|textContent|field-value/);
+  assert.deepEqual(result.run.cleanup.unconfirmed, []);
 });
 
 test("visual degradation reaches extension logs with its actual run and action while the browser action continues", async (t) => {

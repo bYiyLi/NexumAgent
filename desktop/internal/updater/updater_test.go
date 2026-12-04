@@ -122,7 +122,7 @@ func TestDiscoveryUsesProfileCloudAndSignedManifest(t *testing.T) {
 	count := 0
 	source.client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		count++
-		if r.URL.String() != "https://nexum-dev.y2l.top/api/desktop/releases/current" || r.Header.Get("Authorization") != "" {
+		if r.URL.String() != "https://nexum.dev.y2l.top/api/desktop/releases/current" || r.Header.Get("Authorization") != "" {
 			t.Fatal(r.URL)
 		}
 		return response(r, 200, data), nil

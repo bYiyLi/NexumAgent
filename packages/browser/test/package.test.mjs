@@ -159,11 +159,36 @@ test("the actual private candidate tarball contains its own registered contribut
   const ledger = JSON.parse(
     readFileSync(path.join(source, "implementation.json"), "utf8"),
   );
-  assert.equal(ledger.publicMembers.length, 249);
-  assert.equal(new Set(ledger.publicMembers.map((item) => item.id)).size, 249);
-  assert.ok(
-    ledger.publicMembers.every((item) => item.nativeAcceptance === "not_run"),
-  );
+  const matrix = JSON.parse(readFileSync(path.join(source, "../../docs/browser/capability-matrix.json"), "utf8"));
+  const activeMembers = [...matrix.members.filter(item => item.declarations.length > 0), ...matrix.extraMembers, ...matrix.semanticObservationMembers, ...(matrix.phase55Members ?? [])];
+  assert.equal(ledger.publicMembers.length, activeMembers.length);
+  assert.equal(new Set(ledger.publicMembers.map(item => item.id)).size, ledger.publicMembers.length);
+  assert.equal(new Set(activeMembers.map(item => item.id)).size, activeMembers.length);
+  assert.deepEqual(ledger.publicMembers.map(item => item.id).sort(), activeMembers.map(item => item.id).sort());
+  assert.equal(matrix.phase55MemberCount, matrix.phase55Members.length);
+  assert.deepEqual((ledger.cancelledMembers ?? []).map(item => item.id).sort(), (matrix.cancelledMembers ?? []).map(item => item.id).sort());
+  const reservedIds = [...ledger.publicMembers, ...(ledger.cancelledMembers ?? [])].map(item => item.id);
+  assert.equal(new Set(reservedIds).size, reservedIds.length, "Cancelled IDs must not be reused by an active member.");
+  for (const member of ledger.cancelledMembers ?? []) {
+    assert.equal(member.decision, "NO-GO");
+    assert.ok(typeof member.reason === "string" && member.reason.length > 0);
+    assert.match(member.primarySource, /^https:\/\/developer\.chrome\.com\//);
+  }
+  const routes = JSON.parse(readFileSync(path.join(source, "browser-extension/route-manifest.json"), "utf8"));
+  assert.deepEqual(ledger.registeredNativeRoutes, routes.map(route => route.method));
+  const statuses = new Set(["not_run", "passed", "unsupported", "blocked", "failed"]);
+  for (const member of ledger.publicMembers) {
+    assert.ok(statuses.has(member.nativeAcceptance), `Invalid native status for ${member.id}`);
+    assert.ok(member.nativeCases.length > 0 && member.nativeCases.every(id => ledger.nativeScenarios[id]), `Missing native scenario for ${member.id}`);
+    if (member.nativeAcceptance === "not_run") continue;
+    assert.ok(Array.isArray(member.nativeEvidence) && member.nativeEvidence.length > 0, `Missing actual native evidence for ${member.id}`);
+    for (const evidence of member.nativeEvidence) {
+      assert.equal(evidence.browser, "chrome");
+      assert.ok(["darwin", "linux", "win32"].includes(evidence.platform));
+      assert.ok(typeof evidence.report === "string" && evidence.report.length > 0);
+      assert.match(evidence.sha256, /^[a-f0-9]{64}$/);
+    }
+  }
   assert.equal(ledger.published, false);
   assert.equal(
     JSON.parse(readFileSync(path.join(source, "package.json"))).private,

@@ -22,4 +22,5 @@
     <item type="id" name="fixture_notification_post" />
     <item type="id" name="fixture_notification_cancel" />
     <item type="id" name="fixture_password_input" />
+    <item type="id" name="fixture_password_length" />
 </resources>

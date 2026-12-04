@@ -3,14 +3,14 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { nativeFixture } from "./helpers/native.mjs";
+import { nativeFixture, nativeConfig } from "./helpers/native.mjs";
 
 test(
   "native public Google Docs exports real DOCX, PDF and Markdown through the content and convenience entry points",
   { timeout: 120000 },
   async (t) => {
-    const source = process.env.NEXUM_BROWSER_PUBLIC_DOC_URL,
-      expected = process.env.NEXUM_BROWSER_PUBLIC_DOC_TEXT;
+    const source = nativeConfig.publicFixtures?.docs?.url,
+      expected = nativeConfig.publicFixtures?.docs?.expected;
     assert.ok(
       source && expected,
       "Set the public Google Docs fixture URL and its expected document text explicitly.",

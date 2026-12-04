@@ -1,4 +1,5 @@
 import { EventEmitter, once } from "node:events";
+import { isIP, type Socket as NetSocket } from "node:net";
 import { createServer, type Server } from "node:http";
 import {
   readFile,
@@ -15,8 +16,12 @@ import {
   setTimeout as delay,
 } from "node:timers/promises";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
+import type { ExtensionHost } from "@nexum-hub/sdk";
 import { browserConnectionGuidance } from "../client/connection-diagnostics.js";
-import type { BrowserInfo } from "../client/types.js";
+import type { BrowserInfo, BrowserRemoteCredential, BrowserRemoteStatus } from "../client/types.js";
+import { RemoteAccess, remoteSocketPath, remoteActiveUrl, remotePublicPort, type RemoteConfiguration, type RemoteCredentialBinding, type RemoteEndpointScope } from "./remote-access.js";
+import type { InstallationBootstrapStore, InstallationCredentialMetadata } from "./installation-bootstrap.js";
+import { isPrivateRemoteAddress } from "./network-addresses.js";
 import {
   BinaryInbox,
   check,
@@ -36,16 +41,29 @@ import {
   type StreamBinding,
 } from "./protocol.js";
 
+function remoteProxyEndpoint(endpoint: URL): boolean {
+  const host = endpoint.hostname.replace(/^\[|\]$/g, "");
+  return endpoint.protocol === "wss:" || isIP(host) === 0 || host === "::1" ||
+    host.startsWith("127.") || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(host);
+}
+
 export interface BrowserServiceOptions {
+  agentId: string;
   profile: "production" | "development";
   port: number;
   portEnd?: number;
   authorizePort?: (port: number) => void;
+  /** Undefined keeps the legacy Remote loopback listener; [] means no LAN. */
+  remoteHosts?: readonly string[];
+  authorizeRemoteListen?: (host: string, port: number) => void;
   work: string;
   extensionId: string;
   extensionVersion: string;
   assetRevision: string;
   defaultBrowserId?: string;
+  remote?: RemoteAccess;
+  installation?: InstallationBootstrapStore;
+  refreshInstallation?: (authorize: ExtensionHost["authorize"], signal: AbortSignal) => Promise<void>;
 }
 export interface BrowserConnectionDiagnostic {
   event: "protocol_rejected" | "closed";
@@ -62,6 +80,21 @@ export interface BrowserVisualDiagnostic {
   operationId: string | null;
   tabId: string | null;
   reason: string;
+}
+const interactionStages = [
+  "target-resolved", "visual-start", "native-dispatched", "native-acknowledged",
+  "click-confirmed", "effect-confirmed", "typing", "hover", "drag",
+] as const;
+export interface BrowserInteractionDiagnostic {
+  browserId: string;
+  generation: number;
+  leaseId: string;
+  runId: string;
+  operationId: string;
+  tabId: string;
+  timeline: Array<{ stage: typeof interactionStages[number]; elapsedMs: number }>;
+  nativeEvents: number;
+  outcome: "confirmed" | "failed" | "unknown";
 }
 const screenshotStages = ["ready", "layout", "scale", "capture", "decode", "complete"];
 interface ScreenshotProgress {
@@ -83,6 +116,7 @@ interface Pending {
   onScreenshotStage?: (progress: ScreenshotProgress) => void;
   lastScreenshotStage?: number;
   lastScreenshotElapsedMs?: number;
+  interactionReported?: boolean;
 }
 export interface BrowserPeer {
   readonly id: string;
@@ -93,6 +127,8 @@ export interface BrowserPeer {
   readonly profileId: string;
   readonly socket: WebSocket;
   readonly connectionId: string;
+  readonly connectionMode: "local" | "remote";
+  readonly credential?: RemoteCredentialBinding;
   readonly inbox: BinaryInbox;
   info: BrowserInfo;
   tabs: Map<string, RecordData>;
@@ -114,6 +150,15 @@ export interface BrowserPeer {
   pending: Map<string, Pending>;
   completed: Map<string, { operationId: string; at: number }>;
 }
+interface RemoteListener {
+  bindings: Array<{ host: string; server: Server; wss: WebSocketServer }>;
+  sockets: Set<WebSocket>;
+  tcpSockets: Set<NetSocket>;
+  hosts: string[];
+  port: number;
+  ready: boolean;
+}
+type RemoteAuthorize = ExtensionHost["authorize"];
 export interface LeaseEvidence {
   unconfirmedControls?: boolean;
 }
@@ -153,13 +198,18 @@ export class BrowserService extends EventEmitter {
   #leases = new Map<string, LeaseWait>();
   #tasks = new Set<Promise<unknown>>();
   #persist = Promise.resolve();
+  #remoteListener?: RemoteListener;
+  #remoteListeners = new Set<RemoteListener>();
+  #remoteUnauthenticated = new Set<WebSocket>();
+  #remoteChanges: Promise<unknown> = Promise.resolve();
+  #remoteListenerUnavailable = false;
   constructor(readonly options: BrowserServiceOptions) {
     super();
     this.setMaxListeners(0);
     this.closed = this.#closed.promise;
     this.#port = options.port;
     check(
-      ["production", "development"].includes(options.profile) &&
+      identifier(options.agentId) && ["production", "development"].includes(options.profile) &&
         Number.isInteger(options.port) &&
         options.port >= 0 &&
         options.port <= 65535 &&
@@ -169,7 +219,12 @@ export class BrowserService extends EventEmitter {
         path.isAbsolute(options.work) &&
         /^[a-p]{32}$/.test(options.extensionId) &&
         identifier(options.extensionVersion) &&
-        /^[0-9a-f]{64}$/.test(options.assetRevision),
+        /^[0-9a-f]{64}$/.test(options.assetRevision) &&
+        (options.remote === undefined || (options.remote.agentId === options.agentId && options.remote.profile === options.profile && options.remote.work === options.work)) &&
+        (options.installation === undefined || (options.installation.agentId === options.agentId && options.installation.profile === options.profile && options.installation.work === options.work)) &&
+        (options.remoteHosts === undefined || Array.isArray(options.remoteHosts) && options.remoteHosts.length <= 16 &&
+          options.remoteHosts.every((host) => typeof host === "string" && isPrivateRemoteAddress(host)) &&
+          new Set(options.remoteHosts).size === options.remoteHosts.length),
       "INVALID_ARGUMENT",
       "Browser service requires one explicit profile, port and matching extension identity.",
     );
@@ -178,6 +233,264 @@ export class BrowserService extends EventEmitter {
     return this.#started && !this.#stopping
       ? { host: "127.0.0.1", port: this.#port, path: socketPath }
       : null;
+  }
+  #remoteAccess(): RemoteAccess {
+    check(this.options.remote && !this.#stopping, "REMOTE_CONFIGURATION_UNAVAILABLE", "Remote Browser management is unavailable.");
+    return this.options.remote;
+  }
+  remoteStatus(): BrowserRemoteStatus {
+    const access = this.#remoteAccess();
+    const configuration = access.configuration;
+    const port = !this.#stopping ? this.#remoteListener?.port ?? null : null;
+    const publicUrls = access.allowedPublicUrls;
+    const installation = access.installationMetadata();
+    return {
+      agent: { id: this.options.agentId, profile: this.options.profile },
+      enabled: configuration.enabled,
+      publicUrl: configuration.publicUrl,
+      publicUrls,
+      portStart: configuration.port,
+      portEnd: configuration.port + configuration.portCount - 1,
+      portCount: configuration.portCount,
+      port,
+      activeUrl: port === null ? null : remoteActiveUrl(configuration, port),
+      activeUrls: port === null ? [] : publicUrls.map((publicUrl) => remoteActiveUrl({ ...configuration, publicUrl }, port)!),
+      publicPortEnd: configuration.publicUrl === null ? null : remotePublicPort(configuration.publicUrl) + configuration.portCount - 1,
+      listening: port !== null,
+      connectedBrowsers: [...this.#peers.values()].filter((peer) => peer.connectionMode === "remote").length,
+      credentialCount: access.credentialCount,
+      ...(installation ? { installation } : {}),
+      ...(access.unavailable ? { error: "REMOTE_CONFIGURATION_UNAVAILABLE" as const }
+        : this.#remoteListenerUnavailable ? { error: "REMOTE_LISTENER_UNAVAILABLE" as const } : {}),
+    };
+  }
+  #changeRemote<T>(operation: () => Promise<T>): Promise<T> {
+    const task = this.#remoteChanges.catch(() => {}).then(operation);
+    this.#remoteChanges = task;
+    return this.#track(task);
+  }
+  async configureRemote(input: unknown, authorize: RemoteAuthorize, signal: AbortSignal): Promise<BrowserRemoteStatus> {
+    signal = AbortSignal.any([signal, this.#stop.signal]);
+    return this.#changeRemote(async () => {
+      signal.throwIfAborted();
+      const access = this.#remoteAccess(), next = access.configurationFor(input), previous = access.configuration;
+      const oldListener = this.#remoteListener;
+      const hosts = next.enabled ? this.#remoteHosts(next) : undefined;
+      let candidate: RemoteListener | undefined;
+      if (next.enabled && (!oldListener || previous.port !== next.port || previous.portCount !== next.portCount ||
+        JSON.stringify(oldListener.hosts) !== JSON.stringify(hosts)))
+        candidate = await this.#listenRemoteRange(next, signal, authorize, oldListener);
+      try { await access.configure(next, authorize, signal); }
+      catch (cause) { if (candidate && candidate !== oldListener) await this.#closeRemote(candidate); throw cause; }
+      if (next.enabled) this.#remoteListener = candidate ?? oldListener;
+      else this.#remoteListener = undefined;
+      this.#remoteListenerUnavailable = false;
+      if (previous.enabled !== next.enabled || previous.publicUrl !== next.publicUrl || previous.port !== next.port || previous.portCount !== next.portCount ||
+        JSON.stringify(previous.endpoints ?? []) !== JSON.stringify(next.endpoints ?? []))
+      {
+        this.#invalidateRemote(() => true);
+        // This also ends old upgrades which authenticated but have not yet
+        // installed a peer, as well as sockets still waiting for hello.
+        for (const socket of oldListener?.sockets ?? []) socket.close(1008, "Remote Browser endpoint changed");
+      }
+      try { await this.#refreshInstallation(authorize, signal); }
+      finally { if (oldListener && oldListener !== this.#remoteListener) await this.#closeRemote(oldListener); }
+      return this.remoteStatus();
+    });
+  }
+  async #refreshInstallation(authorize: RemoteAuthorize, signal: AbortSignal): Promise<void> {
+    if (!this.options.refreshInstallation) return;
+    try { await this.options.refreshInstallation(authorize, signal); }
+    catch {
+      // Persistence already completed. Never leak a private bootstrap or make
+      // an automatic retry rotate/revoke a second credential.
+      throw failure("INSTALLATION_REFRESH_FAILED", "The Browser state was saved, but its private installation files could not be refreshed.",
+        { dispatched: true, effect: "confirmed", retryable: false });
+    }
+  }
+  listRemoteCredentials(): Array<BrowserRemoteCredential | InstallationCredentialMetadata> {
+    const access = this.#remoteAccess(), installation = access.installationMetadata();
+    return [...access.list(), ...(installation ? [installation] : [])];
+  }
+  async resetRemoteInstallation(authorize: RemoteAuthorize, signal: AbortSignal): Promise<InstallationCredentialMetadata> {
+    signal = AbortSignal.any([signal, this.#stop.signal]);
+    return this.#changeRemote(async () => {
+      signal.throwIfAborted();
+      const installation = this.options.installation;
+      check(installation && !this.#stopping, "INSTALLATION_CONFIGURATION_UNAVAILABLE", "This Browser service has no Agent installation credential.");
+      const oldId = installation.metadata()?.id, configuration = installation.configuration;
+      const result = await installation.reset({ endpoints: configuration.endpoints, portCount: configuration.portCount }, authorize, signal);
+      try { await this.#refreshInstallation(authorize, signal); }
+      finally { if (oldId) this.#invalidateRemote((peer) => peer.credential?.id === oldId); }
+      return result;
+    });
+  }
+  async registerRemoteCredential(input: unknown, authorize: RemoteAuthorize, signal: AbortSignal): Promise<BrowserRemoteCredential> {
+    signal = AbortSignal.any([signal, this.#stop.signal]);
+    return this.#changeRemote(async () => {
+      signal.throwIfAborted();
+      const result = await this.#remoteAccess().register(input, authorize, signal);
+      if (result.changed) this.#invalidateRemote((peer) => peer.credential?.id === result.credential.id);
+      return result.credential;
+    });
+  }
+  async revokeRemoteCredential(id: unknown, authorize: RemoteAuthorize, signal: AbortSignal): Promise<{
+    id: string; revoked: boolean; closingBrowsers: number; unconfirmedControls: boolean;
+  }> {
+    signal = AbortSignal.any([signal, this.#stop.signal]);
+    return this.#changeRemote(async () => {
+      signal.throwIfAborted();
+      const installation = this.options.installation;
+      const installationMetadata = installation?.metadata();
+      let revoked: boolean;
+      let closing = { closingBrowsers: 0, unconfirmedControls: false };
+      if (installation && installationMetadata?.id === id) {
+        revoked = await installation.revoke(id, authorize, signal);
+        try { await this.#refreshInstallation(authorize, signal); }
+        finally { closing = this.#invalidateRemote((peer) => peer.credential?.id === id); }
+      } else {
+        revoked = await this.#remoteAccess().revoke(id, authorize, signal);
+        closing = this.#invalidateRemote((peer) => peer.credential?.id === id);
+      }
+      return { id: id as string, revoked, ...closing };
+    });
+  }
+  #invalidateRemote(matches: (peer: BrowserPeer) => boolean): { closingBrowsers: number; unconfirmedControls: boolean } {
+    let closingBrowsers = 0, unconfirmedControls = false;
+    for (const peer of [...this.#peers.values()]) {
+      if (peer.connectionMode !== "remote" || !matches(peer)) continue;
+      closingBrowsers++;
+      for (const [id, lease] of this.#leases) {
+        if (lease.peer !== peer) continue;
+        unconfirmedControls = true;
+        void this.endLease(id).catch(() => {});
+      }
+      if ([...peer.pending.values()].some((pending) => pending.dispatched)) unconfirmedControls = true;
+      // Send the existing cleanup intent before closing. The socket close is
+      // not proof that the browser physically released its native controls.
+      this.#offline(peer);
+      peer.socket.close(1008, "Remote Browser authorization changed");
+    }
+    return { closingBrowsers, unconfirmedControls };
+  }
+  #remoteHosts(configuration: RemoteConfiguration): string[] {
+    const hosts = this.options.remoteHosts;
+    if (hosts === undefined) return ["127.0.0.1"];
+    const start = this.options.profile === "development" ? 29130 : 29140;
+    const endpoints = configuration.endpoints ?? (configuration.publicUrl ? [configuration.publicUrl] : []);
+    const proxy = endpoints.length > 0 && endpoints.every((value) => remoteProxyEndpoint(new URL(value)));
+    if (configuration.port < start || configuration.port + configuration.portCount > start + 10) {
+      check(proxy, "INVALID_ARGUMENT", "Direct LAN Browser listeners must stay within this profile's Remote port pool.");
+      return ["127.0.0.1"];
+    }
+    if (!hosts.length && proxy) return ["127.0.0.1"];
+    check(hosts.length > 0, "REMOTE_LISTENER_UNAVAILABLE", "No private network interface is currently available for Remote Browser.");
+    return [...hosts, "127.0.0.1"];
+  }
+  #authorizeRemoteListen(host: string, port: number, authorize?: RemoteAuthorize): void {
+    const address = `${isIP(host) === 6 ? `[${host}]` : host}:${port}`;
+    authorize?.({ type: "connection", value: address, access: "listen" });
+    if (this.options.authorizeRemoteListen) this.options.authorizeRemoteListen(host, port);
+    else {
+      check(host === "127.0.0.1", "PERMISSION_DENIED", "LAN Browser listeners require explicit host and port authorization.");
+      this.options.authorizePort?.(port);
+    }
+  }
+  async #listenRemoteRange(configuration: RemoteConfiguration, signal: AbortSignal, authorize?: RemoteAuthorize, existing?: RemoteListener): Promise<RemoteListener> {
+    const hosts = this.#remoteHosts(configuration);
+    for (let port = configuration.port; port < configuration.port + configuration.portCount; port++) {
+      signal.throwIfAborted();
+      // Authorize every member before binding any member of this candidate.
+      for (const host of hosts) this.#authorizeRemoteListen(host, port, authorize);
+      if (existing?.port === port && JSON.stringify(existing.hosts) === JSON.stringify(hosts)) return existing;
+      try { return await this.#listenRemote(port, hosts, signal); }
+      catch (cause) {
+        if (signal.aborted || (cause as NodeJS.ErrnoException).code !== "EADDRINUSE") throw cause;
+      }
+    }
+    throw failure("PORT_IN_USE", "No Remote Browser port is available for all selected interfaces in the configured range.");
+  }
+  async #listenRemote(port: number, hosts: string[], signal: AbortSignal): Promise<RemoteListener> {
+    const listener: RemoteListener = { bindings: [], port, hosts, ready: false, sockets: new Set(), tcpSockets: new Set() };
+    this.#remoteListeners.add(listener);
+    try {
+      for (const host of hosts) {
+        signal.throwIfAborted();
+        const server = createServer({ maxHeaderSize: 16384 }, (_request, response) => { response.writeHead(404); response.end(); });
+        server.maxHeadersCount = 64;
+        server.maxConnections = 96;
+        server.headersTimeout = 5000;
+        server.requestTimeout = 5000;
+        server.keepAliveTimeout = 1000;
+        server.setTimeout(5000, (socket) => socket.destroy());
+        const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false,
+          maxPayload: limits.controlBytes, maxFragments: 32, maxBufferedChunks: 256 });
+        listener.bindings.push({ host, server, wss });
+        server.on("connection", (socket) => {
+          listener.tcpSockets.add(socket);
+          socket.once("close", () => listener.tcpSockets.delete(socket));
+        });
+        server.on("error", () => {});
+        server.on("upgrade", (request, socket, head) => {
+          const configuration = this.options.remote?.configuration;
+          const scope = this.options.remote?.endpointScope;
+          const endpoints = configuration ? this.options.remote!.allowedPublicUrls.map((publicUrl) =>
+            new URL(remoteActiveUrl({ ...configuration, publicUrl }, listener.port)!)) : [];
+          const endpoint = endpoints.find((value) => value.host === request.headers.host);
+          const authority = endpoint?.host, forwardedProto = request.headers["x-forwarded-proto"];
+          const invalid = this.#stopping || !listener.ready || this.#remoteListener !== listener || !configuration?.enabled || !scope || !endpoint ||
+            request.method !== "GET" || request.url !== remoteSocketPath ||
+            request.headers.origin !== `chrome-extension://${this.options.extensionId}` ||
+            (remoteProxyEndpoint(endpoint) && (host !== "127.0.0.1" ||
+              !["127.0.0.1", "::ffff:127.0.0.1"].includes((socket as NetSocket).remoteAddress ?? ""))) ||
+            (endpoint.protocol === "wss:" ? forwardedProto !== "https" : forwardedProto !== undefined && forwardedProto !== "http") ||
+            (request.headers["x-forwarded-host"] !== undefined && request.headers["x-forwarded-host"] !== authority) ||
+            request.headers.forwarded !== undefined || request.headers["x-original-url"] !== undefined ||
+            this.#remoteUnauthenticated.size >= 8 || this.#sockets.size >= 64;
+          if (invalid) { socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); return; }
+          (socket as NetSocket).setTimeout(0);
+          wss.handleUpgrade(request, socket, head, (ws) => {
+            listener.sockets.add(ws);
+            ws.once("close", () => listener.sockets.delete(ws));
+            this.#connection(ws, "remote", scope);
+          });
+        });
+        server.listen(port, host);
+        await once(server, "listening", { signal });
+        signal.throwIfAborted();
+      }
+      listener.ready = true;
+      return listener;
+    } catch (cause) {
+      await this.#closeRemote(listener);
+      throw cause;
+    }
+  }
+  async #closeRemote(listener: RemoteListener): Promise<void> {
+    listener.ready = false;
+    const closed = listener.bindings.flatMap(({ server, wss }) => {
+      const serverClosed = new Promise<void>((resolve, reject) => server.close((cause) =>
+        cause && (cause as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING" ? reject(cause) : resolve()));
+      server.closeAllConnections();
+      return [serverClosed, new Promise<void>((resolve) => wss.close(() => resolve()))];
+    });
+    for (const socket of listener.sockets) socket.close(1001, "Remote Browser listener stopped");
+    const terminate = () => {
+      for (const socket of listener.sockets) socket.terminate();
+      for (const socket of listener.tcpSockets) socket.destroy();
+    };
+    const grace = setTimeout(terminate, 5000);
+    let deadline: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([Promise.all(closed), new Promise<never>((_resolve, reject) => {
+        deadline = setTimeout(() => {
+          terminate();
+          reject(failure("REMOTE_LISTENER_CLOSE_UNCONFIRMED", "Remote Browser listener closure could not be confirmed.",
+            { dispatched: true, effect: "unknown", retryable: false }));
+        }, 6000);
+      })]);
+      this.#remoteListeners.delete(listener);
+    } finally { clearTimeout(grace); if (deadline) clearTimeout(deadline); }
   }
   #track<T>(task: Promise<T>): Promise<T> {
     this.#tasks.add(task);
@@ -335,6 +648,13 @@ export class BrowserService extends EventEmitter {
     this.#port = address.port;
     combined.throwIfAborted();
     this.#started = true;
+    if (this.options.remote?.configuration.enabled && !this.options.remote.unavailable) {
+      try { this.#remoteListener = await this.#listenRemoteRange(this.options.remote.configuration, combined); }
+      catch (cause) {
+        if (combined.aborted) throw cause;
+        this.#remoteListenerUnavailable = true;
+      }
+    }
     this.#timer = setInterval(() => {
       const now = Date.now();
       for (const socket of this.#sockets) {
@@ -358,9 +678,12 @@ export class BrowserService extends EventEmitter {
       }
     }, 20000);
   }
-  #connection(socket: WebSocket): void {
+  #connection(socket: WebSocket, connectionMode: "local" | "remote" = "local", endpointScope?: RemoteEndpointScope): void {
     this.#sockets.add(socket);
+    if (connectionMode === "remote") this.#remoteUnauthenticated.add(socket);
     let peer: BrowserPeer | undefined;
+    let credential: RemoteCredentialBinding | undefined;
+    let acceptingRemoteHello = false;
     const handshake = setTimeout(() => {
       if (!peer) socket.terminate();
     }, 5000);
@@ -372,9 +695,12 @@ export class BrowserService extends EventEmitter {
           : Array.isArray(raw)
             ? Buffer.concat(raw)
             : Buffer.from(raw);
+        if (!peer && connectionMode === "remote")
+          check(!binary && body.length <= 16 * 1024 && !acceptingRemoteHello,
+            "AUTHENTICATION_FAILED", "Remote Browser authentication failed.");
         if (binary) {
           check(
-            peer && this.#peers.get(peer.id) === peer,
+            peer && this.#peers.get(peer.id) === peer && (!peer.credential || this.options.remote?.current(peer.credential)),
             "PROTOCOL_MISMATCH",
             "Binary data arrived before a current handshake.",
           );
@@ -385,10 +711,19 @@ export class BrowserService extends EventEmitter {
         if (!peer) {
           check(
             message.type === "hello",
-            "PROTOCOL_MISMATCH",
+            connectionMode === "remote" ? "AUTHENTICATION_FAILED" : "PROTOCOL_MISMATCH",
             "Browser hello must be the first message.",
           );
-          peer = await this.#hello(socket, message);
+          if (connectionMode === "remote") {
+            acceptingRemoteHello = true;
+            check(endpointScope && this.options.remote?.currentEndpoint(endpointScope), "AUTHENTICATION_FAILED", "Remote Browser authentication failed.");
+            const auth = message.authentication;
+            credential = record(auth) && Object.keys(auth).length === 1
+              ? this.options.remote?.authenticate(auth.token, message.browserProfileId) : undefined;
+            check(credential, "AUTHENTICATION_FAILED", "Remote Browser authentication failed.");
+            this.#remoteUnauthenticated.delete(socket);
+          } else check(!Object.hasOwn(message, "authentication"), "PROTOCOL_MISMATCH", "Local Browser hello cannot carry Remote credentials.");
+          peer = await this.#hello(socket, message, connectionMode, credential);
           clearTimeout(handshake);
           return;
         }
@@ -399,6 +734,7 @@ export class BrowserService extends EventEmitter {
           "PROTOCOL_MISMATCH",
           "Message belongs to a stale browser connection.",
         );
+        if (peer.credential) check(this.options.remote?.current(peer.credential), "AUTHENTICATION_FAILED", "Remote Browser authorization is no longer current.");
         peer.lastSeen = Date.now();
         this.#message(peer, message);
       })();
@@ -431,9 +767,17 @@ export class BrowserService extends EventEmitter {
     socket.once("close", (code) => {
       clearTimeout(handshake);
       this.#sockets.delete(socket);
+      this.#remoteUnauthenticated.delete(socket);
       this.#diagnose("closed", peer, null, code);
       if (peer) this.#offline(peer);
     });
+    if (connectionMode === "remote") {
+      // This contains no Browser identity or credential. Remote discovery must
+      // recognize the intended Agent/build before its first authenticated hello.
+      socket.send(control({ v: 1, type: "remote_agent", agent: { id: this.options.agentId, profile: this.options.profile },
+        profile: this.options.profile, extensionId: this.options.extensionId, extensionVersion: this.options.extensionVersion,
+        assetRevision: this.options.assetRevision, protocolVersion: 1 }), (cause) => { if (cause) socket.terminate(); });
+    }
   }
   #diagnose(
     event: BrowserConnectionDiagnostic["event"],
@@ -456,7 +800,10 @@ export class BrowserService extends EventEmitter {
   async #hello(
     socket: WebSocket,
     value: Record<string, unknown>,
+    connectionMode: "local" | "remote",
+    credential?: RemoteCredentialBinding,
   ): Promise<BrowserPeer> {
+    if (connectionMode === "remote") check(credential && this.options.remote?.current(credential), "AUTHENTICATION_FAILED", "Remote Browser authentication failed.");
     check(value.profile === this.options.profile && value.extensionId === this.options.extensionId,
       "PROFILE_MISMATCH", "The browser hello does not match this profile and extension identity.");
     check(record(value.protocol) && value.protocol.min === 1 && value.protocol.max === 1,
@@ -545,6 +892,7 @@ export class BrowserService extends EventEmitter {
         "EXTENSION_OFFLINE",
         "The browser handshake ended before acceptance.",
       );
+      if (connectionMode === "remote") check(credential && this.options.remote?.current(credential), "AUTHENTICATION_FAILED", "Remote Browser authentication failed.");
       if (old) {
         this.#offline(old);
         old.socket.close(1000, "Newer connection attempt");
@@ -561,6 +909,11 @@ export class BrowserService extends EventEmitter {
         bootId: this.bootId,
         browserSessionId: value.browserSessionId,
         metadata: {
+          agentId: this.options.agentId,
+          agentProfile: this.options.profile,
+          connectionMode,
+          ...(credential ? { credentialId: credential.id,
+            ...(credential.externalEnvironmentId === undefined ? {} : { externalEnvironmentId: credential.externalEnvironmentId }) } : {}),
           extensionVersion: this.options.extensionVersion,
           versionSource: ["clientHints", "userAgent", "unknown"].includes(
             String(metadata.versionSource),
@@ -587,6 +940,8 @@ export class BrowserService extends EventEmitter {
         profileId,
         socket,
         connectionId: randomUUID(),
+        connectionMode,
+        ...(credential ? { credential } : {}),
         inbox: new BinaryInbox(),
         info,
         tabs: new Map(),
@@ -612,6 +967,10 @@ export class BrowserService extends EventEmitter {
       await this.#send(peer, {
         v: 1,
         type: "ready",
+        agent: { id: this.options.agentId, profile: this.options.profile },
+        connectionMode,
+        ...(credential ? { credentialId: credential.id,
+          ...(credential.externalEnvironmentId === undefined ? {} : { externalEnvironmentId: credential.externalEnvironmentId }) } : {}),
         profile: this.options.profile,
         bootId: this.bootId,
         connectionId: peer.connectionId,
@@ -866,6 +1225,56 @@ export class BrowserService extends EventEmitter {
       );
       const event = data(message, limits.controlBytes);
       peer.sequence = Number(message.sequence);
+      if (message.event === "interaction_receipt") {
+        const lease = identifier(message.leaseId)
+          ? this.#leases.get(message.leaseId)
+          : undefined;
+        const target = record(message.target) ? message.target : undefined;
+        const pending = [...peer.pending.values()].find((item) =>
+          item.dispatched && !item.interactionReported &&
+          item.leaseId === message.leaseId && item.runId === message.runId &&
+          item.operationId === message.operationId && item.generation === peer.generation &&
+          target?.bootId === item.target.bootId &&
+          target.browserId === item.target.browserId &&
+          target.browserSessionId === item.target.browserSessionId &&
+          target.generation === item.target.generation &&
+          target.tabId === item.target.tabId &&
+          target.pageVersion === item.target.pageVersion &&
+          target.controlEpoch === item.target.controlEpoch,
+        );
+        if (!lease?.opened || lease.peer !== peer || lease.generation !== peer.generation ||
+            lease.runId !== message.runId || !pending || !pending.target.tabId ||
+            !/^\d{1,20}$/.test(pending.target.tabId) ||
+            !Array.isArray(message.timeline) || message.timeline.length > 64 ||
+            typeof message.nativeEvents !== "number" || !Number.isSafeInteger(message.nativeEvents) ||
+            message.nativeEvents < 0 || message.nativeEvents > 2147483647 ||
+            typeof message.outcome !== "string" ||
+            !["confirmed", "failed", "unknown"].includes(message.outcome)) return;
+        const timeline: BrowserInteractionDiagnostic["timeline"] = [];
+        let elapsedMs = 0;
+        for (const entry of message.timeline) {
+          if (!record(entry) || typeof entry.stage !== "string" ||
+              !interactionStages.includes(entry.stage as typeof interactionStages[number]) ||
+              typeof entry.elapsedMs !== "number" || !Number.isSafeInteger(entry.elapsedMs) ||
+              entry.elapsedMs < elapsedMs || entry.elapsedMs > 2147483647) return;
+          elapsedMs = entry.elapsedMs;
+          timeline.push({ stage: entry.stage as typeof interactionStages[number], elapsedMs });
+        }
+        pending.interactionReported = true;
+        const diagnostic: BrowserInteractionDiagnostic = {
+          browserId: peer.id, generation: peer.generation,
+          leaseId: pending.leaseId, runId: pending.runId,
+          operationId: pending.operationId, tabId: pending.target.tabId,
+          timeline, nativeEvents: message.nativeEvents,
+          outcome: message.outcome as BrowserInteractionDiagnostic["outcome"],
+        };
+        try {
+          this.emit("interaction-diagnostic", diagnostic);
+        } catch {
+          // Diagnostic availability does not change the browser action's result.
+        }
+        return;
+      }
       if (message.event === "screenshot_stage") {
         const pending = identifier(message.actionId)
           ? peer.pending.get(message.actionId)
@@ -1012,6 +1421,7 @@ export class BrowserService extends EventEmitter {
   }
   list(): BrowserInfo[] {
     return [...this.#peers.values()]
+      .filter((peer) => !peer.credential || this.options.remote?.current(peer.credential))
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((peer) => JSON.parse(JSON.stringify(peer.info)) as BrowserInfo);
   }
@@ -1038,6 +1448,7 @@ export class BrowserService extends EventEmitter {
       "EXTENSION_OFFLINE",
       "The selected browser is offline. Check that the browser is running and the matching extension is enabled, then discover it again; offline alone does not prove a version mismatch.",
     );
+    if (peer.credential) check(this.options.remote?.current(peer.credential), "AUTHENTICATION_FAILED", "Remote Browser authorization is no longer current.");
     return peer;
   }
   target(target: Target): BrowserPeer {
@@ -1123,6 +1534,8 @@ export class BrowserService extends EventEmitter {
     value: Record<string, unknown>,
     binding = true,
   ): Promise<void> {
+    if (peer.credential && !["lease_end", "cancel_action"].includes(String(value.type)))
+      check(this.options.remote?.current(peer.credential), "AUTHENTICATION_FAILED", "Remote Browser authorization is no longer current.");
     check(
       peer.socket.readyState === WebSocket.OPEN &&
         (!this.#stopping ||
@@ -1267,6 +1680,8 @@ export class BrowserService extends EventEmitter {
     }
     const checkSending = () => {
       signal.throwIfAborted();
+      if (peer.credential && !this.options.remote?.current(peer.credential))
+        throw error("UNKNOWN_RESULT", "Remote Browser authorization changed before its outcome was confirmed.");
       if (expire()) signal.throwIfAborted();
     };
     const send = (async () => {
@@ -1373,6 +1788,7 @@ export class BrowserService extends EventEmitter {
     this.#wakeTimer = undefined;
     const task = (async () => {
       await this.#start?.catch(() => {});
+      await this.#remoteChanges.catch(() => {});
       for (const id of this.#leases.keys()) await this.endLease(id);
       for (const peer of this.#peers.values()) this.#offline(peer);
       for (const socket of this.#sockets)
@@ -1381,6 +1797,8 @@ export class BrowserService extends EventEmitter {
         for (const socket of this.#sockets) socket.terminate();
       }, 5000);
       try {
+        this.#remoteListener = undefined;
+        const remoteClosures = await Promise.allSettled([...this.#remoteListeners].map((remote) => this.#closeRemote(remote)));
         if (this.#wss)
           await new Promise<void>((resolve) =>
             this.#wss!.close(() => resolve()),
@@ -1396,6 +1814,8 @@ export class BrowserService extends EventEmitter {
           );
         await Promise.allSettled([...this.#tasks]);
         await this.#persist.catch(() => {});
+        const failures = remoteClosures.filter((result) => result.status === "rejected");
+        if (failures.length) throw new AggregateError(failures.map((result) => result.reason), "Remote Browser listeners did not all confirm closure.");
         this.#started = false;
         this.#closed.resolve();
       } finally {

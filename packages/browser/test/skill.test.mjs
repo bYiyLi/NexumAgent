@@ -136,9 +136,7 @@ test("downloads handle nil, ambiguous and permission failures", () => {
 
 test("model-facing JavaScript examples parse in async Run", () => {
   const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
-  for (const file of ["references/bootstrap.md", "references/interaction.md",
-    "references/forms.md", "references/observation.md",
-    "references/downloads.md", "references/tabs-and-observation.md"]) {
+  for (const file of readdirSync(references).filter(name => name.endsWith(".md")).map(name => "references/" + name)) {
     const body = read(file);
     for (const match of body.matchAll(/```javascript\n([\s\S]*?)\n```/g)) {
       assert.doesNotThrow(() => new AsyncFunction(match[1]), file);
@@ -151,14 +149,7 @@ test("Browser Skill JavaScript examples typecheck against the actual public Brow
   const config = ts.readConfigFile(path.join(root, "tsconfig.json"), ts.sys.readFile);
   assert.equal(config.error, undefined, "Browser TypeScript configuration must load");
   const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root);
-  const filenames = [
-    "references/bootstrap.md",
-    "references/interaction.md",
-    "references/forms.md",
-    "references/observation.md",
-    "references/downloads.md",
-    "references/tabs-and-observation.md",
-  ];
+  const filenames = readdirSync(references).filter(name => name.endsWith(".md")).map(name => "references/" + name);
   const fence = String.fromCharCode(96).repeat(3);
   const codeFence = new RegExp(fence + "javascript\\n([\\s\\S]*?)\\n" + fence, "g");
   const snippets = filenames.flatMap((filename) =>

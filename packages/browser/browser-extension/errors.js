@@ -89,6 +89,8 @@ export function publicUrl(value) {
   }
 }
 export function publicError(cause, dispatched = false) {
+  if (cause instanceof BrowserActionError && cause.confirmedUndispatched === true)
+    dispatched = false;
   if (cause instanceof BrowserActionError)
     return {
       code: cause.code,
