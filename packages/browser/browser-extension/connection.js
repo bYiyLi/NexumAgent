@@ -4,6 +4,7 @@ import {
   record,
   text,
   publicError,
+  restrictedPublicError,
   nativeDiagnostic,
 } from "./errors.js";
 import {
@@ -279,7 +280,13 @@ export function createExtensionConnection({
     const expected = socket,
       generation = ready.generation;
     try {
+      const currentPermission = await router.incognitoAccess?.();
+      if (expected !== socket || !ready || ready.generation !== generation) return;
+      if (currentPermission !== incognitoAllowed) { expected.close(4002, "incognito access changed"); return; }
       const tabs = await router.snapshot();
+      const afterPermission = await router.incognitoAccess?.();
+      if (expected !== socket || !ready || ready.generation !== generation) return;
+      if (afterPermission !== incognitoAllowed) { expected.close(4002, "incognito access changed"); return; }
       requireValue(
         tabs.length <= 10000 &&
           encode.encode(JSON.stringify(tabs)).byteLength <= 4 * 1024 * 1024,
@@ -503,6 +510,13 @@ export function createExtensionConnection({
         );
         action.timer.wake();
         action.controller.signal.throwIfAborted();
+        const permission = await router.incognitoAccess?.();
+        action.restrictDiagnostics ||= permission !== false;
+        action.timer.wake();
+        action.controller.signal.throwIfAborted();
+        requireValue(ready && expected === socket && sameBinding(message, ready) &&
+          permission === action.incognitoPermission,
+          "EXTENSION_OFFLINE", "The browser connection or its incognito permission changed.");
         const remaining = action.deadlineAt - performance.now();
         if (remaining <= 0) throw timeoutError();
         const value = await router.dispatch(
@@ -538,6 +552,13 @@ export function createExtensionConnection({
           ...packed,
         };
       } catch (cause) {
+        // Fail closed even if the permission read itself is unavailable.
+        // Do not serialize the original Error, stack or nested cause into a
+        // private-enabled or uncertain spanning connection.
+        if (!action.restrictDiagnostics) {
+          try { action.restrictDiagnostics = (await router.incognitoAccess?.()) !== false; }
+          catch { action.restrictDiagnostics = true; }
+        }
         reply = {
           v: 1,
           type: "action_result",
@@ -547,12 +568,14 @@ export function createExtensionConnection({
           connectionId: message.connectionId,
           generation: message.generation,
           ok: false,
-          ...publicError(cause, action.dispatched),
+          ...(action.restrictDiagnostics ? restrictedPublicError(cause, action.dispatched) : publicError(cause, action.dispatched)),
         };
         // Transport the original diagnostic separately from the stable failure
         // code. Use the existing byte stream when it does not fit a frame.
         // Diagnostic transport failure must not replace the action outcome.
-        try {
+        if (action.restrictDiagnostics) {
+          reply.diagnosticRestricted = true;
+        } else try {
           const diagnostic = nativeDiagnostic(cause);
           reply.message = reply.message.slice(0, 1024);
           const packed = await sendPacked(diagnostic, message, expected,
@@ -817,6 +840,8 @@ export function createExtensionConnection({
           socket: expected,
           executing: false,
           dispatched: false,
+          incognitoPermission: incognitoAllowed,
+          restrictDiagnostics: incognitoAllowed !== false,
           deadlineAt: performance.now() + message.budgetMs,
           fingerprint: fingerprint(event.data),
         };
@@ -925,6 +950,7 @@ export function createExtensionConnection({
       "The local endpoint sent an unsupported control message.",
     );
   };
+  let incognitoAllowed;
   const sendHello = expected => {
     requireValue(expected === socket && !stopped && !expired.has(expected) && !helloSent, "EXTENSION_OFFLINE", "The Browser handshake is no longer current.");
     helloSent = true;
@@ -932,7 +958,8 @@ export function createExtensionConnection({
       profile, extensionId: chrome.runtime.id, extensionVersion, assetRevision,
       protocol: { min: 1, max: 1 }, ...identity, clientInstanceId,
       attemptSequence: ++attemptSequence,
-      metadata: { name: "Nexum browser", extensionVersion, versionSource: "unknown" } }, expected);
+      metadata: { name: "Nexum browser", extensionVersion, versionSource: "unknown",
+        ...(typeof incognitoAllowed === "boolean" ? { incognitoAllowed } : {}) } }, expected);
   };
   const discovery = remote ? createRemoteDiscovery({
     WebSocket: Socket, endpoints, preferredUrl,
@@ -954,6 +981,9 @@ export function createExtensionConnection({
     if (stopped || socket || reconnectTimer || discoveryTask) return;
     await initialize;
     if (stopped || socket || reconnectTimer || discoveryTask) return;
+    const currentPermission = await router.incognitoAccess?.();
+    if (stopped || socket || reconnectTimer || discoveryTask) return;
+    incognitoAllowed = currentPermission;
     probeFailure = undefined;
     status("connecting");
     let expected, greeting;
@@ -998,7 +1028,13 @@ export function createExtensionConnection({
       keepAlive = setInterval(() => {
         if (expected !== socket || expired.has(expected) || expected.readyState !== Socket.OPEN) return;
         if (Date.now() - lastMessage >= offlineMs) { close("EXTENSION_OFFLINE", "peer offline", 4001); return; }
-        if (ready) send(bound({ type: "ping" }), expected);
+        if (ready) {
+          void Promise.resolve(router.incognitoAccess?.()).then(permission => {
+            if (expected !== socket || expired.has(expected) || !ready) return;
+            if (permission !== incognitoAllowed) close("EXTENSION_OFFLINE", "incognito access changed");
+            else send(bound({ type: "ping" }), expected);
+          }).catch(() => close("EXTENSION_OFFLINE", "incognito access unavailable"));
+        }
       }, pingMs);
     };
     expected.addEventListener("open", opened);

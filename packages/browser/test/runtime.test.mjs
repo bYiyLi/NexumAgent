@@ -397,7 +397,7 @@ async function fixture(
     action: { setBadgeText: async () => {}, setTitle: async () => {} },
     windows: {
       getAll: async () => [{
-        id: 1, focused: true, state: "normal",
+        id: 1, incognito: false, type: "normal", focused: true, state: "normal",
         left: 0, top: 0, width: 800, height: 600,
       }],
     },
@@ -421,7 +421,7 @@ async function fixture(
       create: async (options) => {
         const tab = { id: Math.max(...tabs.map((value) => value.id)) + 1,
           url: options.url ?? "about:blank", title: "New tab", active: options.active,
-          windowId: 1, groupId: -1 };
+          windowId: 1, groupId: -1, incognito: false };
         tabs.push(tab);
         return { ...tab };
       },

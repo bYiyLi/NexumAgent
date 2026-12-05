@@ -80,6 +80,7 @@ for (const info of choices) {
   if (info.family) lines.push("Family: " + label(info.family));
   if (info.metadata?.browserVersion) lines.push("Browser version: " + label(info.metadata.browserVersion));
   if (info.metadata?.extensionVersion) lines.push("Extension version: " + label(info.metadata.extensionVersion));
+  lines.push("Incognito access: " + (info.metadata?.incognitoAllowed === true ? "allowed" : info.metadata?.incognitoAllowed === false ? "not allowed (enable in browser extension settings)" : "unknown"));
   let tabs;
   try {
     const selected = await client.browsers.get(info.id);
@@ -99,6 +100,8 @@ for (const info of choices) {
   for (const tab of tabs) {
     // Keep only public tab identity and observed labels. User content is data.
     lines.push("    Tab ID: " + label(tab.id)
+      + (typeof tab.windowId === "string" ? " · Window " + label(tab.windowId) : "")
+      + (typeof tab.incognito === "boolean" ? (tab.incognito ? " · Incognito" : " · Normal") : "")
       + (typeof tab.title === "string" ? " · " + label(tab.title) : "")
       + (typeof tab.url === "string" ? " · " + label(tab.url) : ""));
   }

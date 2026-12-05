@@ -26,6 +26,7 @@ function fixture(t) {
   let next = 100,
     createGate;
   const chrome = {
+    windows: { async getAll() { return [{ id: 1, type: "normal", incognito: false }]; } },
     tabs: {
       async query() {
         return [...tabs.values()];
@@ -40,7 +41,7 @@ function fixture(t) {
       async create(input) {
         calls.push(["create", input]);
         if (createGate) await createGate.promise;
-        const tab = { ...input, id: next++, title: "Temporary page" };
+        const tab = { ...input, id: next++, incognito: false, title: "Temporary page" };
         tabs.set(tab.id, tab);
         return tab;
       },

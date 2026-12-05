@@ -12,7 +12,17 @@ development 仅使用 `29030–29039`，production 仅使用 `29040–29049`，�
 
 同一 OS 用户可模拟本地程序或 Origin，这不是本协议提供的强隔离。边界是受信本机用户与外部网页/网络；不重新把同机自动连接宣传为硬件认证。Nexum 的公网 MCP/Agent 认证、当前 Grant、扩展启用和方法授权继续生效；插件不会得到 Agent/Cloud Token。本机端口不接收 run.start、脚本、maintenance 或任意远程 JSON-RPC。
 
-MV3 manifest 仅声明实现所需的 debugger、tabs、scripting、storage、alarms、downloads、history、tabGroups、bookmarks、clipboardRead/clipboardWrite 等及所需 HTTP(S) host 权限；最终权限清单逐方法对照验收。无痕和浏览器系统页面不伪装为可控；Chrome 原生无法开放的协议域如实错误。页面或 WebMCP 输入不能改变连接配置、授予权限或调用管理面。
+MV3 manifest 仅声明实现所需的 debugger、tabs、scripting、storage、alarms、downloads、history、tabGroups、bookmarks、clipboardRead/clipboardWrite 等及所需 HTTP(S) host 权限；最终权限清单逐方法对照验收。浏览器系统页面不伪装为可控；Chrome 原生无法开放的协议域如实错误。页面或 WebMCP 输入不能改变连接配置、授予权限或调用管理面。
+
+## 无痕窗口
+
+使用 MV3 `incognito: "spanning"`；同一个浏览器 Profile、连接、Browser ID 与控制租约覆盖普通窗口及 Chrome 原生授权可见的无痕窗口。扩展读取 `chrome.extension.isAllowedIncognitoAccess()`，未授权或状态未知时不发现或控制无痕目标；不修改浏览器设置、不增加 Nexum 逐次审批。握手的可选 `metadata.incognitoAllowed` 表示实际观察值，缺省为未知；执行时重新核对目标及原生权限。窗口和标签页使用原生 `incognito` 标志，旧返回缺省为未知，不把它作为身份凭据。沿用现有目标失效、连接代际、租约和收尾规则。
+
+普通与无痕数据由浏览器原生隔离；不跨上下文移动标签、共享 Cookie 或复制登录状态。无痕发现仍执行现有 URL 脱敏；管理审计不保留无痕页面标题/URL，显式截图、导出和下载遵守既有授权及产物生命周期。关闭窗口、扩展重载及撤销权限后原目标不得自动重绑定。连接快照、既有心跳与每次业务派发前核对原生权限及原连接身份，发生变化时停止原连接的业务派发、关闭原连接并重新协商，旧 Generation 及租约失效；浏览器未授权的无痕目标不进入 Agent 快照。
+
+原生权限已开启或状态未知时，同一 spanning 连接的自动错误回执仅传递固定安全错误信息、实际操作状态及允许的结构化原因；`diagnosticRestricted=true` 表示不传递原始 Error、stack、cause 或其他原生诊断内容。由于浏览器级操作和错误未必能可靠归属于单个标签，该保护也覆盖同一连接的普通标签。权限确认关闭时保留既有诊断与 Agent 脱敏规则；异常路径重新核对权限，不能确认关闭时采用限制回执。此约束针对自动错误诊断，不代表用户显式请求的页面内容、截图或下载不产生经授权的输出。
+
+依据：[Chrome 扩展无痕权限](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions)、[windows API](https://developer.chrome.com/docs/extensions/reference/api/windows)、[tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs)（2026-12-05 查阅）。
 
 ## 协商与身份
 

@@ -455,6 +455,7 @@ function fixture(
     pinnedAgent,
     onRemoteAgent,
     onReady,
+    incognitoPermission = false,
     random,
   } = {},
 ) {
@@ -531,6 +532,7 @@ function fixture(
   let bound,
     snapshots = 0;
   const router = {
+    async incognitoAccess() { return incognitoPermission; },
     start() {
       calls.push(["start"]);
     },
@@ -630,6 +632,7 @@ function fixture(
     calls,
     values,
     getCounts,
+    setIncognitoPermission(value) { incognitoPermission = value; },
     chrome,
     connection,
     router,
@@ -1617,4 +1620,39 @@ test('a stale last endpoint outside the configured address ranges cannot redirec
   const f=fixture(t,undefined,{connectionMode:'remote',remoteUrls:[remoteUrl],lastEndpoint:'ws://unrelated.example:29130/nexum-browser/remote/v1',portCount:1,authentication:{token:remoteToken}});
   await f.connection.start();await until(()=>f.sockets.length===1);
   assert.equal(f.sockets[0].url,remoteUrl);
+});
+
+test("incognito-enabled or uncertain spanning connections retain only safe failure receipts",async t=>{
+  const marker="https://private.example.test/synthetic-title?secret_path=review";
+  for (const permission of [true,null,false]) {
+    await t.test(String(permission),async t=>{
+      const f=fixture(t,async()=>{throw new BrowserActionError("NATIVE_OPERATION_FAILED",marker)}, {incognitoPermission:permission});
+      const socket=await online(f);
+      socket.message(f.action("private-error"));
+      await until(()=>socket.sent.some(value=>value.type==="action_result"));
+      const receipt=socket.sent.find(value=>value.type==="action_result");
+      assert.equal(receipt.code,"NATIVE_OPERATION_FAILED");
+      if(permission!==false){
+        assert.equal(receipt.diagnosticRestricted,true);
+        assert.equal(Object.hasOwn(receipt,"value"),false);
+        assert.equal(JSON.stringify(socket.sent).includes(marker),false);
+      }else{
+        assert.equal(receipt.diagnosticRestricted,undefined);
+        assert.equal(JSON.stringify(socket.sent).includes(marker),true);
+      }
+    });
+  }
+});
+test("permission changes before action dispatch fence the original connection and redact failure",async t=>{
+  const f=fixture(t,undefined,{incognitoPermission:false});
+  const socket=await online(f);
+  f.setIncognitoPermission(true);
+  socket.message(f.action("permission-changed"));
+  await until(()=>socket.sent.some(value=>value.type==="action_result"));
+  const receipt=socket.sent.find(value=>value.type==="action_result");
+  assert.equal(receipt.code,"EXTENSION_OFFLINE");
+  assert.equal(receipt.dispatched,false);
+  assert.equal(receipt.effect,"none");
+  assert.equal(receipt.diagnosticRestricted,true);
+  assert.equal(f.calls.some(call=>call[0]==="dispatch"),false);
 });

@@ -378,7 +378,7 @@ browser("browsers.downloads", {
 });
 browser("tabs.list");
 browser("tabs.get", { id }, ["id"]);
-browser("tabs.new", { url: string, options: optionalObject({ active: bool }) });
+browser("tabs.new", { url: string, options: optionalObject({ active: bool, windowId: id }) });
 browser("tabs.selected");
 browser("tabs.select", { id }, ["id"]);
 browser(
@@ -407,6 +407,8 @@ browser(
             id,
             lastOpened: string,
             providerTabId: id,
+            windowId: id,
+            incognito: bool,
             tabGroup: id,
             title: string,
             url: string,
@@ -427,6 +429,8 @@ browser("user.getTabContext", {
           id,
           lastOpened: string,
           providerTabId: id,
+            windowId: id,
+            incognito: bool,
           tabGroup: id,
           title: string,
           url: string,
@@ -889,6 +893,8 @@ browser("management.windows.getAll", {
 browser("management.windows.create", {
   options: optionalObject({
     tabId: id,
+    incognito: bool,
+    url: string,
     focused: bool,
     left: integer,
     top: integer,
@@ -914,6 +920,7 @@ browser(
 browser("management.tabs.query", {
   options: optionalObject({
     windowId: id,
+    incognito: bool,
     url: { anyOf: [string, array(string, 128)] },
     active: bool,
     pinned: bool,

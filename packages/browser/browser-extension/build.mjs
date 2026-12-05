@@ -101,6 +101,7 @@ export async function buildExtensions(
     assets.set("manifest.json", JSON.stringify(
         {
           manifest_version: 3,
+          incognito: "spanning",
           name:
             profile === "development"
               ? "Nexum browser (development)"

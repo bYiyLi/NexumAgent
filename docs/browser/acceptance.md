@@ -33,6 +33,13 @@ P0-1 Unified Observation 的隔离原生用例通过 `NEXUM_BROWSER_NATIVE_BINAR
 5. action/result/cancel/事件/二进制正确关联；乱序、重复、超大、背压、hash/大小不符、断流、回执丢失及缓存容量受控；同 action 去重不被宣传为网站 exactly-once。
 6. 完整 tabs/capabilities 快照分片组齐后原子发布；错误总数/遗漏/超预算不能变成完整列表。二进制 headerLength/sequence/流并发预算、控制消息优先、CDP 大 JSON 参数与响应真实验证，不能只测小图片。
 
+## B-Incognito. Chrome 无痕窗口
+
+1. 同一 Browser 连接下枚举普通与无痕窗口、标签，回传真实 `windowId`／`incognito`；握手报告原生 `incognitoAllowed`，缺失或无法确认权限按未授权处理。关闭权限时不得枚举或操作无痕目标。
+2. 在浏览器原生允许无痕访问后，显式创建无痕窗口、按指定窗口创建/查询标签，真实页面观察、导航、输入、点击及截图字节可用。权限拒绝与跨上下文移动等前置失败应为 `dispatched=false / effect=none`。未指定窗口的 `tabs.new` 和临时内容只使用真实普通标准窗口；当前窗口查询失败时从普通标准窗口列表选择，没有合格窗口则失败，不回退到无痕或 popup。
+3. 验证同站点普通与无痕 Cookie／localStorage／sessionStorage 隔离，管理审计不留无痕标题和 URL；权限开启、未知或在执行中变化时，自动异常诊断不得传递原生敏感内容。确认最后一个无痕窗口关闭后，旧目标和对应在途等待返回 TARGET_GONE，其他普通目标仍可用，重新创建无痕上下文不恢复已关闭会话的站点数据；区分已关闭与用户取消调试。接管及恢复使用新控制 epoch，旧固定引用拒绝。
+4. 活跃 Run 撤销原生权限时，禁止后续旧代际业务派发、保留已派发动作的实际结果或 unknown，旧连接/目标失效；重新连接后无痕目标不可见，普通目标仍可用。组件门禁覆盖这些负向场景、诊断传输、快照/SDK/schema 一致性。原生专项在独立 Chrome for Testing Profile 中运行 `node --experimental-vm-modules --test --test-concurrency=1 test/native-incognito.acceptance.mjs`（按上文配置原生二进制及 Headful 环境）。按实际平台和 Local/Remote 分别记录证据；截图字节格式检查不能替代整 Phase 的像素级验收，没有实际执行的组合不得标记通过。
+
 ## B-Remote. 远程 Agent 与 BitBrowser／CloakBrowser
 
 1. 公包固定unconfigured无秘密、原Local默认与隔离不变；首次专属启用有LAN才生成一次安装Token并物化私有副本，包／Agent／Worker重启保持身份。公包／私有overlay的代码hash边界、真实文件权限／原子更新／symlink正负例通过；实例JSON不参与assetRevision，固定loader参与。Node只监听获授权的实际私网接口与127兼容组，Remote池dev29130–39／prod29140–49、count1–10；多地址共同偏移、占用换口／重启重发现、不扫描或回退Local均实测。

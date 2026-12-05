@@ -13,6 +13,7 @@ for (const profile of ["development", "production"]) {
     const folder = path.join(extension, profile);
     const manifest = JSON.parse(readFileSync(path.join(folder, "manifest.json"), "utf8"));
     assert.equal(manifest.manifest_version, 3);
+    assert.equal(manifest.incognito, "spanning");
     assert.equal(manifest.action.default_popup, "popup.html");
     assert.deepEqual(manifest.options_ui, { page: "options.html", open_in_tab: true });
     const popup = readFileSync(path.join(folder, "popup.html"), "utf8");

@@ -805,7 +805,7 @@ function makeBrowser(router: Router, value: t.BrowserInfo): t.Browser {
     list: () => router.call<t.TabInfo[]>("tabs.list", { target }),
     get: async (id: string) =>
       tabFrom(await router.call<t.TabDescriptor>("tabs.get", { target, id })),
-    new: async (url?: string, o?: { active?: boolean }) =>
+    new: async (url?: string, o?: { active?: boolean; windowId?: string }) =>
       tabFrom(
         await router.call<t.TabDescriptor>("tabs.new", {
           target,
@@ -888,6 +888,7 @@ function makeTab(
     "title",
     "url",
     "providerTabId",
+    "incognito",
     "active",
     "windowId",
     "groupId",

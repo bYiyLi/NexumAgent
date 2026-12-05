@@ -472,6 +472,8 @@ async function local(
     return [...peer.tabs.values()].map((tab) => ({
       id: tab.id,
       providerTabId: tab.id,
+      ...(typeof tab.windowId === "string" ? { windowId: tab.windowId } : {}),
+      ...(typeof tab.incognito === "boolean" ? { incognito: tab.incognito } : {}),
       ...(typeof tab.title === "string" ? { title: tab.title } : {}),
       ...(typeof tab.url === "string" ? { url: tab.url } : {}),
     }));

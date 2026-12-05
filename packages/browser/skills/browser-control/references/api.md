@@ -48,6 +48,8 @@ export interface BrowserDownloadRecord {
 
 export interface BrowserUserTabInfo {
   id: string;
+  windowId?: string;
+  incognito?: boolean;
   lastOpened?: string;
   providerTabId?: string;
   tabGroup?: string;
@@ -97,6 +99,9 @@ export interface TabsContentResult {
 
 export interface TabInfo {
   id: string;
+  windowId?: string;
+  /** Native private-window flag; absent on legacy results. */
+  incognito?: boolean;
   providerTabId?: string;
   title?: string;
   url?: string;
@@ -437,6 +442,7 @@ export interface BrowserTab {
   url?: string;
   active: boolean;
   windowId?: string;
+  incognito?: boolean;
   groupId?: string;
   index?: number;
   pinned?: boolean;
@@ -596,6 +602,7 @@ export interface NavigationOptions {
 }
 export interface BrowserWindow {
   id: string;
+  incognito?: boolean;
   focused: boolean;
   state: "normal" | "minimized" | "maximized" | "fullscreen";
   left?: number;
@@ -981,6 +988,8 @@ export interface ManagementCapability {
     getAll(options?: { populate?: boolean }): Promise<BrowserWindow[]>;
     create(options?: {
       tabId?: string;
+      incognito?: boolean;
+      url?: string;
       focused?: boolean;
       left?: number;
       top?: number;
@@ -1002,6 +1011,7 @@ export interface ManagementCapability {
   tabs: {
     query(options?: {
       windowId?: string;
+      incognito?: boolean;
       url?: string | string[];
       active?: boolean;
       pinned?: boolean;
@@ -1217,6 +1227,7 @@ export interface Browser {
 export interface Tabs {
   query(options?: {
     windowId?: string;
+    incognito?: boolean;
     url?: string | string[];
     active?: boolean;
     pinned?: boolean;
@@ -1367,6 +1378,8 @@ export interface BrowserInfo {
   metadata?: {
     browserVersion?: string;
     extensionVersion: string;
+    /** Native permission observed at connection handshake; absent if unknown. */
+    incognitoAllowed?: boolean;
     versionSource: "clientHints" | "userAgent" | "unknown";
     agentId?: string;
     agentProfile?: "production" | "development";
@@ -1570,7 +1583,7 @@ export interface Tabs {
   content(options: TabsContentOptions): Promise<Array<TabsContentResult>>;
   get(id: string): Promise<Tab>;
   list(): Promise<Array<TabInfo>>;
-  new: (url?: string, options?: { active?: boolean }) => Promise<Tab>;
+  new: (url?: string, options?: { active?: boolean; windowId?: string }) => Promise<Tab>;
   select(id: string): Promise<ActionResult>;
   selected(): Promise<undefined | Tab>;
 }

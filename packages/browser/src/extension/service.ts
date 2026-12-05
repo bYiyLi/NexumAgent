@@ -922,6 +922,7 @@ export class BrowserService extends EventEmitter {
           ...(credential ? { credentialId: credential.id,
             ...(credential.externalEnvironmentId === undefined ? {} : { externalEnvironmentId: credential.externalEnvironmentId }) } : {}),
           extensionVersion: this.options.extensionVersion,
+          ...(typeof metadata.incognitoAllowed === "boolean" ? { incognitoAllowed: metadata.incognitoAllowed } : {}),
           versionSource: ["clientHints", "userAgent", "unknown"].includes(
             String(metadata.versionSource),
           )
@@ -1056,9 +1057,12 @@ export class BrowserService extends EventEmitter {
           for (const item of items) {
             const value = data(item, 16384) as RecordData;
             check(
-              identifier(value.id) && !next.has(value.id),
+              identifier(value.id) && !next.has(value.id) &&
+                (value.incognito === undefined || typeof value.incognito === "boolean") &&
+                (value.incognito !== true || peer.info.metadata?.incognitoAllowed === true) &&
+                (value.windowId === undefined || identifier(value.windowId)),
               "PROTOCOL_MISMATCH",
-              "Browser tab snapshot has duplicate or invalid IDs.",
+              "Browser tab snapshot contains an invalid identity or inaccessible private target.",
             );
             next.set(value.id, value);
           }
@@ -1169,6 +1173,8 @@ export class BrowserService extends EventEmitter {
           }
           if (message.diagnosticUnavailable === true)
             Object.defineProperty(original, "diagnosticIncomplete", { value: true });
+          if (message.diagnosticRestricted === true)
+            Object.defineProperty(original, "diagnosticRestricted", { value: true });
           pending.reject(original);
         }
       } catch (cause) {

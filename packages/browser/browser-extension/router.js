@@ -331,12 +331,51 @@ function route(method, handle, { needsTab = false, mutating = false } = {}) {
 const aliases = (names, handle, meta) => {
   for (const method of names) route(method, handle, meta);
 };
+// The browser, not the caller or a cached tab descriptor, grants private access.
+const incognitoAccess = async (chrome) => {
+  try {
+    const allowed = await chrome.extension?.isAllowedIncognitoAccess?.();
+    return typeof allowed === "boolean" ? allowed : undefined;
+  } catch { return undefined; }
+};
+const requireIncognitoAccess = async (chrome, target) => {
+  if (target?.incognito === true)
+    requireValue(await incognitoAccess(chrome) === true, "CAPABILITY_NOT_ALLOWED",
+      "Allow the Nexum extension in incognito mode in the browser's extension settings.",
+      "incognito_access_not_allowed");
+  return target;
+};
+const visibleTargets = async (chrome, targets) => {
+  if (!targets.some(target => target.incognito === true)) return targets;
+  return await incognitoAccess(chrome) === true ? targets : targets.filter(target => target.incognito !== true);
+};
+// Browser-scoped work must not silently use the private session just because
+// a private window was last focused. Explicit window selection is authoritative.
+const defaultNormalWindow = async chrome => {
+  const normalWindow = window => window?.incognito === false &&
+    Number.isInteger(window.id) && window.id >= 0 && window.type === "normal";
+  // A background worker may have no current window, or a popup may be current.
+  // Fall back only to an actual ordinary standard window, never an implicit
+  // tabs.create destination that might be private.
+  let current;
+  try { current = await chrome.windows?.getCurrent?.({ populate: false }); }
+  catch { /* The authoritative normal-window enumeration is still available. */ }
+  if (normalWindow(current)) return current;
+  requireValue(typeof chrome.windows?.getAll === "function", "CAPABILITY_NOT_ALLOWED",
+    "The browser cannot enumerate ordinary windows.");
+  const windows = await chrome.windows.getAll({ populate: false, windowTypes: ["normal"] });
+  const normal = windows.find(normalWindow);
+  requireValue(normal, "INVALID_TARGET", "No ordinary browser window is available. Choose an explicit window.");
+  return normal;
+};
 const tabInfo = (ctx, tab) => {
   const epochs = (ctx.lease.epochs ??= new Map());
   if (!epochs.has(tab.id)) epochs.set(tab.id, crypto.randomUUID());
   return {
     id: String(tab.id),
     providerTabId: String(tab.id),
+    ...(typeof tab.windowId === "number" ? { windowId: String(tab.windowId) } : {}),
+    ...fields(tab, ["incognito"]),
     ...(tab.title === undefined ? {} : { title: tab.title.slice(0, 4096) }),
     ...(tab.url === undefined ? {} : { url: tab.url }),
     target: ctx.router.target(String(tab.id), ctx.lease),
@@ -352,14 +391,14 @@ const nativeTab = (ctx, tab) => ({
   url: tab.url ?? "",
   active: !!tab.active,
   windowId: String(tab.windowId),
-  ...fields(tab, ["index", "pinned"]),
+  ...fields(tab, ["index", "pinned", "incognito"]),
   ...(typeof tab.mutedInfo?.muted === "boolean"
     ? { muted: tab.mutedInfo.muted }
     : {}),
   ...(tab.groupId >= 0 ? { groupId: String(tab.groupId) } : {}),
 });
 const nativeWindow = (ctx, window) => ({
-  ...fields(window, ["focused", "state", "left", "top", "width", "height"]),
+  ...fields(window, ["focused", "state", "left", "top", "width", "height", "incognito"]),
   id: String(window.id),
   ...(window.tabs ? { tabs: window.tabs.map((t) => nativeTab(ctx, t)) } : {}),
 });
@@ -376,19 +415,28 @@ const bookmark = (value) => ({
 });
 
 route("tabs.list", async (ctx) =>
-  (await ctx.chrome.tabs.query({})).map((tab) => tabInfo(ctx, tab)),
+  (await visibleTargets(ctx.chrome, await ctx.chrome.tabs.query({}))).map((tab) => tabInfo(ctx, tab)),
 );
 route("tabs.get", async (ctx, args) =>
-  tabInfo(ctx, await ctx.chrome.tabs.get(tabIdOf(ctx, args))),
+  tabInfo(ctx, await requireIncognitoAccess(ctx.chrome, await ctx.chrome.tabs.get(tabIdOf(ctx, args)))),
 );
 route(
   "tabs.new",
   async (ctx, args) => {
     ctx.router.assertControlUrl(args.url);
+    const input = options(args);
+    const requestedWindow = input.windowId === undefined
+      ? await defaultNormalWindow(ctx.preflightChrome)
+      : await requireIncognitoAccess(ctx.preflightChrome, await ctx.preflightChrome.windows.get(nativeId(input.windowId), { populate: false }));
+    const windowId = requestedWindow.id;
     const tab = await ctx.chrome.tabs.create({
       ...(args.url === undefined ? {} : { url: args.url === "about:blank" ? "about:blank" : httpUrl(args.url) }),
-      active: options(args).active ?? false,
+      active: input.active ?? false,
+      windowId,
     });
+    await requireIncognitoAccess(ctx.preflightChrome, tab);
+    requireValue(tab.windowId === windowId && tab.incognito === requestedWindow.incognito,
+      "INVALID_TARGET", "The created tab did not belong to the requested window.");
     const info = tabInfo(ctx, tab);
     // Bind the actual newly created native identity before returning it.
     await ctx.router.claim(ctx.lease, nativeId(info.id));
@@ -403,7 +451,8 @@ route("tabs.selected", async (ctx) => {
     active: true,
     currentWindow: true,
   });
-  return tabs[0] ? tabInfo(ctx, tabs[0]) : null;
+  const visible = await visibleTargets(ctx.chrome, tabs);
+  return visible[0] ? tabInfo(ctx, visible[0]) : null;
 });
 route(
   "tabs.select",
@@ -422,13 +471,13 @@ route(
 route(
   "tab.title",
   async (ctx) =>
-    (await ctx.chrome.tabs.get(nativeId(ctx.target.tabId))).title ?? null,
+    (await requireIncognitoAccess(ctx.chrome, await ctx.chrome.tabs.get(nativeId(ctx.target.tabId)))).title ?? null,
   { needsTab: true },
 );
 route(
   "tab.url",
   async (ctx) =>
-    (await ctx.chrome.tabs.get(nativeId(ctx.target.tabId))).url ?? null,
+    (await requireIncognitoAccess(ctx.chrome, await ctx.chrome.tabs.get(nativeId(ctx.target.tabId)))).url ?? null,
   { needsTab: true },
 );
 route(
@@ -459,7 +508,7 @@ route(
   { needsTab: true, mutating: true },
 );
 route("user.openTabs", async (ctx) =>
-  (await ctx.chrome.tabs.query({})).map((tab) => ({
+  (await visibleTargets(ctx.chrome, await ctx.chrome.tabs.query({}))).map((tab) => ({
     ...tabInfo(ctx, tab),
     ...(tab.lastAccessed
       ? { lastOpened: new Date(tab.lastAccessed).toISOString() }
@@ -567,32 +616,40 @@ route("visibility.set", async (ctx, args) => {
 });
 
 route("management.windows.list", async (ctx) =>
-  (await ctx.chrome.windows.getAll({ populate: false })).map((w) =>
+  (await visibleTargets(ctx.chrome, await ctx.chrome.windows.getAll({ populate: false }))).map((w) =>
     nativeWindow(ctx, w),
   ),
 );
 route("management.windows.getAll", async (ctx, args) =>
   (
-    await ctx.chrome.windows.getAll({
+    await visibleTargets(ctx.chrome, await ctx.chrome.windows.getAll({
       populate: options(args).populate ?? false,
-    })
+    }))
   ).map((w) => nativeWindow(ctx, w)),
 );
 route(
   "management.windows.create",
   async (ctx, args) => {
     const input = options(args);
-    if (input.tabId !== undefined) await ctx.router.claim(ctx.lease, nativeId(input.tabId));
-    return nativeWindow(
-      ctx,
-      await ctx.chrome.windows.create(
-        mappedOptions(
-          args,
-          ["tabId", "focused", "left", "top", "width", "height"],
-          ["tabId"],
-        ),
-      ),
-    );
+    let source;
+    if (input.tabId !== undefined) {
+      source = await requireIncognitoAccess(ctx.preflightChrome, await ctx.preflightChrome.tabs.get(nativeId(input.tabId)));
+      requireValue(input.incognito === undefined || source.incognito === input.incognito,
+        "INVALID_ARGUMENT", "A tab cannot be moved across normal and incognito contexts.");
+      await ctx.router.claim(ctx.lease, nativeId(input.tabId));
+    }
+    const desiredIncognito = input.incognito ?? source?.incognito;
+    await requireIncognitoAccess(ctx.preflightChrome, { incognito: desiredIncognito });
+    if (input.url !== undefined) ctx.router.assertControlUrl(input.url);
+    const created = await ctx.chrome.windows.create({
+      ...mappedOptions(args, ["tabId", "focused", "left", "top", "width", "height", "incognito"], ["tabId"]),
+      ...(desiredIncognito === undefined ? {} : { incognito: desiredIncognito }),
+      ...(input.url === undefined ? {} : { url: input.url === "about:blank" ? "about:blank" : httpUrl(input.url) }),
+    });
+    requireValue(created && (desiredIncognito === undefined || created.incognito === desiredIncognito),
+      "INVALID_TARGET", "The browser did not create the requested window context.");
+    await requireIncognitoAccess(ctx.preflightChrome, created);
+    return nativeWindow(ctx, created);
   },
   { mutating: true },
 );
@@ -617,22 +674,29 @@ route(
 );
 route("management.tabs.query", async (ctx, args) =>
   (
-    await ctx.chrome.tabs.query(
+    await visibleTargets(ctx.chrome, await ctx.chrome.tabs.query(
       mappedOptions(
         args,
         ["windowId", "url", "active", "pinned", "groupId"],
         ["windowId", "groupId"],
       ),
-    )
-  ).map((tab) => nativeTab(ctx, tab)),
+    ))
+  ).filter(tab => options(args).incognito === undefined || tab.incognito === options(args).incognito)
+    .map((tab) => nativeTab(ctx, tab)),
 );
 route("management.tabs.get", async (ctx, args) =>
-  nativeTab(ctx, await ctx.chrome.tabs.get(tabIdOf(ctx, args))),
+  nativeTab(ctx, await requireIncognitoAccess(ctx.chrome, await ctx.chrome.tabs.get(tabIdOf(ctx, args)))),
 );
 route(
   "management.tabs.move",
   async (ctx, args) => {
     const id = tabIdOf(ctx, args);
+    const source = await requireIncognitoAccess(ctx.preflightChrome, await ctx.preflightChrome.tabs.get(id));
+    if (options(args).windowId !== undefined) {
+      const destination = await requireIncognitoAccess(ctx.preflightChrome, await ctx.preflightChrome.windows.get(nativeId(options(args).windowId), { populate: false }));
+      requireValue(source.incognito === undefined || destination.incognito === undefined || source.incognito === destination.incognito,
+        "INVALID_ARGUMENT", "A tab cannot be moved across normal and incognito contexts.");
+    }
     await ctx.router.claim(ctx.lease, id);
     const value = await ctx.chrome.tabs.move(
       id,
@@ -2129,6 +2193,7 @@ export function createBrowserRouter(
     leases = new Map(),
     closedLeases = new Map(),
     owners = new Map(),
+    removedTabIds = new Set(),
     queues = new Map(),
     listeners = [],
     wakeups = new Set();
@@ -2270,7 +2335,7 @@ export function createBrowserRouter(
       "CAPABILITY_NOT_ALLOWED", "This Browser extension's own pages cannot be controlled.");
   };
   const assertControlTab = async (id) => {
-    const tab = await chrome.tabs.get(id);
+    const tab = await requireIncognitoAccess(chrome, await chrome.tabs.get(id));
     // pendingUrl fences a navigation before its new document commits. Never
     // trust a caller's cached target or the URL observed when it was claimed.
     assertControlUrl(tab.url);
@@ -2279,6 +2344,7 @@ export function createBrowserRouter(
   };
   const canClaim = (lease, id) => {
     active(lease);
+    requireValue(!lease.observedClosedTabs?.has(id), "TARGET_GONE", "The original native browser tab is closed.", "tab_closed");
     requireValue(
       !lease.closedTabs?.has(id),
       "INVALID_TARGET",
@@ -2881,7 +2947,11 @@ export function createBrowserRouter(
         lease.externallyDetached.add(tabId);
     }
     await router.releaseDiagnostics(lease, tabId);
-    await stopLocalDownloadClick(lease, tabId);
+    if (lease.observedClosedTabs?.has(tabId)) {
+      const entry = lease.localDownloadClicks?.get(tabId);
+      if (entry) entry.cancelled = true;
+      lease.localDownloadClicks?.delete(tabId);
+    } else await stopLocalDownloadClick(lease, tabId);
     if (lease.attached.has(tabId)) await syncDownloadIntercept(lease, tabId);
     if (lease.externallyDetached.has(tabId)) {
       if (
@@ -2980,6 +3050,76 @@ export function createBrowserRouter(
       if (child.tabId === tabId) child.active = false;
     await persist();
   };
+  // Chrome can notify debugger detach before or after tabs.onRemoved.
+  // Only a confirmed native removal is a target-local terminal event.
+  const confirmedTabRemoved = (id) => {
+    if (removedTabIds.has(id)) return;
+    removedTabIds.add(id);
+    if (removedTabIds.size > 10000) removedTabIds.delete(removedTabIds.values().next().value);
+    const lease = leases.get(owners.get(id));
+    if (lease) {
+      lease.attached.delete(id);
+      lease.externallyDetached.add(id);
+      router.abandonDiagnostics(lease, id);
+      if (!lease.closingTabs?.has(id) && !lease.closingTemporaryTabs?.has(id)) {
+        (lease.observedClosedTabs ??= new Set()).add(id);
+        const gone = new BrowserActionError("TARGET_GONE", "The original native browser tab is closed.", { reason: "tab_closed" });
+        for (const waiter of waiters.values()) {
+          if (waiter.leaseId !== lease.id || waiter.tabId !== id) continue;
+          if (!waiter.settled) settleWaiter(waiter, undefined, gone);
+          waiter.cancelled = true;
+        }
+        for (const controller of lease.controllers.values())
+          if (controller.tabId === String(id)) stopLeaseAction(controller, gone);
+        invalidateWebMcpPending(lease, id);
+        lease.visualContexts?.delete(id);
+        for (const [token, stage] of lease.clipboardStages ?? [])
+          if (nativeId(stage.tabId) === id) lease.clipboardStages.delete(token);
+        for (const [key, chooser] of lease.choosers ?? [])
+          if (String(chooser.tabId) === String(id)) lease.choosers.delete(key);
+        if (lease.temporaryTabs?.delete(id)) (lease.closedTemporaryTabs ??= new Set()).add(id);
+        lease.createdTabs?.delete(id);
+        // The native target is gone; never send more business actions to it.
+        // Keep uncertain physical cleanup truthful and let endLease retry
+        // any failed journal/resource cleanup instead of dropping evidence.
+        const cleanup = Promise.resolve().then(async () => {
+          if (lease.intents.has(id)) await releaseControl(lease, id);
+          else await router.releaseDiagnostics(lease, id);
+          lease.tabs.delete(id);
+          if (owners.get(id) === lease.id) owners.delete(id);
+          await persist();
+        });
+        lease.pending.set(cleanup, { tabId: String(id) });
+        void cleanup.catch(() => { lease.unconfirmedControls = true; })
+          .finally(() => lease.pending.delete(cleanup));
+      }
+    }
+    pointerPositions.delete(id);
+    versions.set(String(id), version(id) + 1);
+    dialogs.delete(String(id));
+    for (let i = eventBuffer.length - 1; i >= 0; i--) {
+      const entry = eventBuffer[i];
+      if (entry.event.source.tabId !== String(id)) continue;
+      eventBuffer.splice(i, 1);
+      eventBytes -= entry.size;
+      eventDiscardedThrough = Math.max(eventDiscardedThrough, entry.event.sequence);
+    }
+    for (let i = logs.length - 1; i >= 0; i--)
+      if (String(logs[i].tabId) === String(id)) logs.splice(i, 1);
+    emit({ type: "event", event: "tab_closed", target: target(String(id)) });
+    emit({ type: "tabs_changed" });
+  };
+  const revokeDetachedLease = (lease, id, reason) => {
+    if (lease.ended || lease.revoked) return;
+    lease.revoked = true;
+    for (const controller of lease.controllers.values())
+      controller.stop.abort(new BrowserActionError("USER_TAKEOVER",
+        "The user ended this run's browser control.", { dispatched: true, effect: "unknown" }));
+    for (const waiter of waiters.values())
+      if (waiter.leaseId === lease.id) cancelWaiter(waiter);
+    emit({ type: "event", event: "user_takeover", target: target(String(id), lease),
+      leaseId: lease.id, value: { reason: reason === "canceled_by_user" ? "USER_TAKEOVER" : "CDP_DISCONNECTED" } });
+  };
   const auditBudget = 10 * 1024 * 1024;
   const auditEpoch = crypto.randomUUID();
   const auditSizes = new WeakMap();
@@ -3002,9 +3142,9 @@ export function createBrowserRouter(
     let tabs = [];
     if (namespace === "windows") {
       if (method === "update") {
-        const window = await chrome.windows.get(nativeId(args.id), {
+        const window = await requireIncognitoAccess(chrome, await chrome.windows.get(nativeId(args.id), {
           populate: true,
-        });
+        }));
         before.windows = [nativeWindow(ctx, { ...window, tabs: undefined })];
         tabs =
           window.tabs ?? (await chrome.tabs.query({ windowId: window.id }));
@@ -3042,14 +3182,17 @@ export function createBrowserRouter(
         return value;
       });
     }
-    if (tabs.length)
+    if (tabs.length) {
+      for (const tab of tabs) await requireIncognitoAccess(chrome, tab);
       before.tabs = tabs.map((tab) => {
         const value = nativeTab(ctx, tab),
-          url = auditUrl(tab.url);
+          url = tab.incognito === true ? undefined : auditUrl(tab.url);
+        if (tab.incognito === true) value.title = "";
         if (url === undefined) delete value.url;
         else value.url = url;
         return value;
       });
+    }
     requireValue(
       encoder.encode(JSON.stringify(before)).byteLength <= auditBudget,
       "OUTPUT_TOO_LARGE",
@@ -3131,6 +3274,7 @@ export function createBrowserRouter(
       claim(lease, id);
     },
     assertControlUrl,
+    incognitoAccess: () => incognitoAccess(chrome),
     canClaim,
     async releaseDocumentDiagnostics(lease, tabId) {
       router.storage.release(lease, tabId);
@@ -3207,23 +3351,7 @@ export function createBrowserRouter(
       );
       on(chrome.webNavigation?.onHistoryStateUpdated, finishSameDocumentNavigation);
       on(chrome.webNavigation?.onReferenceFragmentUpdated, finishSameDocumentNavigation);
-      on(chrome.tabs.onRemoved, (id) => {
-        const lease = leases.get(owners.get(id));
-        if (lease) {
-          lease.attached.delete(id);
-          lease.externallyDetached.add(id);
-          router.abandonDiagnostics(lease, id);
-        }
-        pointerPositions.delete(id);
-        versions.set(String(id), version(id) + 1);
-        dialogs.delete(String(id));
-        emit({
-          type: "event",
-          event: "tab_closed",
-          target: target(String(id)),
-        });
-        emit({ type: "tabs_changed" });
-      });
+      on(chrome.tabs.onRemoved, confirmedTabRemoved);
       on(chrome.tabs.onUpdated, (id, change) => {
         if (!chrome.webNavigation?.onCommitted && change.status === "loading") {
           versions.set(String(id), version(id) + 1);
@@ -3232,7 +3360,7 @@ export function createBrowserRouter(
         }
         emit({ type: "tabs_changed" });
       });
-      on(chrome.tabs.onCreated, () => emit({ type: "tabs_changed" }));
+      on(chrome.tabs.onCreated, (tab) => { if (tab?.id !== undefined) removedTabIds.delete(tab.id); emit({ type: "tabs_changed" }); });
       on(chrome.tabs.onActivated, () => emit({ type: "tabs_changed" }));
       on(chrome.debugger?.onEvent, (source, method, params) => {
         const owner = owners.get(source.tabId),
@@ -3614,36 +3742,30 @@ export function createBrowserRouter(
             lease.unconfirmedControls = true;
           void persist().catch(() => {});
         }
-        if (
-          !lease.ended &&
-          !lease.detaching.has(source.tabId) &&
-          !lease.closingTemporaryTabs?.has(source.tabId) &&
-          !(reason === "target_closed" && lease.closingTabs?.has(source.tabId))
-        ) {
-          lease.revoked = true;
-          for (const controller of lease.controllers.values())
-            controller.stop.abort(
-              new BrowserActionError(
-                "USER_TAKEOVER",
-                "The user ended this run's browser control.",
-                { dispatched: true, effect: "unknown" },
-              ),
-            );
-          for (const waiter of waiters.values())
-            if (waiter.leaseId === lease.id) cancelWaiter(waiter);
-          emit({
-            type: "event",
-            event: "user_takeover",
-            target: target(String(source.tabId), lease),
-            leaseId: lease.id,
-            value: {
-              reason:
-                reason === "canceled_by_user"
-                  ? "USER_TAKEOVER"
-                  : "CDP_DISCONNECTED",
-            },
-          });
+        if (lease.ended || lease.detaching.has(source.tabId) ||
+          lease.closingTemporaryTabs?.has(source.tabId) ||
+          (reason === "target_closed" && lease.closingTabs?.has(source.tabId))) return;
+        if (reason !== "target_closed") {
+          revokeDetachedLease(lease, source.tabId, reason);
+          return;
         }
+        const id = source.tabId;
+        if (removedTabIds.has(id) || lease.observedClosedTabs?.has(id)) return;
+        const checks = (lease.detachChecks ??= new Map());
+        if (checks.has(id)) return;
+        const check = (async () => {
+          let gone = false;
+          try { await chrome.tabs.get(id); }
+          catch (cause) {
+            gone = /^(?:No tab with id: \d+\.?|Invalid tab ID: \d+\.?|No such tab)$/i.test(String(cause?.message ?? ""));
+          }
+          if (owners.get(id) !== lease.id || lease.observedClosedTabs?.has(id)) return;
+          if (gone) confirmedTabRemoved(id);
+          else revokeDetachedLease(lease, id, reason);
+        })();
+        checks.set(id, check);
+        void check.catch(() => revokeDetachedLease(lease, id, reason))
+          .finally(() => { if (checks.get(id) === check) checks.delete(id); });
       });
     },
     bind(value) {
@@ -3661,8 +3783,8 @@ export function createBrowserRouter(
         "EXTENSION_OFFLINE",
         "The plugin has not completed its connection handshake.",
       );
-      return (await chrome.tabs.query({}))
-        .filter((t) => Number.isInteger(t.id) && !t.incognito)
+      return (await visibleTargets(chrome, await chrome.tabs.query({})))
+        .filter((t) => Number.isInteger(t.id))
         .map((t) => ({
           id: String(t.id),
           providerTabId: String(t.id),
@@ -3671,6 +3793,7 @@ export function createBrowserRouter(
           pageVersion: version(t.id),
           active: !!t.active,
           windowId: String(t.windowId),
+          ...fields(t, ["incognito"]),
           ...(t.groupId >= 0 ? { groupId: String(t.groupId) } : {}),
         }));
     },
@@ -3904,6 +4027,11 @@ export function createBrowserRouter(
       );
       const lease = leases.get(input.leaseId);
       active(lease);
+      if (lease.detachChecks?.size) {
+        await nativeWithStop(signal, () => Promise.all([...lease.detachChecks.values()]));
+        verifyTarget(input.target);
+        active(lease);
+      }
       requireValue(
         lease.runId === input.runId && !lease.revoked,
         lease?.revoked ? "USER_TAKEOVER" : "INVALID_TARGET",
@@ -4001,6 +4129,10 @@ export function createBrowserRouter(
                             notifyDispatch();
                             return Reflect.apply(member, namespace, args);
                           })();
+                        if (key === "extension" && method === "isAllowedIncognitoAccess") {
+                          requireBudget(ctx);
+                          return Reflect.apply(member, namespace, args);
+                        }
                         if (key === "tabs" && method === "create")
                           assertControlUrl(args[0]?.url);
                         if (key === "tabs" && method === "update")
@@ -4042,6 +4174,7 @@ export function createBrowserRouter(
       });
       const ctx = {
         chrome: observedChrome,
+        preflightChrome: chrome,
         dispatched: (inputEffect = false) => notifyDispatch(inputEffect),
         router,
         lease,
@@ -4060,10 +4193,17 @@ export function createBrowserRouter(
       const perform = async () => {
         active(lease);
         requireBudget(ctx);
+        if (lease.detachChecks?.size) {
+          await nativeWithStop(actionSignal, () => Promise.all([...lease.detachChecks.values()]));
+          active(lease);
+          requireBudget(ctx);
+        }
         const metadataOnly = ["tabs.get", "tabs.list", "tabs.selected", "user.openTabs",
           "tab.title", "tab.url", "management.tabs.get", "management.tabs.query",
           "management.windows.list", "management.windows.getAll", "waiters.get"].includes(input.method);
         const cleanupOnly = ["tab.markHandoff", "tabs.closeTemporary"].includes(input.method);
+        if (input.target.tabId !== undefined && !cleanupOnly)
+          requireValue(!lease.observedClosedTabs?.has(nativeId(input.target.tabId)), "TARGET_GONE", "The original native browser tab is closed.", "tab_closed");
         if (input.target.tabId !== undefined && !metadataOnly && !cleanupOnly)
           await assertControlTab(nativeId(input.target.tabId));
         let before = {},
@@ -4245,7 +4385,7 @@ export function createBrowserRouter(
     async resolveTab(ctx, requested) {
       let id = requested ?? ctx.target.tabId;
       if (id === undefined) {
-        const selected = await ctx.chrome.tabs.query({
+        const selected = await ctx.preflightChrome.tabs.query({
           active: true,
           currentWindow: true,
         });
@@ -4256,12 +4396,7 @@ export function createBrowserRouter(
         );
         id = String(selected[0].id);
       }
-      const tab = await assertControlTab(nativeId(id));
-      requireValue(
-        !tab.incognito,
-        "CAPABILITY_NOT_ALLOWED",
-        "Incognito targets are outside this browser profile's control scope.",
-      );
+      await assertControlTab(nativeId(id));
       claim(ctx.lease, nativeId(id));
       ctx.target = target(id, ctx.lease);
       ctx.pendingInfo.tabId = String(id);
@@ -4273,7 +4408,8 @@ export function createBrowserRouter(
       assertControlUrl(args.url);
       const url = httpUrl(args.url);
       ctx.signal?.throwIfAborted();
-      const tab = await ctx.chrome.tabs.create({ url, active: false });
+      const normal = await defaultNormalWindow(ctx.preflightChrome);
+      const tab = await ctx.chrome.tabs.create({ url, active: false, windowId: normal.id });
       requireValue(
         Number.isSafeInteger(tab.id) && tab.id >= 0,
         "PROTOCOL_MISMATCH",
@@ -4283,6 +4419,10 @@ export function createBrowserRouter(
       ctx.lease.tabs.add(tab.id);
       owners.set(tab.id, ctx.lease.id);
       await persist();
+      if (tab.incognito !== false || tab.windowId !== normal.id) {
+        await router.closeTemporary(ctx.lease, tab.id);
+        throw new BrowserActionError("INVALID_TARGET", "Temporary content was not created in the requested ordinary window.");
+      }
       if (ctx.lease.ended || ctx.signal?.aborted) {
         await router.closeTemporary(ctx.lease, tab.id);
         ctx.signal?.throwIfAborted();
@@ -6621,9 +6761,9 @@ export function createBrowserRouter(
         "TAB_ALREADY_CLAIMED",
         "Another run now controls the handed-off target.",
       );
-      const tab = await ctx.chrome.tabs.get(id);
+      const tab = await requireIncognitoAccess(ctx.chrome, await ctx.chrome.tabs.get(id));
       requireValue(
-        !tab.incognito && /^https?:/.test(tab.url ?? ""),
+        /^https?:/.test(tab.url ?? ""),
         "CAPABILITY_NOT_ALLOWED",
         "The actual current page is not available for resumed browser control.",
       );

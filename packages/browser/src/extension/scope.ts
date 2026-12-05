@@ -423,6 +423,14 @@ export class BrowserRuntime {
         _peer: BrowserPeer,
         event: { event?: string; target?: Target; leaseId?: string },
       ) => {
+        if (event.event === "tab_closed" && event.target?.tabId &&
+            event.target.browserId === _peer.id && event.target.generation === _peer.generation &&
+            event.target.browserSessionId === _peer.browserSessionId &&
+            event.target.bootId === this.service.bootId) {
+          const closed = event.target;
+          for (const promise of this.#scopes.values())
+            void promise.then(scope => scope.closedTarget(closed)).catch(() => {});
+        }
         if (event.event === "user_takeover")
           for (const promise of this.#scopes.values())
             void promise

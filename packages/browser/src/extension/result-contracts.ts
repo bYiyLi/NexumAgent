@@ -20,19 +20,19 @@ const target = obj({ ...binding, tabId: str, pageVersion: int, controlEpoch: str
 const browserInfo = obj({
   id: str, name: str, type: { const: "extension" }, status: { const: "online" },
   generation: int, bootId: str, browserSessionId: str, profileName: str, family: str,
-  metadata: obj({ browserVersion: str, extensionVersion: str, versionSource: { enum: ["clientHints", "userAgent", "unknown"] },
+  metadata: obj({ browserVersion: str, extensionVersion: str, incognitoAllowed: bool, versionSource: { enum: ["clientHints", "userAgent", "unknown"] },
     agentId: str, agentProfile: { enum: ["production", "development"] },
     connectionMode: { enum: ["local", "remote"] },
     credentialId: { type: "string", pattern: "^[0-9a-f]{32}$" }, externalEnvironmentId: str,
   }, ["extensionVersion", "versionSource"]),
 }, ["id", "name", "type", "status", "generation", "bootId", "browserSessionId"]);
-const tabSummary = { id: str, providerTabId: str, title: str, url: str };
+const tabSummary = { id: str, providerTabId: str, title: str, url: str, windowId: str, incognito: bool };
 const tabInfo = obj({ ...tabSummary, target }, ["id", "target"]);
 const artifact = obj({ path: str, name: str, mimeType: str, size: int, sha256: str });
 const action = obj({ ok: { const: true }, operationId: str, target, changed: bool });
 const nativeTab = obj({ ...binding, tabId: str, title: str, url: str, active: bool, windowId: str,
-  index: int, pinned: bool, muted: bool, groupId: str }, [...Object.keys(binding), "tabId", "title", "url", "active", "windowId"]);
-const nativeWindow = obj({ id: str, focused: bool, state: str, left: int, top: int, width: int, height: int, tabs: list(nativeTab) }, ["id"]);
+  index: int, pinned: bool, muted: bool, groupId: str, incognito: bool }, [...Object.keys(binding), "tabId", "title", "url", "active", "windowId"]);
+const nativeWindow = obj({ id: str, focused: bool, incognito: bool, state: str, left: int, top: int, width: int, height: int, tabs: list(nativeTab) }, ["id"]);
 const nativeGroup = obj({ id: str, windowId: str, title: str, color: str, collapsed: bool });
 const contracts = new Map<string, { description: string; outputSchema?: Schema }>();
 function add(paths: string, description: string, outputSchema?: Schema) {

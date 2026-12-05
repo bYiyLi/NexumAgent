@@ -121,6 +121,36 @@ export function publicError(cause, dispatched = false) {
   };
 }
 
+// A spanning extension cannot safely attribute every browser-scoped failure
+// to one tab (creation, window/group management and events can span targets).
+// Keep only stable, static failure information when private access is possible.
+export function restrictedPublicError(cause, dispatched = false) {
+  const { reason, ...receipt } = publicError(cause, dispatched);
+  const messages = {
+    TARGET_GONE: "The original native browser tab is closed.",
+    INVALID_TARGET: "The selected browser target is no longer valid.",
+    STALE_REF: "The browser target reference is stale.",
+    INVALID_ARGUMENT: "The browser input is invalid.",
+    CAPABILITY_NOT_ALLOWED: "The requested browser capability is not available.",
+    PERMISSION_DENIED: "The native browser denied access.",
+    POLICY_DENIED: "The browser policy denied this operation.",
+    USER_TAKEOVER: "The user ended browser control.",
+    CDP_DISCONNECTED: "The native debugger connection ended.",
+    EXTENSION_OFFLINE: "The browser connection ended or its permissions changed.",
+    TIMEOUT: "The browser action exceeded its deadline.",
+    WAITER_GONE: "The original browser event waiter is no longer available.",
+    UNKNOWN_RESULT: "The native operation outcome is not confirmed.",
+  };
+  const safeReasons = ["incognito_access_not_allowed", "tab_closed", "protected_page", "background_document_suspended"];
+  return {
+    ...receipt,
+    message: reason === "incognito_access_not_allowed"
+      ? "Allow the Nexum extension in incognito mode in the browser's extension settings."
+      : (Object.hasOwn(messages, receipt.code) ? messages[receipt.code] : "The browser operation failed; private diagnostics are restricted."),
+    ...(safeReasons.includes(reason) ? { reason } : {}),
+  };
+}
+
 // Private loopback diagnostic, not a public SDK message. The receiving Agent
 // persists it in its local error log before producing the public projection.
 export function nativeDiagnostic(cause) {

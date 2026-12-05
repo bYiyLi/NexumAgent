@@ -5,6 +5,7 @@ import vm from "node:vm";
 import Ajv from "ajv";
 import { browserResultContract } from "../dist/extension/result-contracts.js";
 import { pageCommand } from "../browser-extension/page.js";
+import { publicError } from "../browser-extension/errors.js";
 import {
   createBrowserRouter,
   humanPointerPath,
@@ -82,6 +83,10 @@ function fixture(t, config = {}) {
       },
     ],
   ]);
+  const privateFixture = config.privateFixture === true;
+  let privateAllowed = config.privateAllowed;
+  const windowModes = new Map([[10, false], [20, true]]);
+  if (privateFixture) for (const tab of tabs.values()) tab.incognito = windowModes.get(tab.windowId);
   const onUpdated = event(),
     onRemoved = event(),
     onCreated = event(),
@@ -99,6 +104,7 @@ function fixture(t, config = {}) {
     documentSequence = 0;
   const chrome = {
     runtime: { id: "abcdefghijklmnopabcdefghijklmnop" },
+    ...(privateFixture ? { extension: { isAllowedIncognitoAccess: async () => privateAllowed } } : {}),
     tabs: {
       onUpdated,
       onRemoved,
@@ -140,7 +146,8 @@ function fixture(t, config = {}) {
         calls.push(["tabs.create", input]);
         const tab = {
           id: next++,
-          windowId: 10,
+          windowId: input.windowId ?? 10,
+          incognito: privateFixture ? windowModes.get(input.windowId ?? 10) : false,
           title: "New",
           groupId: -1,
           status: "complete",
@@ -364,8 +371,8 @@ function fixture(t, config = {}) {
     windows: {
       async getAll(input) {
         calls.push(["windows.getAll", input]);
-        return [
-          { id: 10, focused: true, state: "normal", tabs: [...tabs.values()] },
+        return privateFixture ? [...windowModes.entries()].map(([id, incognito]) => ({ id, incognito, type: "normal", focused: id === 20, state: "normal", ...(input.populate ? { tabs: [...tabs.values()].filter(t => t.windowId === id) } : {}) })) : [
+          { id: 10, incognito: false, type: "normal", focused: true, state: "normal", tabs: [...tabs.values()] },
         ];
       },
     },
@@ -376,6 +383,21 @@ function fixture(t, config = {}) {
       },
     },
   };
+  if (privateFixture) {
+    chrome.windows.get = async id => {
+      if (!windowModes.has(id)) throw Error("No such window");
+      return { id, incognito: windowModes.get(id), type: "normal", focused: id === 20, state: "normal",
+        tabs: [...tabs.values()].filter(tab => tab.windowId === id) };
+    };
+    chrome.windows.getCurrent = async () => chrome.windows.get(20);
+    chrome.windows.create = async input => {
+      calls.push(["windows.create", input]);
+      const id = Math.max(...windowModes.keys()) + 1;
+      windowModes.set(id, input.incognito === true);
+      const tab = await chrome.tabs.create({ windowId: id, url: input.url, active: true });
+      return { id, incognito: input.incognito === true, focused: true, state: "normal", tabs: [tab] };
+    };
+  }
   const router = createBrowserRouter(chrome, {
     emit: (value) => emitted.push(value),
     ...(config.clock ? { clock: config.clock } : {}),
@@ -427,6 +449,7 @@ function fixture(t, config = {}) {
     target,
     open,
     call,
+    setPrivateAllowed: value => { privateAllowed = value; },
     setAttachGate: (value) => {
       attachGate = value;
     },
@@ -703,6 +726,7 @@ test("router construction is cold; complete native snapshots strip discovery sec
   assert.deepEqual(f.calls.find((v) => v[0] === "tabs.create")[1], {
     url: "https://example.com/new",
     active: false,
+    windowId: 10,
   });
   await assert.rejects(
     f.router.dispatch({
@@ -5017,7 +5041,7 @@ test("tab creation accepts an explicit blank page but rejects privileged URL sch
   f.router.start();f.router.bind(binding);f.open("lease",null);
   const blank=await f.call("tabs.new",{url:"about:blank",options:{active:false}},{id:null});
   assert.equal(blank.id,"4");
-  assert.deepEqual(f.calls.find(v=>v[0]==="tabs.create")[1],{url:"about:blank",active:false});
+  assert.deepEqual(f.calls.find(v=>v[0]==="tabs.create")[1],{url:"about:blank",active:false,windowId:10});
   await assert.rejects(f.call("tabs.new",{url:"chrome://settings/"},{id:null}),{code:"INVALID_ARGUMENT"});
   assert.equal(f.calls.filter(v=>v[0]==="tabs.create").length,1);
 });
@@ -5521,4 +5545,127 @@ test("background keyboard focus is prepared before the exact target is focused a
   const verified = f.calls.findIndex(item => item[0] === "scripting.executeScript" && item[1].args[0].command === "assertFocus");
   const input = f.calls.findIndex(item => item[0] === "debugger.sendCommand" && item[2] === "Input.dispatchKeyEvent");
   assert.ok(enabled >= 0 && enabled < focused && focused < verified && verified < input);
+});
+
+test("native incognito discovery, targeted creation, permission denial and revocation preserve normal targets", async t => {
+  const f=fixture(t,{privateFixture:true,privateAllowed:false});
+  f.router.start(); f.router.bind(binding); f.open("lease",null);
+  const list=()=>f.call("tabs.list",{},{id:null});
+  const windows=()=>f.call("management.windows.getAll",{options:{populate:true}},{id:null});
+  const create=()=>f.call("management.windows.create",{options:{incognito:true,url:"https://example.com/private"}},{id:null});
+  assert.deepEqual((await f.router.snapshot()).map(t=>t.id),["1","2"]);
+  assert.deepEqual((await list()).map(t=>t.id),["1","2"]);
+  assert.deepEqual((await windows()).map(w=>w.id),["10"]);
+  await assert.rejects(create(),{code:"CAPABILITY_NOT_ALLOWED"});
+  await assert.rejects(f.call("tabs.new",{url:"https://example.com",options:{windowId:"20"}},{id:null}),{code:"CAPABILITY_NOT_ALLOWED"});
+  assert.equal(f.calls.some(c=>c[0]==="windows.create"||c[0]==="tabs.create"),false);
+  f.setPrivateAllowed(true);
+  const snapshot=await f.router.snapshot();
+  assert.deepEqual(snapshot.map(t=>[t.id,t.incognito,t.windowId]),[["1",false,"10"],["2",false,"10"],["3",true,"20"]]);
+  assert.equal((await list()).find(t=>t.id==="3").incognito,true);
+  assert.equal((await windows()).find(w=>w.id==="20").tabs[0].incognito,true);
+  const query=await f.call("management.tabs.query",{options:{incognito:true}},{id:null});
+  assert.deepEqual(query.map(t=>t.tabId),["3"]);
+  const w=await create();
+  assert.equal(w.incognito,true);
+  assert.equal(w.tabs[0].incognito,true);
+  const tab=await f.call("tabs.new",{url:"https://example.com/new",options:{windowId:w.id}},{id:null});
+  assert.equal(tab.incognito,true);
+  assert.equal(tab.windowId,w.id);
+  const ordinary=await f.call("tabs.new",{url:"https://example.com/ordinary"},{id:null});
+  assert.equal(ordinary.incognito,false);
+  assert.equal(ordinary.windowId,"10");
+  await assert.rejects(f.call("management.tabs.move",{id:tab.id,options:{windowId:"10",index:0}},{id:null}),{code:"INVALID_ARGUMENT"});
+  const facade=(await f.call("tabs.get",{id:"3"},{id:null})).target;
+  const invoke=(method,args={})=>f.router.dispatch({...binding,actionId:crypto.randomUUID(),operationId:crypto.randomUUID(),runId:"lease",leaseId:"lease",method,target:facade,args:{target:facade,...args},budgetMs:1000});
+  assert.equal(await invoke("tab.title"),"Three");
+  f.setPrivateAllowed(false);
+  await assert.rejects(invoke("tab.title"),{code:"CAPABILITY_NOT_ALLOWED"});
+  await assert.rejects(invoke("tab.navigate",{url:"https://example.com/other"}),{code:"CAPABILITY_NOT_ALLOWED"});
+  assert.ok((await f.router.snapshot()).every(t=>t.incognito===false));
+  f.setPrivateAllowed(undefined);
+  await assert.rejects(create(),{code:"CAPABILITY_NOT_ALLOWED"});
+  assert.ok((await list()).every(t=>t.incognito===false));
+});
+
+test("incognito management audit omits private title and URL",async t=>{
+  const f=fixture(t,{privateFixture:true,privateAllowed:true});
+  f.router.start(); f.router.bind(binding); f.open("lease",null);
+  await f.call("management.tabs.update",{id:"3",options:{pinned:true}},{id:null});
+  const result=await f.call("management.getAuditTrail",{options:{limit:1}},{id:null});
+  assert.equal(result.changes[0].before.tabs[0].incognito,true);
+  assert.equal(result.changes[0].before.tabs[0].title,"");
+  assert.equal(Object.hasOwn(result.changes[0].before.tabs[0],"url"),false);
+  const valid=new Ajv({strict:true}).compile(browserResultContract("management.getAuditTrail").outputSchema);
+  assert.ok(valid(result),JSON.stringify(valid.errors));
+});
+
+test("incognito creation denial and invalid destinations never mark a native mutation dispatched", async t => {
+  const f = fixture(t, { privateFixture: true, privateAllowed: false });
+  f.router.start(); f.router.bind(binding); f.open("lease", null);
+  const invoke = async (method, args) => {
+    let dispatched = false;
+    try {
+      await f.router.dispatch({ ...binding, actionId: crypto.randomUUID(), operationId: crypto.randomUUID(),
+        runId: "lease", leaseId: "lease", method, target: f.target(null), args, budgetMs: 1000 },
+        undefined, () => { dispatched = true; });
+      assert.fail("Expected the preflight to reject");
+    } catch (error) { return publicError(error, dispatched); }
+  };
+  for (const [method,args] of [
+    ["management.windows.create",{options:{incognito:true,url:"https://example.com/private"}}],
+    ["tabs.new",{url:"https://example.com/private",options:{windowId:"20"}}],
+  ]) {
+    const receipt = await invoke(method,args);
+    assert.equal(receipt.code,"CAPABILITY_NOT_ALLOWED");
+    assert.equal(receipt.dispatched,false);
+    assert.equal(receipt.effect,"none");
+  }
+  f.setPrivateAllowed(true);
+  const receipt = await invoke("management.tabs.move",{id:"3",options:{windowId:"10",index:0}});
+  assert.equal(receipt.code,"INVALID_ARGUMENT");
+  assert.equal(receipt.dispatched,false);
+  assert.equal(receipt.effect,"none");
+  assert.equal(f.calls.some(call=>["windows.create","tabs.create","tabs.move"].includes(call[0])),false);
+});
+
+test("ordinary tab creation falls back from missing current window and ignores private or popup windows", async t => {
+  const f = fixture(t,{privateFixture:true,privateAllowed:true});
+  f.router.start();f.router.bind(binding);f.open("lease",null);
+  for (const current of [async()=>{throw Error("No current window")},async()=>({id:99,type:"popup",incognito:false})]) {
+    f.chrome.windows.getCurrent=current;
+    f.chrome.windows.getAll=async options=>{
+      assert.deepEqual(options.windowTypes,["normal"]);
+      return [{id:99,type:"popup",incognito:false},{id:20,type:"normal",incognito:true},{id:10,type:"normal",incognito:false}];
+    };
+    const created=await f.call("tabs.new",{url:"https://example.com/ordinary"},{id:null});
+    assert.equal(created.windowId,"10");
+    assert.equal(created.incognito,false);
+  }
+  f.chrome.windows.getAll=async()=>[{id:20,type:"normal",incognito:true}];
+  const count=f.calls.filter(call=>call[0]==="tabs.create").length;
+  await assert.rejects(f.call("tabs.new",{url:"https://example.com/no-fallback"},{id:null}),{code:"INVALID_TARGET"});
+  assert.equal(f.calls.filter(call=>call[0]==="tabs.create").length,count);
+});
+
+test("confirmed external incognito tab removal settles only its waiter and retains the ordinary tab",async t=>{
+  const f=fixture(t,{privateFixture:true,privateAllowed:true});
+  f.router.start();f.router.bind(binding);f.open("lease",null);
+  const ordinary=(await f.call("tabs.get",{id:"1"},{id:null})).target;
+  const privateTab=(await f.call("tabs.get",{id:"3"},{id:null})).target;
+  const invoke=(target,method,args={})=>f.router.dispatch({...binding,actionId:crypto.randomUUID(),operationId:crypto.randomUUID(),
+    runId:"lease",leaseId:"lease",target,method,args:{target,...args},budgetMs:2000});
+  const waiter=await invoke(privateTab,"waiters.arm",{event:"download",timeoutMs:3000});
+  const pending=assert.rejects(invoke(privateTab,"waiters.get",{id:waiter.id}),{code:"TARGET_GONE"});
+  await delay(10);
+  await f.chrome.tabs.remove(3);
+  await pending;
+  await assert.rejects(invoke(privateTab,"tab.title"),{code:"TARGET_GONE"});
+  assert.equal(await invoke(ordinary,"tab.title"),"One");
+  assert.equal(f.emitted.some(event=>event.event==="user_takeover"),false);
+  assert.equal(f.emitted.filter(event=>event.event==="tab_closed"&&event.target.tabId==="3").length,1);
+  assert.deepEqual((await f.router.snapshot()).map(tab=>tab.id),["1","2"]);
+  const result=await f.router.endLease("lease");
+  assert.equal(result.closed,true);
+  assert.equal(result.unconfirmedControls,undefined);
 });
