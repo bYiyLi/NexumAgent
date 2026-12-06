@@ -2198,6 +2198,8 @@ export function createBrowserRouter(
     listeners = [],
     wakeups = new Set();
   const leaseOpenFailures = new WeakMap();
+  const referenceOwnerClock = crypto.randomUUID();
+  let referenceOwnerSequence = 0, referenceActionSequence = 0;
   const eventBuffer = [],
     logs = [],
     dialogs = new Map(),
@@ -2363,8 +2365,36 @@ export function createBrowserRouter(
   };
   const claim = (lease, id) => {
     canClaim(lease, id);
+    if (owners.get(id) !== lease.id || !lease.referenceOrders?.has(id))
+      (lease.referenceOrders ??= new Map()).set(id, ++referenceOwnerSequence);
     owners.set(id, lease.id);
     lease.tabs.add(id);
+  };
+  const releaseReferenceWorlds = async (lease, worlds, actionId) => {
+    if (!worlds?.size) return;
+    const entries = [...worlds.values()];
+    worlds.clear();
+    let timer;
+    // Ref caches are not native input/attachment receipts. A gone, paused or
+    // inaccessible document is reclaimed on the next valid owner instead.
+    // Late cleanup is fenced by exact document version, owner and action.
+    const work = Promise.allSettled(entries.map(async (entry) => {
+      if (owners.get(entry.tabId) !== lease.id) return;
+      await assertControlTab(entry.tabId);
+      if (owners.get(entry.tabId) !== lease.id) return;
+      const input = { ...entry.identity, command: actionId ? "releaseActionReferences" : "releaseReferences", ...(actionId ? { referenceAction: actionId } : {}) };
+      if (entry.executionContextId === undefined)
+        await chrome.scripting.executeScript({ target: { tabId: entry.tabId }, world: "ISOLATED", func: pageCommand, args: [input] });
+      else if (lease.attached.has(entry.tabId))
+        await chrome.debugger.sendCommand({ tabId: entry.tabId, ...(entry.sessionId ? { sessionId: entry.sessionId } : {}) }, "Runtime.callFunctionOn", { executionContextId: entry.executionContextId, functionDeclaration: pageCommand.toString(), arguments: [{ value: input }], awaitPromise: true, returnByValue: true });
+    }));
+    try { await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, 250); })]); }
+    finally { clearTimeout(timer); }
+  };
+  const releaseTabReferences = async (lease, id) => {
+    const worlds = lease.referenceWorlds?.get(id);
+    lease.referenceWorlds?.delete(id);
+    await releaseReferenceWorlds(lease, worlds);
   };
   const appendEvent = (source, method, params) => {
     if (!binding) return;
@@ -2849,6 +2879,7 @@ export function createBrowserRouter(
           encoder.encode(JSON.stringify(records)).byteLength <= 4 * 1024 * 1024,
         "QUEUE_FULL",
         "The native attachment journal reached its bounded capacity.",
+        "attachment_journal_limit",
       );
       await persistOwned(records);
     });
@@ -3824,6 +3855,7 @@ export function createBrowserRouter(
           leases.size < 1024,
           "QUEUE_FULL",
           "The plugin reached its control lease capacity.",
+          "control_lease_limit",
         );
         const lease = {
           id: input.leaseId,
@@ -3953,6 +3985,7 @@ export function createBrowserRouter(
             tempErrors.push(cause);
           }
         await Promise.allSettled([...lease.pending.keys()]);
+        await Promise.all([...lease.tabs].map(id => releaseTabReferences(lease, id)));
         const errors = [...tempErrors];
         for (const [token, stage] of lease.clipboardStages ?? []) {
           try {
@@ -4187,11 +4220,13 @@ export function createBrowserRouter(
         budgetMs: input.budgetMs,
         started: startedAt,
         pendingInfo: { tabId: input.target.tabId, actionId: input.actionId },
+        referenceActionWorlds: new Map(),
         interaction: { timeline: [], nativeEvents: 0, outcome: "failed" },
       };
       const nativeNavigation = input.method === "tab.navigate";
       const perform = async () => {
         active(lease);
+        if (definition.mutating && !nonBlocking) ctx.referenceAction = ++referenceActionSequence;
         requireBudget(ctx);
         if (lease.detachChecks?.size) {
           await nativeWithStop(actionSignal, () => Promise.all([...lease.detachChecks.values()]));
@@ -4292,6 +4327,7 @@ export function createBrowserRouter(
           throw cause;
         } finally {
           managementHandling = false;
+          await releaseReferenceWorlds(lease, ctx.referenceActionWorlds, ctx.referenceAction);
           let focusCleanupError;
           // A synchronous modal can suspend focus-emulation acknowledgement.
           // Leave its durable intent for handleDialog or terminating cleanup,
@@ -4570,6 +4606,7 @@ export function createBrowserRouter(
         handles.size < 64,
         "QUEUE_FULL",
         "The native stream-handle budget is full.",
+        "native_stream_limit",
       );
       streams.set(id, handles);
       handles.add(handle);
@@ -4613,6 +4650,7 @@ export function createBrowserRouter(
           stages.size < 64,
           "QUEUE_FULL",
           "This run reached its clipboard staging budget.",
+          "clipboard_stage_limit",
         );
         stages.set(payload.token, { tabId, pageVersion, kind });
         await persist();
@@ -4656,6 +4694,7 @@ export function createBrowserRouter(
         ...payload,
         pageVersion: version(ctx.target.tabId),
         leaseId: router.referenceLease(ctx),
+        referenceAction: ctx.referenceAction,
       };
       if (
         payload.ref ||
@@ -4676,6 +4715,7 @@ export function createBrowserRouter(
         await assertControlTab(nativeId(ctx.target.tabId));
         requireBudget(ctx);
         ctx.dispatched(["fill", "selectOption", "focus"].includes(payload.command));
+        router.rememberReferenceWorld(ctx, input);
         return chrome.scripting.executeScript({
           target: { tabId: nativeId(ctx.target.tabId) },
           world: "ISOLATED",
@@ -4715,8 +4755,24 @@ export function createBrowserRouter(
       return failure;
     },
     referenceLease(ctx) {
-      const epoch = ctx.lease.epochs?.get(nativeId(ctx.target.tabId));
-      return epoch ? `${ctx.lease.id}:${epoch}` : ctx.lease.id;
+      const id = nativeId(ctx.target.tabId);
+      const epoch = ctx.lease.epochs?.get(id);
+      const order = ctx.lease.referenceOrders?.get(id);
+      requireValue(owners.get(id) === ctx.lease.id && order !== undefined && epoch === ctx.target.controlEpoch, "STALE_REF", "The original reference owner has changed.");
+      return `${ctx.lease.id}${epoch ? ":" + epoch : ""}:owner:${referenceOwnerClock}:${order}`;
+    },
+    rememberReferenceWorld(ctx, input, frame) {
+      const tabId = nativeId(ctx.target.tabId);
+      const sessionId = frame ? router.frameSource(ctx, frame.frameId)?.[0] : undefined;
+      const key = frame ? `${sessionId ?? ""}:${frame.executionContextId}` : "main";
+      const entry = { tabId, identity: { leaseId: input.leaseId, pageVersion: input.pageVersion }, ...(frame ? { executionContextId: frame.executionContextId, sessionId } : {}) };
+      const tabs = (ctx.lease.referenceWorlds ??= new Map());
+      const worlds = tabs.get(tabId) ?? new Map();
+      tabs.set(tabId, worlds);
+      worlds.set(key, entry);
+      while (worlds.size > 128) worlds.delete(worlds.keys().next().value);
+      if (input.referenceAction && ["resolve", "writeTarget", "focus", "checked", "keyboardTarget"].includes(input.command))
+        ctx.referenceActionWorlds?.set(key, entry);
     },
     async enableFrameTargets(ctx) {
       const id = nativeId(ctx.target.tabId);
@@ -4827,6 +4883,7 @@ export function createBrowserRouter(
         "STALE_REF",
         "The exact native frame execution context is no longer available.",
       );
+      if (world === "extension") router.rememberReferenceWorld(ctx, { leaseId: router.referenceLease(ctx), pageVersion: version(ctx.target.tabId) }, { frameId, executionContextId: contexts[0].id });
       return contexts[0].id;
     },
     async evaluateLocator(ctx, args, multiple) {
@@ -4836,7 +4893,7 @@ export function createBrowserRouter(
           evaluateLocated(ctx, args, multiple, scope),
         );
       // Establish/validate the same extension world that owns existing main-document references.
-      await router.page(ctx, { ...args, command: "all" });
+      await router.page(ctx, { ...args, command: "initializeReferences" });
       const tree = await router.send(ctx, "Page.getFrameTree", {}),
         frameId = tree.frameTree?.frame?.id;
       text(frameId, 512);
@@ -5131,6 +5188,7 @@ export function createBrowserRouter(
             inputMap.has(token) || inputMap.size < 128,
             "QUEUE_FULL",
             "The native pressed-key ledger is full.",
+            "pressed_key_limit",
           );
           inputMap.set(token, {
             source: { ...source },
@@ -5175,6 +5233,7 @@ export function createBrowserRouter(
               entries.has(token) || entries.size < 20,
               "QUEUE_FULL",
               "The native mouse-button ledger is full.",
+              "pressed_button_limit",
             );
             entries.set(token, {
               source: { ...source },
@@ -5424,6 +5483,7 @@ export function createBrowserRouter(
             refs.size < 10000 && item.index < Number.MAX_SAFE_INTEGER,
             "QUEUE_FULL",
             "This run reached its native accessibility-reference budget.",
+            "accessibility_ref_limit",
           );
           ctx.lease.axNext = item.index;
           reverse.set(node.backendDOMNodeId, item.index);
@@ -6072,6 +6132,7 @@ export function createBrowserRouter(
         webMcpPending.size < 64,
         "QUEUE_FULL",
         "The native WebMCP invocation budget is full.",
+        "webmcp_invocation_limit",
       );
       const original = target(String(id), ctx.lease);
       const sameIdentity = () => {
@@ -6552,6 +6613,7 @@ export function createBrowserRouter(
       for (const [token, stage] of lease.clipboardStages ?? [])
         if (nativeId(stage.tabId) === id)
           await router.clipboardPage(ctx, { command: "drop", token }, true);
+      await releaseTabReferences(lease, id);
       if (lease.attached.has(id) || lease.intents.has(id)) ctx.dispatched();
       await releaseControl(lease, id);
       if (visual)
@@ -6792,8 +6854,7 @@ export function createBrowserRouter(
       invalidateWebMcpPending(lease, id);
       lease.handedOff.delete(id);
       lease.externallyDetached.delete(id);
-      owners.set(id, lease.id);
-      lease.tabs.add(id);
+      claim(lease, id);
       dialogs.delete(String(id));
       for (const [key, value] of lease.choosers)
         if (value.tabId === id) lease.choosers.delete(key);
@@ -6892,20 +6953,23 @@ export function createBrowserRouter(
       const timeoutMs = ctx.method === "waiters.arm" ? requested : Math.min(requested,remaining);
       const deadlineAt = performance.now() + timeoutMs;
       const tabId = nativeId(ctx.target.tabId);
+      for (const [id, previous] of waiters) {
+        previous.timer?.wake();
+        if (previous.settled && previous.deadlineAt <= performance.now()) waiters.delete(id);
+      }
       requireValue(
         [...waiters.values()].filter(
           (v) => v.leaseId === ctx.lease.id && v.tabId === tabId && !v.settled,
         ).length < 32,
         "QUEUE_FULL",
         "This run target already has 32 active event waiters.",
+        "event_waiter_limit",
       );
-      for (const [id, previous] of waiters)
-        if (previous.settled && previous.deadlineAt <= performance.now())
-          waiters.delete(id);
       requireValue(
         waiters.size < 1024,
         "QUEUE_FULL",
         "The browser event receipt budget is full.",
+        "event_receipt_limit",
       );
       const pending = Promise.withResolvers();
       void pending.promise.catch(() => {});
@@ -6924,6 +6988,7 @@ export function createBrowserRouter(
         settled: false,
         cancelled: false,
         ready: false,
+        internal: ctx.method !== "waiters.arm",
       };
       waiters.set(waiter.id, waiter);
       waiter.timer = deadlineTimer(deadlineAt, () =>
@@ -7018,6 +7083,7 @@ export function createBrowserRouter(
         await syncDownloadIntercept(ctx.lease, waiter.tabId);
       if (waiter.event === "download")
         await stopLocalDownloadClick(ctx.lease, waiter.tabId);
+      if (waiter.internal) waiters.delete(id);
       return { cancelled: true };
     },
     downloads(ctx) {

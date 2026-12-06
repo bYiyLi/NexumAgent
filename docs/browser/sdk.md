@@ -617,6 +617,8 @@ interface PromptDialog {
 
 `reason` 是可选诊断字段，普通扩展包错误的组件内 reason 受 Core 隔离边界过滤，不保证在 SDK 中出现。调用方依据公开 `code` 和实际 `dispatched/effect/retryable` 处理，不从 code 补造 reason，也不把 reason 缺失解释为操作成功。
 
+容量类错误仍使用 `QUEUE_FULL`；通过 Core 固定白名单校验的容量分类可在 `details.reason` 与 `details.capacity` 中透传，例如 `document_ref_budget_exhausted` 对应 `{resource:"document_refs",limit:10000}`，`action_ref_budget_exhausted` 对应 `{resource:"action_refs",limit:64}`。事件等待器、回执、在途动作、连接缓冲、原生流等各自有独立分类。`limit`（存在时）是该分类的固定上限，不表示实时占用量；不传递扩展自报计数、任意文本、页面内容或秘密，未知分类只保留原公开错误码。其他错误的 reason 过滤合同不变；容量错误也不能据此推断是否已经发生页面副作用或自动重放操作。
+
 `TAB_NOT_CLAIMED`、Avru executionId、QuickJS 资源错误只留在历史归档；新调用不以手动认领或 Avru 运行器作为前置。业务已失败与资源已经关闭是独立事实；出错不自动回滚网页动作，也不伪造 run 终态。
 
 ## 后台操作与指针反馈

@@ -64,6 +64,7 @@ P0-1 Unified Observation 的隔离原生用例通过 `NEXUM_BROWSER_NATIVE_BINAR
 7. arm ready 前的事件、arm 失败后的 action、action 失败后的 cancel、事件早于 get、重复 get/cancel、事件到期/目标失效/运行收尾全部覆盖；pending waitForEvent → click → await pending 不自锁，导航/下载等待不占住命令队列。
 8. lease_open/close 回执、socket 断连/Agent 崩溃/worker 重启/保活过期、远端清理失败或未知均验证；本机 closed 不冒充远端租约 closed，网页 effect=unknown 与真实控制已关闭可以同时存在。
 9. markDeliverable 不等于 run succeeded；markHandoff 封闭该目标后重新 get 也不可写；主动 takeover 释放控制、输入续接后新观察/新租约，不能拿用户回复直接证明登录成功。
+10. 同一文档跨 100 个连续租约、每次观察 2,000 节点不积累旧固定 Ref；连续求值不创建持久 Ref，10,000 次内部动作引用使用/释放后原公开 Ref 仍有效。验证迟到清理、旧所有者/动作失效、真实容量耗尽、固定诊断分类和任意诊断拒绝；保留事件等待器的有效回执语义和到期回收。组件压力场景与独立真实 Chrome 的多次运行、实际下载/点击/跨 frame 资源验证分别记录，不以模拟次数代替真实业务现场。
 
 ## D. 页面控制与高级能力
 
@@ -88,7 +89,7 @@ P0-1 Unified Observation 的隔离原生用例通过 `NEXUM_BROWSER_NATIVE_BINAR
 
    Linux 窗口失焦或焦点无法确认时，点击、双击、拖拽、AX 点击及 Raw 鼠标按下须在派发前返回 `CAPABILITY_NOT_ALLOWED`，检查无鼠标按下、点击副作用和窗口抢焦点；聚焦窗口继续验证正常输入。全新点击拒绝的 SDK 回执须为 `dispatched=false / effect=none`，原生采样覆盖所有目标并核对零 Native Input、页面零 down/up/click、原窗口焦点及状态不变、清理已确认。另覆盖窗口与平台都无法确认、准备后才失焦、取消、期限和已有按钮释放。此前已派发的移动继续按实际 dispatched/unknown 记录。
 
-   `background_input_unavailable` 是组件内诊断，由 guard 组件测试严格验证。SDK 层沿用 Core 的既有安全边界：[componentError](../../src/extensions/worker-entry.ts#L101) 对普通扩展包错误仅放行 [failureFacts](../../src/contracts/error-data.ts#L31) 中的规范化派发事实，`reason` 不在其中；[既有边界测试](../../test/extension-worker-boundary.test.mjs#L275) 明确验证该过滤。Native SDK 验收保留实际 reason 投影（当前缺失记为 `null`），不要求 reason 透传，也不从 code 补造它。
+   `background_input_unavailable` 是组件内诊断，由 guard 组件测试严格验证。SDK 层沿用 Core 的既有安全边界：[componentError](../../src/extensions/worker-entry.ts) 对普通扩展包错误放行 [failureFacts](../../src/contracts/error-data.ts) 中的规范化派发事实；仅 `QUEUE_FULL` 的固定容量分类有独立白名单，`background_input_unavailable` 不在其中。[边界测试](../../test/extension-worker-boundary.test.mjs) 验证任意 reason 仍被过滤。Native SDK 验收保留实际 reason 投影（当前缺失记为 `null`），不要求 reason 透传，也不从 code 补造它。
 
    首次 Linux 失焦专项执行 `run-SIu6io`（受管 Run `run_a2261027c41cd7ea4eadbefa93c9a01a`）保持 **FAIL**：错误投影实际为 `CAPABILITY_NOT_ALLOWED / dispatched=false / effect=none / reason=null`，页面 clicks=0、events=[]、全目标 Native Input=[]、窗口 focused=false→false、清理 closed=1/unconfirmed=[]；旧夹具在 reason 必达断言处失败。原 NativeSource SHA-256 为 `5811fe378a209645cacd46f9f7b10628dbb76013a946518401774b00f13cfc27`，原报告 SHA-256 为 `8782c49332d665b6455503b06f9a8c82e75818e3c9b9861c654ad49fb51c3369`，安全事实文件 SHA-256 为 `23950a22315a0ff5ca05284dfa1a693181a4eb65e36ee691b49288d1c1614e21`。原场没有保存原始 wire cause/details，不能补称已观察到 details.reason。此次纠正 SDK/Core 合同假设，后续以独立的 fixture overlay 与 NativeSource 身份记录授权新场，不能修改原结果或以组件通过替代 Native 通过。
 5. 固定浏览器版本、测试页和移动距离，比较改动前后前后台 P50/P95、原生派发次数及超时数。后台点击只保留必要原生事件，Drag 保留连续事件；原 Run 和方法预算约束整段操作。焦点模拟单独记录启用前原生 tab.active/窗口状态与模拟后的页面可见性，原活动标签、窗口焦点和系统鼠标保持原位；可信输入及业务结果仍须由原目标回执确认。

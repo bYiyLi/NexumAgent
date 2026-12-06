@@ -27,6 +27,47 @@ function own(value: unknown, key: string): unknown {
   return descriptor && "value" in descriptor ? descriptor.value : undefined;
 }
 
+/** Fixed, source-independent QUEUE_FULL classifications. Never forward guest text,
+ * arbitrary objects or claimed counters across the component boundary. */
+const capacityReasons: Readonly<Record<string, JsonObject>> = Object.freeze({
+  document_ref_budget_exhausted: { resource: "document_refs", limit: 10000 },
+  action_ref_budget_exhausted: { resource: "action_refs", limit: 64 },
+  action_inflight_limit: { resource: "inflight_actions", limit: 64 },
+  action_receipt_limit: { resource: "action_receipts", limit: 1024 },
+  event_waiter_limit: { resource: "active_event_waiters", limit: 32 },
+  event_receipt_limit: { resource: "event_receipts", limit: 1024 },
+  agent_event_receipt_limit: { resource: "agent_event_receipts", limit: 8192 },
+  connection_buffer_limit: { resource: "connection_buffer_bytes", limit: 2097152 },
+  native_stream_limit: { resource: "native_streams", limit: 64 },
+  binary_producer_limit: { resource: "binary_producers", limit: 8 },
+  control_lease_limit: { resource: "control_leases", limit: 1024 },
+  attachment_journal_limit: { resource: "attachment_journal" },
+  clipboard_stage_limit: { resource: "clipboard_stages" },
+  clipboard_stage_bytes_limit: { resource: "clipboard_stage_bytes", limit: 134217728 },
+  data_stage_limit: { resource: "document_data_stages", limit: 16 },
+  click_receipt_limit: { resource: "click_receipts", limit: 32 },
+  pressed_key_limit: { resource: "pressed_keys", limit: 128 },
+  pressed_button_limit: { resource: "pressed_buttons", limit: 20 },
+  accessibility_ref_limit: { resource: "accessibility_refs", limit: 10000 },
+  webmcp_invocation_limit: { resource: "webmcp_invocations", limit: 64 },
+  profile_registry_limit: { resource: "profiles", limit: 1000 },
+  credential_registry_limit: { resource: "credentials" },
+  diagnostics_target_limit: { resource: "diagnostic_targets", limit: 128 },
+  network_route_limit: { resource: "network_routes", limit: 64 },
+  network_route_bytes_limit: { resource: "network_route_bytes" },
+  screenshot_baseline_limit: { resource: "screenshot_baselines", limit: 4 },
+  run_recording_limit: { resource: "run_recordings", limit: 2 },
+  connection_recording_limit: { resource: "connection_recordings", limit: 4 },
+  recovery_archive_limit: { resource: "recovery_archive_bytes", limit: 4194304 },
+  visual_marker_limit: { resource: "visual_markers", limit: 256 },
+});
+export function capacityFailureFacts(value: unknown, code: string): JsonObject {
+  if (code !== "QUEUE_FULL") return {};
+  const reason = own(value, "reason");
+  if (typeof reason !== "string" || !Object.hasOwn(capacityReasons, reason)) return {};
+  return { reason, capacity: capacityReasons[reason]! };
+}
+
 /** Independently validate dispatch facts. Missing evidence stays missing. */
 export function failureFacts(value: unknown): JsonObject {
   const result: JsonObject = {};

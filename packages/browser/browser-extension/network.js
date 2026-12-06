@@ -369,9 +369,9 @@ export function createNetworkController({ chrome, syncFetch, persist = async () 
       try { const current = new URL(tab.url); if (["http:", "https:"].includes(current.protocol)) origin = current.origin; } catch { /* Reject below. */ }
       requireValue(origin, "INVALID_TARGET", "Network routes require a current HTTP(S) page Origin.");
       const normalized = routeAction(action, origin), state = await ensure(ctx);
-      requireValue(state.routes.size < 64, "QUEUE_FULL", "The current Run's Network route budget is full.");
+      requireValue(state.routes.size < 64, "QUEUE_FULL", "The current Run's Network route budget is full.", "network_route_limit");
       const routeBytes = byteLength(JSON.stringify({ matcher, action: normalized }));
-      requireValue(state.routeBytes + routeBytes <= bodyBudget, "QUEUE_FULL", "The current Run's Network route payload budget is full.");
+      requireValue(state.routeBytes + routeBytes <= bodyBudget, "QUEUE_FULL", "The current Run's Network route payload budget is full.", "network_route_bytes_limit");
       const id = `route_${state.epoch}_${++state.routeSequence}`;
       ctx.dispatched?.();
       state.routes.set(id, { id, match, action: normalized, origin, bytes: routeBytes });

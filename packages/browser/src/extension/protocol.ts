@@ -55,8 +55,9 @@ export function check(
   value: unknown,
   code: string,
   message: string,
+  reason?: string,
 ): asserts value {
-  if (!value) throw failure(code, message);
+  if (!value) throw failure(code, message, reason === undefined ? {} : { reason });
 }
 export function identifier(value: unknown): value is string {
   return (

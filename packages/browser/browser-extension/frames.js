@@ -125,8 +125,10 @@ export async function framePage(ctx, payload, selectors, execute) {
         : {}),
       pageVersion: ctx.router.version(ctx.target.tabId),
       leaseId: ctx.router.referenceLease(ctx),
+      referenceAction: ctx.referenceAction,
     };
     const executionContextId = await world();
+    ctx.router.rememberReferenceWorld?.(ctx, input, { frameId, executionContextId });
     if (execute)
       return await execute({ input, native, frameId, executionContextId, ownerBackendNodeId: owners.at(-1)?.backendNodeId });
     const response = await native("Runtime.callFunctionOn", {

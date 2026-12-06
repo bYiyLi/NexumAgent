@@ -121,7 +121,7 @@ export function createDiagnosticsController({
       state = undefined;
     }
     if (!state) {
-      requireValue(states.size < 128, "QUEUE_FULL", "The diagnostics target budget is full.");
+      requireValue(states.size < 128, "QUEUE_FULL", "The diagnostics target budget is full.", "diagnostics_target_limit");
       state = {
         lease: ctx.lease, tabId: nativeId(String(target.tabId)), identity: scopeIdentity,
         scope: crypto.randomUUID(), pageVersion: pageVersion(target),

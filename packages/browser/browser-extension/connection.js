@@ -209,6 +209,7 @@ export function createExtensionConnection({
       binaryProducers < transportLimits.maxStreams,
       "QUEUE_FULL",
       "The browser byte producer queue is full.",
+      "binary_producer_limit",
     );
     binaryProducers++;
     const task = binaryTail.then(async () => {
@@ -825,10 +826,16 @@ export function createExtensionConnection({
         return;
       }
       requireValue(
-        actions.size < transportLimits.inFlight &&
-          actions.size + receipts.size < 1024,
+        actions.size < transportLimits.inFlight,
+        "QUEUE_FULL",
+        "The browser has too many in-flight actions.",
+        "action_inflight_limit",
+      );
+      requireValue(
+        actions.size + receipts.size < 1024,
         "QUEUE_FULL",
         "The browser action receipt budget is full.",
+        "action_receipt_limit",
       );
       const controller = new AbortController(),
         action = {

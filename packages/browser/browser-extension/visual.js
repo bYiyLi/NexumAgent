@@ -1046,6 +1046,7 @@ export function createVisualController(
         markers.has(nativeId(ctx.target.tabId)) || markers.size < 256,
         "QUEUE_FULL",
         "The visual result marker budget is full.",
+        "visual_marker_limit",
       );
       const record = await getRecord(ctx);
       const position = initialPosition(record);

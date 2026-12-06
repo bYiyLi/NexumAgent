@@ -6,8 +6,9 @@ export async function pageDataCommand(input) {
     condition,
     code = "INVALID_ARGUMENT",
     message = "The browser data request is invalid.",
+    reason,
   ) => {
-    if (!condition) throw Object.assign(new Error(message), { code });
+    if (!condition) throw Object.assign(new Error(message), { code, reason });
   };
   const maximum = 128 * 1024 * 1024;
   const filename = (url, fallback) => {
@@ -63,6 +64,7 @@ export async function pageDataCommand(input) {
         state.stages.size < 16,
         "QUEUE_FULL",
         "The document's native data staging budget is full.",
+        "data_stage_limit",
       );
       stage = {
         leaseId: input.leaseId,
@@ -460,6 +462,7 @@ export async function pageDataCommand(input) {
           typeof cause?.code === "string"
             ? cause.message
             : "The browser rejected the native document-data operation.",
+        ...(typeof cause?.reason === "string" ? { reason: cause.reason } : {}),
       },
     };
   }

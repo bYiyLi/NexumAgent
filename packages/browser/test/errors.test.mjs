@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { publicError } from "../browser-extension/errors.js";
+import { publicError, restrictedPublicError, BrowserActionError } from "../browser-extension/errors.js";
 
 test("native diagnostics classify only confirmed closed tabs and protected pages without exposing raw text", () => {
   const closed = publicError(new Error("No tab with id: 123."), true);
@@ -16,5 +16,17 @@ test("native diagnostics classify only confirmed closed tabs and protected pages
     assert.equal(result.code, "NATIVE_OPERATION_FAILED");
     assert.equal(result.reason, undefined);
     assert.ok(!JSON.stringify(result).includes(raw));
+  }
+});
+
+test("private browsing preserves only fixed capacity reasons", () => {
+  const safe = restrictedPublicError(new BrowserActionError("QUEUE_FULL", "secret URL", {reason:"document_ref_budget_exhausted"}));
+  assert.equal(safe.reason,"document_ref_budget_exhausted");
+  assert.equal(safe.code,"QUEUE_FULL");
+  assert.doesNotMatch(JSON.stringify(safe),/secret URL/);
+  for(const reason of ["private_token","__proto__","constructor"]) {
+    const result = restrictedPublicError(new BrowserActionError("QUEUE_FULL","secret URL",{reason}));
+    assert.equal(result.reason,undefined);
+    assert.doesNotMatch(JSON.stringify(result),/secret URL|private_token/);
   }
 });

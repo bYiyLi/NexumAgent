@@ -866,6 +866,7 @@ export class BrowserService extends EventEmitter {
               this.#identities.size < 1000,
               "QUEUE_FULL",
               "The browser profile map is full.",
+              "profile_registry_limit",
             );
             const next = new Map(this.#identities);
             next.set(profileId, candidate);
@@ -1573,6 +1574,7 @@ export class BrowserService extends EventEmitter {
           2 * limits.controlBytes,
       "QUEUE_FULL",
       "The browser connection write buffer is full.",
+      "connection_buffer_limit",
     );
     return new Promise((resolve, reject) =>
       peer.socket.send(body, (cause) => (cause ? reject(cause) : resolve())),
@@ -1629,7 +1631,7 @@ export class BrowserService extends EventEmitter {
     );
     const deadlineAt = performance.now()+input.budgetMs;
     this.target(input.target);
-    check(peer.pending.size < limits.inFlight,"QUEUE_FULL","This browser has too many in-flight actions.");
+    check(peer.pending.size < limits.inFlight,"QUEUE_FULL","This browser has too many in-flight actions.","action_inflight_limit");
     const actionId = randomUUID(),
       binding = {actionId,operationId:input.operationId,generation:peer.generation},
       packed = pack(input.args,binding);

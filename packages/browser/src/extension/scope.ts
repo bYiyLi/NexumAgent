@@ -528,6 +528,13 @@ export class BrowserRuntime {
     );
     return waiter;
   }
+  #pruneExpiredWaiters(): void {
+    // The plugin reclaims expired event receipts when admitting a new arm.
+    // Keep unexpired receipts available, including an independent get timeout.
+    const now = Date.now();
+    for (const [id, waiter] of this.#waiters)
+      if (waiter.expiresAt <= now) this.#waiters.delete(id);
+  }
   #rememberWaiter(value: unknown, target: Target, call: Invocation): void {
     check(
       value &&
@@ -551,10 +558,12 @@ export class BrowserRuntime {
       "INVALID_TARGET",
       "The waiter must belong to the actual run.",
     );
+    this.#pruneExpiredWaiters();
     check(
       this.#waiters.size < 8192,
       "QUEUE_FULL",
       "The Agent browser waiter receipt budget is full.",
+      "agent_event_receipt_limit",
     );
     this.#waiters.set(item.id, {
       runId,
@@ -636,7 +645,9 @@ export class BrowserRuntime {
         if (ids.length)
           targets = ids.map((id) => ({ ...target, tabId: String(id) }));
       }
-      if (method === "waiters.arm")
+      if (method === "waiters.arm") {
+        this.#pruneExpiredWaiters();
+        check(this.#waiters.size < 8192, "QUEUE_FULL", "The Agent browser waiter receipt budget is full.", "agent_event_receipt_limit");
         check(
           [...this.#waiters.values()].filter(
             (waiter) =>
@@ -647,7 +658,9 @@ export class BrowserRuntime {
           ).length < 32,
           "QUEUE_FULL",
           "This run and target already have the maximum number of browser waiters.",
+          "event_waiter_limit",
         );
+      }
       // Creating a new tab does not mutate any existing tab. Acquire its
       // exclusive target reservation only after the native creation reply.
       const createsTab = method === "tabs.new" || method === "tabs.createTemporary";

@@ -100,7 +100,7 @@ export function createConnectionController({ chrome, profile, extensionVersion, 
       receipts, markers,
     }] : archives;
     requireValue(new TextEncoder().encode(JSON.stringify(archived)).byteLength <= 4 * 1024 * 1024,
-      "QUEUE_FULL", "The isolated connection recovery archive is full; old unknown evidence was preserved.");
+      "QUEUE_FULL", "The isolated connection recovery archive is full; old unknown evidence was preserved.", "recovery_archive_limit");
     const browserSessionId = cryptoApi.randomUUID();
     const nextScope = { revision: next.revision, mode: next.mode,
       ...(next.pinnedAgent ? { agentId: next.pinnedAgent.id } : {}),

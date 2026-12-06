@@ -337,3 +337,33 @@ test("remote validator binding rejects a different declaration and a retired Wor
   await assert.rejects(handle({__nexumWorkerArgs:[7]},invocation()),{code:"extension_worker_unavailable"});
   assert.throws(()=>bindIsolatedHandlerInput(handle,original,validate),{code:"extension_worker_unavailable"});
 });
+
+test("QUEUE_FULL projects only fixed resource classifications across the worker boundary", async (t) => {
+  const f = await fixture(t, `export default () => ({methods:{fail:{
+    description:"Fail",permissions:[],inputSchema:{type:"object"},schemaDialect:"draft7",
+    handle(input){throw Object.assign(new Error("private URL token"),{
+      code:input.code,reason:input.reason,capacity:{resource:"private_token",limit:42},
+      dispatched:false,effect:"none",retryable:false
+    })}
+  }}})`);
+  const instance = await f.factory(f.host);
+  t.after(()=>instance.dispose());
+  for (const input of [
+    {code:"QUEUE_FULL",reason:"document_ref_budget_exhausted"},
+    {code:"QUEUE_FULL",reason:"private_token"},
+    {code:"INVALID_ARGUMENT",reason:"document_ref_budget_exhausted"}
+  ]) {
+    await assert.rejects(instance.methods.fail.handle({__nexumWorkerArgs:[input]},invocation()), error=>{
+      assert.equal(error.code,input.code);
+      if(input.code==="QUEUE_FULL"&&input.reason==="document_ref_budget_exhausted"){
+        assert.equal(error.details.reason,input.reason);
+        assert.deepEqual(error.details.capacity,{resource:"document_refs",limit:10000});
+      } else {
+        assert.equal(error.details.reason,undefined);
+        assert.equal(error.details.capacity,undefined);
+      }
+      assert.doesNotMatch(JSON.stringify(error),/private URL|private_token/);
+      return true;
+    });
+  }
+});

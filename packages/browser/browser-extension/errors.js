@@ -124,6 +124,8 @@ export function publicError(cause, dispatched = false) {
 // A spanning extension cannot safely attribute every browser-scoped failure
 // to one tab (creation, window/group management and events can span targets).
 // Keep only stable, static failure information when private access is possible.
+// Only fixed capacity categories are safe even on private browsing targets.
+const capacityReasons = new Set(["document_ref_budget_exhausted","action_ref_budget_exhausted","action_inflight_limit","action_receipt_limit","event_waiter_limit","event_receipt_limit","agent_event_receipt_limit","connection_buffer_limit","native_stream_limit","binary_producer_limit","control_lease_limit","attachment_journal_limit","clipboard_stage_limit","clipboard_stage_bytes_limit","data_stage_limit","click_receipt_limit","pressed_key_limit","pressed_button_limit","accessibility_ref_limit","webmcp_invocation_limit","profile_registry_limit","credential_registry_limit","diagnostics_target_limit","network_route_limit","network_route_bytes_limit","screenshot_baseline_limit","run_recording_limit","connection_recording_limit","recovery_archive_limit","visual_marker_limit"]);
 export function restrictedPublicError(cause, dispatched = false) {
   const { reason, ...receipt } = publicError(cause, dispatched);
   const messages = {
@@ -138,6 +140,7 @@ export function restrictedPublicError(cause, dispatched = false) {
     CDP_DISCONNECTED: "The native debugger connection ended.",
     EXTENSION_OFFLINE: "The browser connection ended or its permissions changed.",
     TIMEOUT: "The browser action exceeded its deadline.",
+    QUEUE_FULL: "A browser resource capacity limit was reached.",
     WAITER_GONE: "The original browser event waiter is no longer available.",
     UNKNOWN_RESULT: "The native operation outcome is not confirmed.",
   };
@@ -147,7 +150,7 @@ export function restrictedPublicError(cause, dispatched = false) {
     message: reason === "incognito_access_not_allowed"
       ? "Allow the Nexum extension in incognito mode in the browser's extension settings."
       : (Object.hasOwn(messages, receipt.code) ? messages[receipt.code] : "The browser operation failed; private diagnostics are restricted."),
-    ...(safeReasons.includes(reason) ? { reason } : {}),
+    ...(safeReasons.includes(reason) || (receipt.code === "QUEUE_FULL" && capacityReasons.has(reason)) ? { reason } : {}),
   };
 }
 

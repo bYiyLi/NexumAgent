@@ -11,8 +11,9 @@ export async function clipboardCommand(input) {
     condition,
     code = "INVALID_ARGUMENT",
     message = "The clipboard request is invalid.",
+    reason,
   ) => {
-    if (!condition) throw Object.assign(new Error(message), { code });
+    if (!condition) throw Object.assign(new Error(message), { code, reason });
   };
   const maximum = 128 * 1024 * 1024;
   try {
@@ -44,6 +45,7 @@ export async function clipboardCommand(input) {
         !stage && state.entries.size < 8,
         "QUEUE_FULL",
         "The browser clipboard staging budget is full.",
+        "clipboard_stage_limit",
       );
       const items = [];
       let total = 0;
@@ -143,6 +145,7 @@ export async function clipboardCommand(input) {
         size() + total <= maximum,
         "QUEUE_FULL",
         "The browser clipboard staging byte budget is full.",
+        "clipboard_stage_bytes_limit",
       );
       if (input.command === "prepare")
         for (const item of items)
@@ -241,6 +244,7 @@ export async function clipboardCommand(input) {
           typeof cause?.code === "string"
             ? cause.message
             : "The browser rejected the native clipboard operation.",
+        ...(typeof cause?.reason === "string" ? { reason: cause.reason } : {}),
       },
     };
   }

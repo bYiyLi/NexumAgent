@@ -3,7 +3,7 @@ import { deserialize } from "node:v8";
 import { randomUUID } from "node:crypto";
 import { types } from "node:util";
 import { AgentError, isAgentError, requireCondition } from "../contracts/errors.js";
-import { safeErrorData, isPublicErrorCode, failureFacts, boundErrorDetails, boundErrorMessage } from "../contracts/error-data.js";
+import { safeErrorData, isPublicErrorCode, failureFacts, capacityFailureFacts, boundErrorDetails, boundErrorMessage } from "../contracts/error-data.js";
 import { retainErrorData } from "../contracts/error-log.js";
 import { isPlainRecord } from "../contracts/json.js";
 import { compileMethodSchema } from "../contracts/validation.js";
@@ -92,6 +92,7 @@ const componentMessages: Readonly<Record<string, string>> = {
   DEADLINE_EXCEEDED: "The operation exceeded its deadline.",
   UNKNOWN_RESULT: "The operation result could not be confirmed.",
   OUTPUT_TOO_LARGE: "The result exceeded its size budget.",
+  QUEUE_FULL: "A resource capacity limit was reached.",
   PERMISSION_DENIED: "The operation was denied.",
   permission_denied: "The current source, run or target is not authorized.",
   forbidden: "Current access was revoked or denied.",
@@ -108,8 +109,8 @@ function componentError(cause: unknown): JsonObject {
   });
   if (isAgentError(cause)) return result;
 
-  // Only these normalized dispatch facts cross the untrusted package boundary.
-  const facts = failureFacts(cause);
+  // Only normalized dispatch facts and fixed capacity categories cross the package boundary.
+  const facts = { ...failureFacts(cause), ...capacityFailureFacts(cause, code) };
   if (facts.dispatched === true || facts.admitted === true || facts.effect === "unknown" ||
       facts.effect === "confirmed" || facts.outcome === "unknown") {
     facts.recovery = "verify_effect";

@@ -292,7 +292,7 @@ export class RemoteAccess {
     if (previous && previous.revokedAt === undefined && previous.verifier === input.verifier &&
       previous.browserProfileId === input.browserProfileId && previous.label === input.label &&
       previous.externalEnvironmentId === input.externalEnvironmentId) return { credential: metadata(previous), changed: false };
-    check(previous || this.#state.credentials.length < maximumCredentials, "QUEUE_FULL", "The Browser credential registry is full.");
+    check(previous || this.#state.credentials.length < maximumCredentials, "QUEUE_FULL", "The Browser credential registry is full.", "credential_registry_limit");
     const now = new Date().toISOString();
     const credential: Credential = { ...input, revision: (previous?.revision ?? 0) + 1,
       createdAt: previous?.createdAt ?? now, updatedAt: now };

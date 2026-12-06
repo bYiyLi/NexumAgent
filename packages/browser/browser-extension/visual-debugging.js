@@ -202,7 +202,7 @@ export function createVisualDebuggingController({ chrome, persist = async () => 
     record(options, ["maxEdgePx"]);
     if (options.maxEdgePx !== undefined) integer(options.maxEdgePx, undefined, 1, 16384);
     requireValue([...baselines.values(), ...captures].filter(value => value.leaseId === ctx.lease.id).length < 4,
-      "QUEUE_FULL", "This Run reached its screenshot baseline count budget.");
+      "QUEUE_FULL", "This Run reached its screenshot baseline count budget.", "screenshot_baseline_limit");
     const reservation = { leaseId: ctx.lease.id, tabId: ctx.target.tabId, discarded: false };
     captures.add(reservation);
     try {
@@ -390,8 +390,8 @@ export function createVisualDebuggingController({ chrome, persist = async () => 
     requireValue(![...recordings.values()].some(value => value.tabId === tabId && value.state !== "closed"),
       "INVALID_TARGET", "This Chrome target already has an active recording.");
     requireValue([...recordings.values()].filter(value => value.leaseId === ctx.lease.id).length < 2,
-      "QUEUE_FULL", "This Run reached its bounded recording count.");
-    requireValue(recordings.size < 4, "QUEUE_FULL", "This Chrome connection reached its bounded recording count.");
+      "QUEUE_FULL", "This Run reached its bounded recording count.", "run_recording_limit");
+    requireValue(recordings.size < 4, "QUEUE_FULL", "This Chrome connection reached its bounded recording count.", "connection_recording_limit");
     const state = { id: `recording_${crypto.randomUUID()}`, leaseId: ctx.lease.id, lease: ctx.lease,
       tabId, target: currentTarget(ctx), options: input, handles: new Set(), offset: 0, bytes: 0,
       chunks: [], state: "recording", started: clock(), expiresAt: clock() + input.durationMs,

@@ -211,10 +211,37 @@ export async function pageCommand(input, ...nativeNodes) {
     if (input.command === "frameFocus") return {ok:true,value:!!(this?.isConnected && deepActive(this.ownerDocument) === this)};
     const slot = Symbol.for("nexum.browser.document.v1");
     let state = globalThis[slot];
+    const owner = (value) => typeof value === "string" ? /:owner:([a-f0-9-]{36}):(\d+)$/.exec(value) : null;
+    const currentOwner = owner(input.leaseId), previousOwner = owner(state?.leaseId);
+    // Cleanup addresses only its original document/owner and cannot reset a newer one.
+    if (input.command === "releaseReferences" || input.command === "releaseActionReferences") {
+      if (state?.document === document && state.version === input.pageVersion && state.leaseId === input.leaseId) {
+        if (input.command === "releaseReferences") {
+          state.refs.clear();
+          state.reverse = new WeakMap();
+          state.transient = null;
+          for (const receipt of state.clickReceipts.values()) {
+            document.removeEventListener(receipt.type, receipt.listener, true);
+            clearTimeout(receipt.timer);
+          }
+          state.clickReceipts.clear();
+          state.released = true;
+        } else if (Number.isSafeInteger(input.referenceAction) && input.referenceAction >= state.transientOrder) {
+          state.transientOrder = input.referenceAction;
+          state.transient = null;
+        }
+      }
+      return { ok: true, value: null };
+    }
+    if (state?.document === document && state.leaseId !== input.leaseId && currentOwner && previousOwner && currentOwner[1] === previousOwner[1])
+      check(Number(currentOwner[2]) > Number(previousOwner[2]), "STALE_REF", "The original reference owner has ended.");
+    if (state?.document === document && state.leaseId === input.leaseId && state.released)
+      failure("STALE_REF", "The original reference owner has ended.");
     if (
       !state ||
       state.document !== document ||
-      state.version !== input.pageVersion
+      state.version !== input.pageVersion ||
+      state.leaseId !== input.leaseId
     ) {
       for (const receipt of state?.clickReceipts?.values?.() ?? []) {
         document.removeEventListener(receipt.type, receipt.listener, true);
@@ -223,12 +250,15 @@ export async function pageCommand(input, ...nativeNodes) {
       state = {
         document,
         version: input.pageVersion,
+        leaseId: input.leaseId,
         token: [...crypto.getRandomValues(new Uint8Array(16))]
           .map((value) => value.toString(16).padStart(2, "0"))
           .join(""),
         next: 0,
         refs: new Map(),
         reverse: new WeakMap(),
+        transient: null,
+        transientOrder: 0,
         clickReceipts: new Map(),
       };
       Object.defineProperty(globalThis, slot, {
@@ -431,20 +461,42 @@ export async function pageCommand(input, ...nativeNodes) {
       return result;
     };
     const makeRef = (node) => {
-      let byLease = state.reverse.get(node);
-      if (!byLease) {
-        byLease = new Map();
-        state.reverse.set(node, byLease);
+      // A document is exclusively controlled by one lease/epoch at a time.
+      // The next owner starts with an empty registry, never inherits old refs.
+      let ref = state.reverse.get(node);
+      const internal = input.referenceAction && ["resolve", "writeTarget", "focus", "checked", "keyboardTarget"].includes(input.command);
+      if (internal) {
+        // A public observation made during the action must not change an
+        // already established private identity in the middle of input.
+        const existing = state.transient?.id === input.referenceAction ? state.transient.reverse.get(node) : undefined;
+        if (existing) return existing;
+        if (ref) return ref;
+        // Mutating routes are serialized. Late, already released actions
+        // cannot reset or recreate the current action reference group.
+        if (state.transient?.id !== input.referenceAction) {
+          check(Number.isSafeInteger(input.referenceAction) && input.referenceAction > state.transientOrder, "STALE_REF", "The original reference action has ended.");
+          state.transientOrder = input.referenceAction;
+          state.transient = { id: input.referenceAction, refs: new Map(), reverse: new WeakMap() };
+        }
+        const group = state.transient;
+        ref = group.reverse.get(node);
+        if (!ref) {
+          check(group.refs.size < 64, "QUEUE_FULL", "The action reference budget is full.", "action_ref_budget_exhausted");
+          ref = `r_${input.leaseId}_${state.version}_${state.token}_${++state.next}`;
+          group.reverse.set(node, ref);
+          group.refs.set(ref, node);
+        }
+        return ref;
       }
-      let ref = byLease.get(input.leaseId);
       if (!ref) {
         check(
           state.refs.size < 10000,
           "QUEUE_FULL",
           "This document reached its fixed-reference budget.",
+          "document_ref_budget_exhausted",
         );
         ref = `r_${input.leaseId}_${state.version}_${state.token}_${++state.next}`;
-        byLease.set(input.leaseId, ref);
+        state.reverse.set(node, ref);
         state.refs.set(ref, node);
       }
       return ref;
@@ -457,7 +509,7 @@ export async function pageCommand(input, ...nativeNodes) {
         "STALE_REF",
         "The element observation belongs to another document.",
       );
-      const node = state.refs.get(ref);
+      const node = state.refs.get(ref) ?? (state.transient?.id === input.referenceAction ? state.transient?.refs.get(ref) : undefined);
       check(
         node && node.isConnected && (!node.ownerDocument || node.ownerDocument === root) && accessibleRoot(node) && !owned(node),
         "STALE_REF",
@@ -710,7 +762,7 @@ export async function pageCommand(input, ...nativeNodes) {
           receipts.delete(input.token);
         };
         if (input.action === "arm") {
-          check(!receipts.has(input.token) && receipts.size < 32, "QUEUE_FULL");
+          check(!receipts.has(input.token) && receipts.size < 32, "QUEUE_FULL", "The click receipt budget is full.", "click_receipt_limit");
           check(
             Number.isFinite(input.x) &&
               Number.isFinite(input.y) &&
@@ -801,6 +853,10 @@ export async function pageCommand(input, ...nativeNodes) {
         });
         break;
       }
+      case "initializeReferences":
+        // Establish the isolated resolver without materializing locator refs.
+        value = null;
+        break;
       case "nativeNodes":
         return input.multiple ? all() : unique();
       case "scroll": {
